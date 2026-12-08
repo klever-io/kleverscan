@@ -127,38 +127,92 @@ export const submitValidation = async (
   return data;
 };
 
-// submitCheck uploads a project for a paid, ephemeral match-check. The KLV
-// payment must already be broadcast and confirmed; its hash is sent as a form
-// field and the validator re-verifies it on-chain. Returns the async job id to
-// poll via fetchJob.
-export const submitCheck = async (
-  contractAddress: string,
-  file: File,
-  kscVersion: string,
-  rustVersion: string,
-  paymentTxHash: string,
-  wasmOptVersion = '',
-): Promise<{ jobId: number; message: string }> => {
+export class CheckSubmitError extends Error {
+  status: number;
+  retryAfterSeconds?: number;
+
+  constructor(message: string, status: number, retryAfterSeconds?: number) {
+    super(message);
+    this.name = 'CheckSubmitError';
+    this.status = status;
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+export interface SubmitCheckParams {
+  contractAddress: string;
+  file: File;
+  fileSha256Hex: string;
+  kscVersion: string;
+  rustVersion: string;
+  wasmOptVersion: string;
+  paymentTxHash: string;
+  walletAddress: string;
+  signature: string;
+}
+
+const parseRetryAfter = (
+  body: { retryAfterSeconds?: unknown },
+  header: string | null,
+): number | undefined => {
+  const fromBody = Number(body?.retryAfterSeconds);
+  if (Number.isFinite(fromBody) && fromBody > 0) return Math.ceil(fromBody);
+  const fromHeader = Number(header);
+  if (header && Number.isFinite(fromHeader) && fromHeader > 0) {
+    return Math.ceil(fromHeader);
+  }
+  return undefined;
+};
+
+export const submitCheck = async ({
+  contractAddress,
+  file,
+  fileSha256Hex,
+  kscVersion,
+  rustVersion,
+  wasmOptVersion,
+  paymentTxHash,
+  walletAddress,
+  signature,
+}: SubmitCheckParams): Promise<{ jobId: number; message: string }> => {
+  const signedValues: [string, string][] = [
+    ['payment_tx_hash', paymentTxHash],
+    ['ksc_version', kscVersion],
+    ['rust_version', rustVersion],
+    ['wasm_opt_version', wasmOptVersion],
+  ];
+
   const formData = new FormData();
   formData.append('file', file);
-  formData.append('ksc_version', kscVersion);
-  if (rustVersion) formData.append('rust_version', rustVersion);
-  if (wasmOptVersion) formData.append('wasm_opt_version', wasmOptVersion);
-  formData.append('payment_tx_hash', paymentTxHash);
+  const query = new URLSearchParams();
+  signedValues.forEach(([key, value]) => {
+    if (!value) return;
+    formData.append(key, value);
+    query.append(key, value);
+  });
+  query.append('file_sha256', fileSha256Hex);
 
   const res = await fetch(
-    `${BASE}/${encodeURIComponent(contractAddress)}/check`,
+    `${BASE}/${encodeURIComponent(contractAddress)}/check?${query.toString()}`,
     {
       method: 'POST',
+      headers: {
+        'X-Wallet-Address': walletAddress,
+        'X-Wallet-Signature': signature,
+      },
       body: formData,
     },
   );
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.message || 'Check submission failed', {
-      cause: data?.error || undefined,
-    });
+    throw new CheckSubmitError(
+      data.message || 'Check submission failed',
+      res.status,
+      res.status === 429
+        ? parseRetryAfter(data, res.headers?.get('Retry-After') ?? null)
+        : undefined,
+    );
   }
   return data;
 };

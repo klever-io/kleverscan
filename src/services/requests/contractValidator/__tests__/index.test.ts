@@ -1,4 +1,9 @@
-import { fetchJob, fetchWalletChecks, submitCheck } from '../index';
+import {
+  CheckSubmitError,
+  fetchJob,
+  fetchWalletChecks,
+  submitCheck,
+} from '../index';
 
 describe('contractValidator service — paid match-check', () => {
   const ADDRESS = 'klv1contract';
@@ -8,82 +13,130 @@ describe('contractValidator service — paid match-check', () => {
   });
 
   describe('submitCheck', () => {
-    it('POSTs multipart form data with the payment hash and returns the job id', async () => {
+    const WALLET = 'klv1wallet';
+    const params = (overrides = {}) => ({
+      contractAddress: ADDRESS,
+      file: new File(['zip'], 'project.zip', { type: 'application/zip' }),
+      fileSha256Hex: 'f'.repeat(64),
+      kscVersion: '0.45.0',
+      rustVersion: '1.78.0',
+      wasmOptVersion: '',
+      paymentTxHash: 'a'.repeat(64),
+      walletAddress: WALLET,
+      signature: 'c2ln',
+      ...overrides,
+    });
+    const okFetch = () => {
       const fetchMock = jest.fn().mockResolvedValue({
         ok: true,
+        status: 202,
         json: async () => ({ jobId: 5, message: 'check queued' }),
       });
       global.fetch = fetchMock as unknown as typeof fetch;
+      return fetchMock;
+    };
+    const queryOf = (url: string) => new URL(url, 'http://x').searchParams;
 
-      const file = new File(['zip'], 'project.zip', {
-        type: 'application/zip',
-      });
-      const res = await submitCheck(ADDRESS, file, '0.45.0', '1.78.0', 'a'.repeat(64));
+    it('POSTs the form with the wallet headers and returns the job id', async () => {
+      const fetchMock = okFetch();
+
+      const res = await submitCheck(params());
 
       expect(res).toEqual({ jobId: 5, message: 'check queued' });
       const [url, options] = fetchMock.mock.calls[0];
-      expect(url).toBe(`/api/contract-validator/${ADDRESS}/check`);
+      expect(url.split('?')[0]).toBe(
+        `/api/contract-validator/${ADDRESS}/check`,
+      );
       expect(options.method).toBe('POST');
+      expect(options.headers).toEqual({
+        'X-Wallet-Address': WALLET,
+        'X-Wallet-Signature': 'c2ln',
+      });
 
       const body = options.body as FormData;
       expect(body.get('ksc_version')).toBe('0.45.0');
       expect(body.get('rust_version')).toBe('1.78.0');
       expect(body.get('payment_tx_hash')).toBe('a'.repeat(64));
       expect(body.get('file')).toBeInstanceOf(File);
+      expect(body.get('file_sha256')).toBeNull();
     });
 
-    it('throws with the upstream message on a non-ok response', async () => {
+    it('sends every signed value in the query with the same value as the form', async () => {
+      const fetchMock = okFetch();
+
+      await submitCheck(params({ wasmOptVersion: '116' }));
+
+      const [url, options] = fetchMock.mock.calls[0];
+      const query = queryOf(url);
+      const body = options.body as FormData;
+      for (const key of [
+        'payment_tx_hash',
+        'ksc_version',
+        'rust_version',
+        'wasm_opt_version',
+      ]) {
+        expect(query.get(key)).toBe(body.get(key));
+      }
+      expect(query.get('wasm_opt_version')).toBe('116');
+      expect(query.get('file_sha256')).toBe('f'.repeat(64));
+    });
+
+    it('omits empty optional versions from both the form and the query', async () => {
+      const fetchMock = okFetch();
+
+      await submitCheck(params({ rustVersion: '', wasmOptVersion: '' }));
+
+      const [url, options] = fetchMock.mock.calls[0];
+      const body = options.body as FormData;
+      expect(body.get('rust_version')).toBeNull();
+      expect(body.get('wasm_opt_version')).toBeNull();
+      expect(queryOf(url).has('rust_version')).toBe(false);
+      expect(queryOf(url).has('wasm_opt_version')).toBe(false);
+    });
+
+    it('throws a CheckSubmitError with the upstream message and status', async () => {
       global.fetch = jest.fn().mockResolvedValue({
         ok: false,
-        json: async () => ({ message: 'payment hash already used' }),
+        status: 403,
+        json: async () => ({ message: 'payment was sent by another wallet' }),
+        headers: { get: () => null },
       }) as unknown as typeof fetch;
 
-      const file = new File(['zip'], 'project.zip');
-      await expect(
-        submitCheck(ADDRESS, file, '0.45.0', '', 'b'.repeat(64)),
-      ).rejects.toThrow('payment hash already used');
+      const error = await submitCheck(params()).catch(e => e);
+
+      expect(error).toBeInstanceOf(CheckSubmitError);
+      expect(error.message).toBe('payment was sent by another wallet');
+      expect(error.status).toBe(403);
+      expect(error.retryAfterSeconds).toBeUndefined();
     });
 
-    it('omits rust_version when empty', async () => {
-      const fetchMock = jest.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ jobId: 1, message: 'check queued' }),
-      });
-      global.fetch = fetchMock as unknown as typeof fetch;
+    it('reads the wait of a 429 from the body', async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: false,
+        status: 429,
+        json: async () => ({ message: 'rate limited', retryAfterSeconds: 90 }),
+        headers: { get: () => '30' },
+      }) as unknown as typeof fetch;
 
-      const file = new File(['zip'], 'project.zip');
-      await submitCheck(ADDRESS, file, '0.45.0', '', 'c'.repeat(64));
+      const error = await submitCheck(params()).catch(e => e);
 
-      const body = fetchMock.mock.calls[0][1].body as FormData;
-      expect(body.get('rust_version')).toBeNull();
+      expect(error.status).toBe(429);
+      expect(error.retryAfterSeconds).toBe(90);
     });
 
-    it('appends wasm_opt_version when provided', async () => {
-      const fetchMock = jest.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ jobId: 2, message: 'check queued' }),
-      });
-      global.fetch = fetchMock as unknown as typeof fetch;
+    it('falls back to the Retry-After header of a 429', async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: false,
+        status: 429,
+        json: async () => ({ message: 'rate limited' }),
+        headers: {
+          get: (name: string) => (name === 'Retry-After' ? '30' : null),
+        },
+      }) as unknown as typeof fetch;
 
-      const file = new File(['zip'], 'project.zip');
-      await submitCheck(ADDRESS, file, '0.45.0', '1.78.0', 'd'.repeat(64), '116');
+      const error = await submitCheck(params()).catch(e => e);
 
-      const body = fetchMock.mock.calls[0][1].body as FormData;
-      expect(body.get('wasm_opt_version')).toBe('116');
-    });
-
-    it('omits wasm_opt_version when empty', async () => {
-      const fetchMock = jest.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ jobId: 3, message: 'check queued' }),
-      });
-      global.fetch = fetchMock as unknown as typeof fetch;
-
-      const file = new File(['zip'], 'project.zip');
-      await submitCheck(ADDRESS, file, '0.45.0', '', 'e'.repeat(64));
-
-      const body = fetchMock.mock.calls[0][1].body as FormData;
-      expect(body.get('wasm_opt_version')).toBeNull();
+      expect(error.retryAfterSeconds).toBe(30);
     });
   });
 

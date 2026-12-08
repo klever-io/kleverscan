@@ -1,4 +1,6 @@
 import { NextApiRequest, NextApiResponse } from 'next';
+import { checkMessage, CheckSignedFields } from '@/utils/contractCheckMessage';
+import { verifyWindowedSignature } from '../_verifySignature';
 
 const API_KEY = process.env.DEFAULT_CONTRACT_VALIDATOR_KEY || '';
 
@@ -15,9 +17,46 @@ export const config = {
   },
 };
 
-// Unlike the owner-gated /validate proxy, /check has no signature: the gate is
-// the on-chain payment, whose tx hash rides inside the multipart body as the
-// `payment_tx_hash` form field. The validator verifies the payment itself.
+const ADDRESS_RE = /^klv1[0-9a-z]{58}$/;
+const PAYMENT_TX_HASH_RE = /^[0-9a-fA-F]{64}$/;
+const FILE_SHA256_RE = /^[0-9a-f]{64}$/;
+
+const queryValue = (value: string | string[] | undefined): string | null => {
+  if (value === undefined) return '';
+  return typeof value === 'string' ? value : null;
+};
+
+const signedFieldsFromQuery = (
+  contractAddress: string,
+  query: NextApiRequest['query'],
+): CheckSignedFields | null => {
+  const paymentTxHash = queryValue(query.payment_tx_hash);
+  const fileSha256Hex = queryValue(query.file_sha256);
+  const kscVersion = queryValue(query.ksc_version);
+  const rustVersion = queryValue(query.rust_version);
+  const wasmOptVersion = queryValue(query.wasm_opt_version);
+  if (
+    paymentTxHash === null ||
+    fileSha256Hex === null ||
+    kscVersion === null ||
+    rustVersion === null ||
+    wasmOptVersion === null ||
+    !PAYMENT_TX_HASH_RE.test(paymentTxHash) ||
+    !FILE_SHA256_RE.test(fileSha256Hex) ||
+    !kscVersion
+  ) {
+    return null;
+  }
+  return {
+    contractAddress,
+    paymentTxHash,
+    fileSha256Hex,
+    kscVersion,
+    rustVersion,
+    wasmOptVersion,
+  };
+};
+
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse,
@@ -30,13 +69,41 @@ export default async function handler(
   const { address } = req.query;
   const validatorUrl = process.env.DEFAULT_CONTRACT_VALIDATOR_URL;
 
-  if (typeof address !== 'string' || !/^klv1[0-9a-z]{58}$/.test(address)) {
+  if (typeof address !== 'string' || !ADDRESS_RE.test(address)) {
     res.status(400).json({ message: 'Invalid contract address' });
     return;
   }
 
   if (!validatorUrl) {
     res.status(500).json({ message: 'Contract validator URL not configured' });
+    return;
+  }
+
+  const walletAddress = req.headers['x-wallet-address'];
+  const walletSignature = req.headers['x-wallet-signature'];
+
+  if (typeof walletAddress !== 'string' || !ADDRESS_RE.test(walletAddress)) {
+    res.status(401).json({ message: 'Missing or invalid wallet address' });
+    return;
+  }
+  if (typeof walletSignature !== 'string' || !walletSignature) {
+    res.status(401).json({ message: 'Missing wallet signature' });
+    return;
+  }
+
+  const signedFields = signedFieldsFromQuery(address, req.query);
+  if (!signedFields) {
+    res.status(400).json({ message: 'Missing or invalid check parameters' });
+    return;
+  }
+
+  const signatureValid = await verifyWindowedSignature(
+    walletSignature,
+    walletAddress,
+    ts => checkMessage(signedFields, ts),
+  );
+  if (!signatureValid) {
+    res.status(401).json({ message: 'Invalid wallet signature' });
     return;
   }
 
@@ -81,6 +148,8 @@ export default async function handler(
           'content-type': req.headers['content-type'] as string,
           'content-length': body.byteLength.toString(),
           'X-API-KEY': API_KEY,
+          'X-Wallet-Address': walletAddress,
+          'X-Wallet-Signature': walletSignature,
         },
         body: body.buffer as ArrayBuffer,
         signal: controller.signal,
@@ -88,6 +157,9 @@ export default async function handler(
     } finally {
       clearTimeout(timeoutId);
     }
+
+    const retryAfter = response.headers.get('retry-after');
+    if (retryAfter) res.setHeader('Retry-After', retryAfter);
 
     const contentType = response.headers.get('content-type') || '';
     if (contentType.includes('application/json')) {

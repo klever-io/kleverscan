@@ -26,6 +26,7 @@ interface ValidationSettings {
 }
 
 const ADDRESS_RE = /^klv1[0-9a-z]{58}$/;
+const WHITESPACE_RE = /\s/;
 
 interface PendingPayment {
   txHash: string;
@@ -35,21 +36,30 @@ interface PendingPayment {
 const PAYMENT_KEPT =
   'Your payment is kept: submit again to retry without paying.';
 
-const formatWait = (seconds: number): string => {
+export const dropsPendingPayment = (err: unknown): boolean =>
+  err instanceof CheckSubmitError && (err.status === 403 || err.status === 409);
+
+export const formatWait = (seconds: number): string => {
   if (seconds < 60) return `${seconds} second${seconds === 1 ? '' : 's'}`;
   const minutes = Math.ceil(seconds / 60);
   return `${minutes} minute${minutes === 1 ? '' : 's'}`;
 };
 
-const checkSubmitErrorMessage = (err: unknown): string => {
+export const checkSubmitErrorMessage = (err: unknown): string => {
   if (!(err instanceof CheckSubmitError)) {
     return err instanceof Error ? err.message : 'Validation failed';
   }
   switch (err.status) {
+    case 400: {
+      const reason = err.detail ? `${err.message}: ${err.detail}` : err.message;
+      return `The project was rejected (${reason}). Fix it and submit again. ${PAYMENT_KEPT}`;
+    }
     case 401:
       return `The wallet signature for this check was not accepted (${err.message}). ${PAYMENT_KEPT}`;
     case 403:
-      return 'The check must be signed by the wallet that paid for it. Connect the paying wallet and submit again.';
+      return 'This payment was sent by another wallet, so it cannot be used for this check. Submit again to pay with the connected wallet.';
+    case 409:
+      return 'This payment was already used for a check, which is listed in the history below. Submit again to pay for a new check.';
     case 429: {
       const wait = err.retryAfterSeconds
         ? `Try again in ${formatWait(err.retryAfterSeconds)}.`
@@ -88,7 +98,7 @@ export function useContractCheck() {
 
   // Holds a confirmed-but-not-yet-consumed payment hash so that retrying after a
   // failed submitCheck reuses the same payment instead of charging the user again.
-  const pendingPaymentRef = useRef<PendingPayment | null>(null);
+  const pendingPaymentsRef = useRef(new Map<string, string>());
   const walletAddressRef = useRef(walletAddress);
   walletAddressRef.current = walletAddress;
 
@@ -150,6 +160,13 @@ export function useContractCheck() {
       toast.error('Rust version is required');
       return;
     }
+    if (
+      WHITESPACE_RE.test(kscVersion.trim()) ||
+      WHITESPACE_RE.test(rustVersion.trim())
+    ) {
+      toast.error('KSC and Rust versions must not contain spaces');
+      return;
+    }
     if (!file) {
       toast.error('Select the project .zip to check');
       return;
@@ -159,21 +176,15 @@ export function useContractCheck() {
       return;
     }
 
-    const pending = pendingPaymentRef.current;
-    if (pending && pending.payer !== walletAddress) {
-      toast.error(
-        `A payment for this check is pending from ${pending.payer}. Connect that wallet to submit it without paying again.`,
-      );
-      return;
-    }
+    const pendingTxHash = pendingPaymentsRef.current.get(walletAddress);
 
     setSubmitting(true);
 
     // Reuse a previously confirmed payment if a prior submit failed after paying,
     // so a retry doesn't charge the user twice.
     let payment: PendingPayment;
-    if (pending) {
-      payment = pending;
+    if (pendingTxHash) {
+      payment = { txHash: pendingTxHash, payer: walletAddress };
     } else {
       // Load payment settings (receiver + amount in on-chain precision).
       let settings: ValidationSettings;
@@ -253,7 +264,7 @@ export function useContractCheck() {
 
       // Remember the confirmed payment so a failed submit below can be retried
       // without paying again.
-      pendingPaymentRef.current = payment;
+      pendingPaymentsRef.current.set(payment.payer, payment.txHash);
     }
 
     if (walletAddressRef.current !== payment.payer) {
@@ -313,11 +324,14 @@ export function useContractCheck() {
         signature,
       });
       // Payment consumed — clear it so the next check pays anew.
-      pendingPaymentRef.current = null;
+      pendingPaymentsRef.current.delete(payment.payer);
       toast.success(
         'Validation started — track its progress in the history below.',
       );
     } catch (err) {
+      if (dropsPendingPayment(err)) {
+        pendingPaymentsRef.current.delete(payment.payer);
+      }
       toast.error(checkSubmitErrorMessage(err));
     } finally {
       setSubmitting(false);

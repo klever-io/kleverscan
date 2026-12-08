@@ -129,13 +129,19 @@ export const submitValidation = async (
 
 export class CheckSubmitError extends Error {
   status: number;
+  detail?: string;
   retryAfterSeconds?: number;
 
-  constructor(message: string, status: number, retryAfterSeconds?: number) {
+  constructor(
+    message: string,
+    status: number,
+    options: { detail?: string; retryAfterSeconds?: number } = {},
+  ) {
     super(message);
     this.name = 'CheckSubmitError';
     this.status = status;
-    this.retryAfterSeconds = retryAfterSeconds;
+    this.detail = options.detail;
+    this.retryAfterSeconds = options.retryAfterSeconds;
   }
 }
 
@@ -209,9 +215,13 @@ export const submitCheck = async ({
     throw new CheckSubmitError(
       data.message || 'Check submission failed',
       res.status,
-      res.status === 429
-        ? parseRetryAfter(data, res.headers?.get('Retry-After') ?? null)
-        : undefined,
+      {
+        detail: typeof data.error === 'string' ? data.error : undefined,
+        retryAfterSeconds:
+          res.status === 429
+            ? parseRetryAfter(data, res.headers?.get('Retry-After') ?? null)
+            : undefined,
+      },
     );
   }
   return data;

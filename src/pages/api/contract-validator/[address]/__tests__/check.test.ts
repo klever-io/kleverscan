@@ -174,6 +174,8 @@ describe('POST /api/contract-validator/[address]/check', () => {
     ['file_sha256 is uppercase', { file_sha256: 'B'.repeat(64) }],
     ['ksc_version is missing', { ksc_version: undefined }],
     ['a value is repeated', { rust_version: ['1.80.0', '1.81.0'] }],
+    ['ksc_version contains a space', { ksc_version: '0.45 .0' }],
+    ['rust_version contains a tab', { rust_version: '1.80\t.0' }],
   ])('returns 400 without calling upstream when %s', async (_, patch) => {
     const { res, status, json } = makeRes();
     await handler(makeStreamReq({ query: { ...signedQuery, ...patch } }), res);
@@ -209,7 +211,7 @@ describe('POST /api/contract-validator/[address]/check', () => {
 
     const [url, options] = (global.fetch as jest.Mock).mock.calls[0];
     expect(url).toBe(
-      `https://validator.example.com/contract/${CONTRACT_ADDRESS}/check`,
+      `https://validator.example.com/contract/${CONTRACT_ADDRESS}/check?payment_tx_hash=${PAYMENT_TX_HASH}&ksc_version=0.45.0&rust_version=1.80.0`,
     );
     expect(options.method).toBe('POST');
     expect(options.headers).toHaveProperty('X-API-KEY');

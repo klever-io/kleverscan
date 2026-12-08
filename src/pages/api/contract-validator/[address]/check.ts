@@ -20,6 +20,7 @@ export const config = {
 const ADDRESS_RE = /^klv1[0-9a-z]{58}$/;
 const PAYMENT_TX_HASH_RE = /^[0-9a-fA-F]{64}$/;
 const FILE_SHA256_RE = /^[0-9a-f]{64}$/;
+const WHITESPACE_RE = /\s/;
 
 const queryValue = (value: string | string[] | undefined): string | null => {
   if (value === undefined) return '';
@@ -43,7 +44,9 @@ const signedFieldsFromQuery = (
     wasmOptVersion === null ||
     !PAYMENT_TX_HASH_RE.test(paymentTxHash) ||
     !FILE_SHA256_RE.test(fileSha256Hex) ||
-    !kscVersion
+    !kscVersion ||
+    WHITESPACE_RE.test(kscVersion) ||
+    WHITESPACE_RE.test(rustVersion)
   ) {
     return null;
   }
@@ -55,6 +58,20 @@ const signedFieldsFromQuery = (
     rustVersion,
     wasmOptVersion,
   };
+};
+
+const upstreamQuery = (fields: CheckSignedFields): string => {
+  const query = new URLSearchParams();
+  const values: [string, string][] = [
+    ['payment_tx_hash', fields.paymentTxHash],
+    ['ksc_version', fields.kscVersion],
+    ['rust_version', fields.rustVersion],
+    ['wasm_opt_version', fields.wasmOptVersion],
+  ];
+  values.forEach(([key, value]) => {
+    if (value) query.append(key, value);
+  });
+  return query.toString();
 };
 
 export default async function handler(
@@ -142,18 +159,21 @@ export default async function handler(
     const timeoutId = setTimeout(() => controller.abort(), 30_000);
     let response: Response;
     try {
-      response = await fetch(`${validatorUrl}/contract/${address}/check`, {
-        method: 'POST',
-        headers: {
-          'content-type': req.headers['content-type'] as string,
-          'content-length': body.byteLength.toString(),
-          'X-API-KEY': API_KEY,
-          'X-Wallet-Address': walletAddress,
-          'X-Wallet-Signature': walletSignature,
+      response = await fetch(
+        `${validatorUrl}/contract/${address}/check?${upstreamQuery(signedFields)}`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': req.headers['content-type'] as string,
+            'content-length': body.byteLength.toString(),
+            'X-API-KEY': API_KEY,
+            'X-Wallet-Address': walletAddress,
+            'X-Wallet-Signature': walletSignature,
+          },
+          body: body.buffer as ArrayBuffer,
+          signal: controller.signal,
         },
-        body: body.buffer as ArrayBuffer,
-        signal: controller.signal,
-      });
+      );
     } finally {
       clearTimeout(timeoutId);
     }

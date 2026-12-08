@@ -107,7 +107,29 @@ describe('contractValidator service — paid match-check', () => {
       expect(error).toBeInstanceOf(CheckSubmitError);
       expect(error.message).toBe('payment was sent by another wallet');
       expect(error.status).toBe(403);
+      expect(error.detail).toBeUndefined();
       expect(error.retryAfterSeconds).toBeUndefined();
+    });
+
+    it('keeps the reason a 400 gives in its error field', async () => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: false,
+        status: 400,
+        json: async () => ({
+          message: 'invalid project',
+          error:
+            'Cargo.toml contains local path dependencies; use registry (crates.io) versions instead',
+        }),
+        headers: { get: () => null },
+      }) as unknown as typeof fetch;
+
+      const error = await submitCheck(params()).catch(e => e);
+
+      expect(error.status).toBe(400);
+      expect(error.message).toBe('invalid project');
+      expect(error.detail).toBe(
+        'Cargo.toml contains local path dependencies; use registry (crates.io) versions instead',
+      );
     });
 
     it('reads the wait of a 429 from the body', async () => {

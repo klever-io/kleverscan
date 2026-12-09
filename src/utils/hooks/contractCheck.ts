@@ -36,8 +36,16 @@ interface PendingPayment {
 const PAYMENT_KEPT =
   'Your payment is kept: submit again to retry without paying.';
 
+const INVALID_PAYMENT_MESSAGE =
+  'transaction does not contain a valid validation payment';
+const PAYMENT_NOT_FOUND_MESSAGE =
+  'payment transaction hash not found on the blockchain';
+
 export const dropsPendingPayment = (err: unknown): boolean =>
-  err instanceof CheckSubmitError && (err.status === 403 || err.status === 409);
+  err instanceof CheckSubmitError &&
+  (err.status === 403 ||
+    err.status === 409 ||
+    (err.status === 422 && err.message === INVALID_PAYMENT_MESSAGE));
 
 export const formatWait = (seconds: number): string => {
   if (seconds < 60) return `${seconds} second${seconds === 1 ? '' : 's'}`;
@@ -60,6 +68,14 @@ export const checkSubmitErrorMessage = (err: unknown): string => {
       return 'This payment was sent by another wallet, so it cannot be used for this check. Submit again to pay with the connected wallet.';
     case 409:
       return 'This payment was already used for a check, which is listed in the history below. Submit again to pay for a new check.';
+    case 422:
+      if (err.message === INVALID_PAYMENT_MESSAGE) {
+        return 'The payment transaction is not a valid validation payment, so it cannot be used for this check. Submit again to pay for a new check.';
+      }
+      if (err.message === PAYMENT_NOT_FOUND_MESSAGE) {
+        return `The payment is not visible on the blockchain yet. Wait a moment and submit again. ${PAYMENT_KEPT}`;
+      }
+      return `${err.message}. ${PAYMENT_KEPT}`;
     case 429: {
       const wait = err.retryAfterSeconds
         ? `Try again in ${formatWait(err.retryAfterSeconds)}.`

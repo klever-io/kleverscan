@@ -1,4 +1,5 @@
 import React, { act } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot, Root } from 'react-dom/client';
 import { toast } from 'react-toastify';
 import {
@@ -21,6 +22,16 @@ const WALLET_A = `klv1${'a'.repeat(58)}`;
 const WALLET_B = `klv1${'b'.repeat(58)}`;
 const CONTRACT = `klv1${'c'.repeat(58)}`;
 const FILE_SHA256 = 'f'.repeat(64);
+const NOW = 1700000005000;
+const NOW_WINDOW = 1699999920000;
+const INVALID_PAYMENT = new CheckSubmitError(
+  'transaction does not contain a valid validation payment',
+  422,
+);
+const PAYMENT_NOT_FOUND = new CheckSubmitError(
+  'payment transaction hash not found on the blockchain',
+  422,
+);
 
 const wallet = {
   buildTransaction: jest.fn(),
@@ -92,14 +103,28 @@ const rerender = async () => {
   });
 };
 
-const fillForm = async (ksc = '0.45.0') => {
+let projectFile: File;
+let nowSpy: jest.SpyInstance | undefined;
+
+const fillForm = async ({
+  ksc = '0.45.0',
+  rust = '1.80.0',
+  wasmOpt = '',
+} = {}) => {
+  projectFile = new File(['zip'], 'project.zip');
   await act(async () => {
     hook.current!.setContractAddress(CONTRACT);
     hook.current!.setKscVersion(ksc);
-    hook.current!.setRustVersion('1.80.0');
-    hook.current!.setFile(new File(['zip'], 'project.zip'));
+    hook.current!.setRustVersion(rust);
+    hook.current!.setWasmOptVersion(wasmOpt);
+    hook.current!.setFile(projectFile);
   });
 };
+
+const paymentResult = (hash: string) =>
+  ({ status: 'success', hash }) as Awaited<
+    ReturnType<typeof broadcastTXandCheckStatus>
+  >;
 
 const submit = async () => {
   await act(async () => {
@@ -126,9 +151,7 @@ beforeEach(async () => {
   wallet.signMessage.mockResolvedValue({ toBase64: () => 'c2ln' });
   mockBroadcast.mockImplementation(async () => {
     paymentCount += 1;
-    return { status: 'success', hash: `hash${paymentCount}` } as Awaited<
-      ReturnType<typeof broadcastTXandCheckStatus>
-    >;
+    return paymentResult(`hash${paymentCount}`);
   });
   mockSubmitCheck.mockResolvedValue({ jobId: 1, message: 'check queued' });
   global.fetch = jest.fn().mockResolvedValue({
@@ -148,31 +171,72 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  nowSpy?.mockRestore();
+  nowSpy = undefined;
   act(() => root.unmount());
 });
 
 describe('useContractCheck', () => {
-  it('pays, signs the check message and submits it with the payer headers', async () => {
+  it('submits exactly the trimmed values it signed, in the current window', async () => {
+    nowSpy = jest.spyOn(Date, 'now').mockReturnValue(NOW);
+    await fillForm({ ksc: ' 0.45.0 ', rust: ' 1.80.0 ', wasmOpt: ' 119 ' });
+
     await submit();
 
     expect(wallet.buildTransaction).toHaveBeenCalledTimes(1);
     expect(wallet.signMessage).toHaveBeenCalledWith(
-      expect.stringMatching(
-        new RegExp(
-          `^Submit check for contract ${CONTRACT} payment hash1 file ${FILE_SHA256} ksc 0\\.45\\.0 rust 1\\.80\\.0 wasmopt  at \\d+$`,
-        ),
-      ),
+      `Submit check for contract ${CONTRACT} payment hash1 file ${FILE_SHA256} ksc 0.45.0 rust 1.80.0 wasmopt 119 at ${NOW_WINDOW}`,
     );
-    expect(mockSubmitCheck).toHaveBeenCalledWith(
-      expect.objectContaining({
-        contractAddress: CONTRACT,
-        fileSha256Hex: FILE_SHA256,
-        paymentTxHash: 'hash1',
-        walletAddress: WALLET_A,
-        signature: 'c2ln',
-      }),
-    );
+    expect(mockSubmitCheck).toHaveBeenCalledWith({
+      contractAddress: CONTRACT,
+      file: projectFile,
+      fileSha256Hex: FILE_SHA256,
+      kscVersion: '0.45.0',
+      rustVersion: '1.80.0',
+      wasmOptVersion: '119',
+      paymentTxHash: 'hash1',
+      walletAddress: WALLET_A,
+      signature: 'c2ln',
+    });
     expect(toast.success).toHaveBeenCalled();
+  });
+
+  it('signs a retry in the window current at the retry', async () => {
+    nowSpy = jest.spyOn(Date, 'now').mockReturnValue(NOW);
+    mockSubmitCheck.mockRejectedValueOnce(
+      new CheckSubmitError('rate limited', 429),
+    );
+    await submit();
+
+    nowSpy.mockReturnValue(NOW + 120_000);
+    await submit();
+
+    const messages = wallet.signMessage.mock.calls.map(([message]) => message);
+    expect(messages[0]).toMatch(new RegExp(` at ${NOW_WINDOW}$`));
+    expect(messages[1]).toMatch(new RegExp(` at ${NOW_WINDOW + 120_000}$`));
+  });
+
+  it('stops before signing when the wallet changes after paying, and keeps the payment', async () => {
+    mockBroadcast.mockImplementationOnce(async () => {
+      extensionState.walletAddress = WALLET_B;
+      flushSync(() => root.render(<Probe />));
+      return paymentResult('hash1');
+    });
+
+    await submit();
+
+    expect(wallet.signMessage).not.toHaveBeenCalled();
+    expect(mockSubmitCheck).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringContaining(`Connect ${WALLET_A} to submit the check`),
+    );
+
+    extensionState.walletAddress = WALLET_A;
+    await rerender();
+    await submit();
+
+    expect(wallet.buildTransaction).toHaveBeenCalledTimes(1);
+    expect(submittedPayments()).toEqual([{ txHash: 'hash1', payer: WALLET_A }]);
   });
 
   it('pays again for the next check after a successful one', async () => {
@@ -187,6 +251,7 @@ describe('useContractCheck', () => {
     [401, new CheckSubmitError('invalid wallet signature', 401)],
     [400, new CheckSubmitError('invalid project', 400, { detail: 'bad zip' })],
     [502, new CheckSubmitError('Upstream validator request failed', 502)],
+    ['422 for a payment not found yet', PAYMENT_NOT_FOUND],
   ])('reuses the payment, signing again, after a %s', async (_, error) => {
     mockSubmitCheck.mockRejectedValueOnce(error);
 
@@ -201,6 +266,7 @@ describe('useContractCheck', () => {
   it.each([
     [409, new CheckSubmitError('payment already used', 409)],
     [403, new CheckSubmitError('payment sent by another wallet', 403)],
+    ['422 for an invalid payment', INVALID_PAYMENT],
   ])('drops the payment and pays again after a %s', async (_, error) => {
     mockSubmitCheck.mockRejectedValueOnce(error);
 
@@ -243,7 +309,7 @@ describe('useContractCheck', () => {
   });
 
   it('rejects a version with a space before paying', async () => {
-    await fillForm('0.45 .0');
+    await fillForm({ ksc: '0.45 .0' });
 
     await submit();
 
@@ -276,6 +342,15 @@ describe('checkSubmitErrorMessage', () => {
     ).toContain('Try again in 2 minutes.');
   });
 
+  it('tells the two 422 cases apart', () => {
+    expect(checkSubmitErrorMessage(INVALID_PAYMENT)).toContain(
+      'Submit again to pay for a new check.',
+    );
+    expect(checkSubmitErrorMessage(PAYMENT_NOT_FOUND)).toContain(
+      'Wait a moment and submit again. Your payment is kept',
+    );
+  });
+
   it('falls back to the message of other errors', () => {
     expect(checkSubmitErrorMessage(new Error('network down'))).toBe(
       'network down',
@@ -295,6 +370,12 @@ describe('dropsPendingPayment', () => {
     expect(
       dropsPendingPayment(new CheckSubmitError('x', statusCode as number)),
     ).toBe(expected);
+  });
+
+  it('drops a 422 only for an invalid payment', () => {
+    expect(dropsPendingPayment(INVALID_PAYMENT)).toBe(true);
+    expect(dropsPendingPayment(PAYMENT_NOT_FOUND)).toBe(false);
+    expect(dropsPendingPayment(new CheckSubmitError('other', 422))).toBe(false);
   });
 
   it('keeps the payment for errors that are not from the validator', () => {

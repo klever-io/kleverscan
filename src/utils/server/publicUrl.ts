@@ -19,15 +19,16 @@ const PRIVATE_IPV4_RANGES: Array<[number, number]> = [
   [0xffffffff, 0xffffffff],
 ];
 
+const IPV6_GLOBAL_UNICAST: [bigint, bigint] = [
+  BigInt('0x2000') << BigInt(112),
+  BigInt(3),
+];
+
 const IPV6_SPECIAL_RANGES: Array<[bigint, bigint]> = [
-  [BigInt(0), BigInt(128)],
-  [BigInt(1), BigInt(128)],
-  [BigInt('0x2001') << BigInt(112), BigInt(32)], // Teredo 2001::/32
+  [BigInt('0x2001') << BigInt(112), BigInt(23)],
   [BigInt('0x2002') << BigInt(112), BigInt(16)], // 6to4 2002::/16
-  [BigInt('0xfc00') << BigInt(112), BigInt(7)],
-  [BigInt('0xfe80') << BigInt(112), BigInt(10)],
-  [BigInt('0xff00') << BigInt(112), BigInt(8)],
   [BigInt('0x20010db8') << BigInt(96), BigInt(32)],
+  [BigInt('0x3fff') << BigInt(112), BigInt(20)],
 ];
 
 export class PublicUrlValidationError extends Error {
@@ -36,8 +37,6 @@ export class PublicUrlValidationError extends Error {
     this.name = 'PublicUrlValidationError';
   }
 }
-
-const dnsLookup = dns.promises.lookup;
 
 const ipv4ToNumber = (address: string): number =>
   address.split('.').reduce((acc, octet) => (acc << 8) + Number(octet), 0) >>>
@@ -136,12 +135,16 @@ const isPrivateIPv6 = (address: string): boolean => {
     return isPrivateIPv4(bigintToIPv4(parsed));
   }
 
+  if (!isInIPv6Range(parsed, ...IPV6_GLOBAL_UNICAST)) {
+    return true;
+  }
+
   return IPV6_SPECIAL_RANGES.some(([range, prefixLength]) =>
     isInIPv6Range(parsed, range, prefixLength),
   );
 };
 
-const isPrivateAddress = (address: string): boolean => {
+export const isPrivateAddress = (address: string): boolean => {
   if (net.isIP(address) === 4) {
     return isPrivateIPv4(address);
   }
@@ -153,7 +156,7 @@ const isPrivateAddress = (address: string): boolean => {
   return true;
 };
 
-export const assertPublicHttpUrl = async (rawUrl: string): Promise<URL> => {
+export const parsePublicHttpUrl = (rawUrl: string): URL => {
   let parsedUrl: URL;
 
   try {
@@ -173,31 +176,41 @@ export const assertPublicHttpUrl = async (rawUrl: string): Promise<URL> => {
   // WHATWG URL returns "[::1]" for IPv6 literals; strip brackets before net.isIP
   const host = parsedUrl.hostname.replace(/^\[|\]$/g, '');
 
-  if (net.isIP(host)) {
-    if (isPrivateAddress(host)) {
-      throw new PublicUrlValidationError();
-    }
-
-    return parsedUrl;
-  }
-
-  let addresses: dns.LookupAddress[];
-
-  try {
-    addresses = await dnsLookup(host, {
-      all: true,
-      verbatim: true,
-    });
-  } catch (_) {
-    throw new PublicUrlValidationError();
-  }
-
-  if (
-    addresses.length === 0 ||
-    addresses.some(({ address }) => isPrivateAddress(address))
-  ) {
+  if (net.isIP(host) && isPrivateAddress(host)) {
     throw new PublicUrlValidationError();
   }
 
   return parsedUrl;
+};
+
+export const lookupPublicAddress: net.LookupFunction = (
+  hostname,
+  options,
+  callback,
+) => {
+  dns.lookup(
+    hostname,
+    { family: options.family, hints: options.hints, all: true },
+    (error, addresses) => {
+      if (error) {
+        callback(error, []);
+        return;
+      }
+
+      if (
+        addresses.length === 0 ||
+        addresses.some(({ address }) => isPrivateAddress(address))
+      ) {
+        callback(new PublicUrlValidationError(), []);
+        return;
+      }
+
+      if (options.all) {
+        callback(null, addresses);
+        return;
+      }
+
+      callback(null, addresses[0].address, addresses[0].family);
+    },
+  );
 };

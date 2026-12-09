@@ -1,199 +1,248 @@
+/**
+ * @jest-environment node
+ */
 import dns from 'dns';
-import { PublicUrlValidationError, assertPublicHttpUrl } from '../publicUrl';
+import {
+  PublicUrlValidationError,
+  isPrivateAddress,
+  lookupPublicAddress,
+  parsePublicHttpUrl,
+} from '../publicUrl';
 
-const mockLookup = (addresses: dns.LookupAddress[]) =>
-  jest
-    .spyOn(dns.promises, 'lookup')
-    .mockResolvedValue(addresses as unknown as dns.LookupAddress);
+type LookupCallback = (
+  err: NodeJS.ErrnoException | null,
+  addresses: dns.LookupAddress[],
+) => void;
 
-const mockLookupReject = (error: Error) =>
-  jest.spyOn(dns.promises, 'lookup').mockRejectedValue(error);
+const mockResolver = (...answers: Array<dns.LookupAddress[] | Error>) => {
+  let call = 0;
+  return jest.spyOn(dns, 'lookup').mockImplementation(((
+    _hostname: string,
+    _options: dns.LookupOptions,
+    callback: LookupCallback,
+  ) => {
+    const answer = answers[call % answers.length];
+    call++;
+    if (answer instanceof Error) {
+      process.nextTick(callback, answer, []);
+    } else {
+      process.nextTick(callback, null, answer);
+    }
+  }) as unknown as typeof dns.lookup);
+};
 
-const rejects = (url: string) =>
-  expect(assertPublicHttpUrl(url)).rejects.toBeInstanceOf(
-    PublicUrlValidationError,
+const lookup = (
+  hostname: string,
+  options: dns.LookupOptions = {},
+): Promise<{
+  err: NodeJS.ErrnoException | null;
+  address: string | dns.LookupAddress[];
+  family?: number;
+}> =>
+  new Promise(resolve =>
+    lookupPublicAddress(hostname, options, (err, address, family) =>
+      resolve({ err, address, family }),
+    ),
   );
 
-const resolves = (url: string) =>
-  expect(assertPublicHttpUrl(url)).resolves.toBeInstanceOf(URL);
+const v4 = (address: string): dns.LookupAddress => ({ address, family: 4 });
+const v6 = (address: string): dns.LookupAddress => ({ address, family: 6 });
 
 afterEach(() => jest.restoreAllMocks());
 
-describe('assertPublicHttpUrl', () => {
-  describe('protocol guard', () => {
-    it('rejects file:// URLs', async () => {
-      await rejects('file:///etc/passwd');
-    });
+describe('parsePublicHttpUrl', () => {
+  it.each([
+    'file:///etc/passwd',
+    'javascript:alert(1)',
+    'gopher://example.com/',
+    'ftp://example.com/',
+    'not-a-url',
+    'http://user@example.com/',
+    'http://user:pass@example.com/',
+  ])('rejects %s', url => {
+    expect(() => parsePublicHttpUrl(url)).toThrow(PublicUrlValidationError);
+  });
 
-    it('rejects javascript: URLs', async () => {
-      await rejects('javascript:alert(1)');
-    });
+  it.each([
+    'http://127.0.0.1/',
+    'http://10.0.0.1/',
+    'http://0x7f.1/',
+    'http://2130706433/',
+    'http://[::1]/',
+    'http://[::ffff:7f00:1]/',
+    'http://[::127.0.0.1]/',
+    'http://[fec0::1]/',
+    'http://[100::1]/',
+    'http://[64:ff9b:1::a00:1]/',
+  ])('rejects the private literal %s', url => {
+    expect(() => parsePublicHttpUrl(url)).toThrow(PublicUrlValidationError);
+  });
 
-    it('rejects gopher:// URLs', async () => {
-      await rejects('gopher://example.com/');
-    });
+  it.each([
+    'http://example.com/a',
+    'https://example.com/a',
+    'http://8.8.8.8/',
+    'http://[2001:4860:4860::8888]/',
+  ])('accepts %s without resolving it', url => {
+    const spy = jest.spyOn(dns, 'lookup');
+    expect(parsePublicHttpUrl(url)).toBeInstanceOf(URL);
+    expect(spy).not.toHaveBeenCalled();
+  });
+});
 
-    it('rejects ftp:// URLs', async () => {
-      await rejects('ftp://example.com/');
-    });
+describe('isPrivateAddress', () => {
+  it.each([
+    ['0.0.0.0', 'unspecified'],
+    ['10.1.2.3', 'private 10/8'],
+    ['100.64.0.1', 'shared 100.64/10'],
+    ['127.0.0.1', 'loopback'],
+    ['169.254.169.254', 'link-local / metadata'],
+    ['172.16.0.1', 'private 172.16/12'],
+    ['192.168.1.1', 'private 192.168/16'],
+    ['198.18.0.1', 'benchmarking'],
+    ['224.0.0.1', 'multicast'],
+    ['255.255.255.255', 'broadcast'],
+  ])('blocks IPv4 %s (%s)', address => {
+    expect(isPrivateAddress(address)).toBe(true);
+  });
 
-    it('rejects malformed URLs', async () => {
-      await rejects('not-a-url');
-    });
+  it.each([
+    ['::', 'unspecified'],
+    ['::1', 'loopback'],
+    ['0:0:0:0:0:0:0:1', 'loopback, uncompressed'],
+    ['::0001', 'loopback, leading zeros'],
+    ['::ffff:127.0.0.1', 'IPv4-mapped dotted'],
+    ['::ffff:7f00:1', 'IPv4-mapped hex'],
+    ['::FFFF:A00:1', 'IPv4-mapped upper case'],
+    ['::127.0.0.1', 'IPv4-compatible dotted'],
+    ['::7f00:1', 'IPv4-compatible hex'],
+    ['::a00:5', 'IPv4-compatible 10.0.0.5'],
+    ['::8.8.8.8', 'IPv4-compatible public'],
+    ['::ffff:0:7f00:1', 'IPv4-translated'],
+    ['64:ff9b::7f00:1', 'NAT64 to loopback'],
+    ['64:ff9b:1::a00:1', 'local-use NAT64 64:ff9b:1::/48'],
+    ['100::1', 'discard 100::/64'],
+    ['100:0:0:1::1', 'dummy prefix 100:0:0:1::/64'],
+    ['2001::1', 'Teredo 2001::/32'],
+    ['2001:2::1', 'benchmarking 2001:2::/48'],
+    ['2001:10::1', 'ORCHID 2001:10::/28'],
+    ['2001:20::1', 'ORCHIDv2 2001:20::/28'],
+    ['2001:db8::1', 'documentation 2001:db8::/32'],
+    ['2002:7f00:1::1', '6to4'],
+    ['3fff::1', 'documentation 3fff::/20'],
+    ['5f00::1', 'SRv6 SIDs 5f00::/16'],
+    ['fc00::1', 'unique local'],
+    ['fd12:3456::1', 'unique local fd00::/8'],
+    ['fe80::1', 'link-local'],
+    ['fe80::1%eth0', 'link-local with zone id'],
+    ['fec0::1', 'site-local fec0::/10'],
+    ['feff::1', 'site-local upper bound'],
+    ['ff02::1', 'multicast'],
+    ['4000::1', 'reserved outside 2000::/3'],
+  ])('blocks IPv6 %s (%s)', address => {
+    expect(isPrivateAddress(address)).toBe(true);
+  });
 
-    it('accepts http://', async () => {
-      mockLookup([{ address: '8.8.8.8', family: 4 }]);
-      await resolves('http://example.com/');
-    });
+  it.each([
+    '8.8.8.8',
+    '1.1.1.1',
+    '2001:4860:4860::8888',
+    '2606:4700:4700::1111',
+    '2a00:1450:4001:80b::200e',
+    '::ffff:808:808',
+    '64:ff9b::808:808',
+  ])('allows public %s', address => {
+    expect(isPrivateAddress(address)).toBe(false);
+  });
 
-    it('accepts https://', async () => {
-      mockLookup([{ address: '8.8.8.8', family: 4 }]);
-      await resolves('https://example.com/');
+  it.each(['', 'example.com', '1.2.3', '1::2::3'])(
+    'treats the non-address %p as private',
+    address => {
+      expect(isPrivateAddress(address)).toBe(true);
+    },
+  );
+});
+
+describe('lookupPublicAddress', () => {
+  it('returns the checked address and family when one address is asked for', async () => {
+    mockResolver([v4('8.8.8.8')]);
+
+    await expect(lookup('example.com')).resolves.toEqual({
+      err: null,
+      address: '8.8.8.8',
+      family: 4,
     });
   });
 
-  describe('credential guard', () => {
-    it('rejects URLs with username', async () => {
-      await rejects('http://user@example.com/');
-    });
+  it('returns every checked address when all are asked for', async () => {
+    mockResolver([v6('2001:4860:4860::8888'), v4('8.8.8.8')]);
 
-    it('rejects URLs with password', async () => {
-      await rejects('http://user:pass@example.com/');
-    });
-  });
-
-  describe('literal IPv4 — private ranges rejected', () => {
-    const cases = [
-      ['loopback', 'http://127.0.0.1/'],
-      ['private 10.x', 'http://10.0.0.1/'],
-      ['private 172.16.x', 'http://172.16.0.1/'],
-      ['private 192.168.x', 'http://192.168.1.1/'],
-      ['link-local 169.254.x', 'http://169.254.0.1/'],
-      ['unspecified 0.x', 'http://0.0.0.0/'],
-      ['broadcast', 'http://255.255.255.255/'],
-    ];
-
-    test.each(cases)('%s', async (_label, url) => {
-      await rejects(url);
-    });
-
-    it('allows public IPv4 (8.8.8.8)', async () => {
-      await resolves('http://8.8.8.8/');
+    await expect(lookup('example.com', { all: true })).resolves.toEqual({
+      err: null,
+      address: [v6('2001:4860:4860::8888'), v4('8.8.8.8')],
+      family: undefined,
     });
   });
 
-  describe('literal IPv6 — private ranges rejected (finding #1: bracket fix)', () => {
-    it('rejects [::1] loopback', async () => {
-      await rejects('http://[::1]/');
-    });
+  it('resolves once with all addresses and passes the family through', async () => {
+    const spy = mockResolver([v6('2001:4860:4860::8888')]);
 
-    it('rejects [::] unspecified', async () => {
-      await rejects('http://[::]/');
-    });
+    await lookup('example.com', { family: 6, hints: dns.ADDRCONFIG });
 
-    it('rejects [fe80::1] link-local', async () => {
-      await rejects('http://[fe80::1]/');
-    });
-
-    it('rejects [fc00::1] unique-local', async () => {
-      await rejects('http://[fc00::1]/');
-    });
-
-    it('rejects [ff00::1] multicast', async () => {
-      await rejects('http://[ff00::1]/');
-    });
-
-    it('rejects [2001:db8::1] documentation', async () => {
-      await rejects('http://[2001:db8::1]/');
-    });
-
-    it('allows [2001:4860:4860::8888] (Google DNS public IPv6)', async () => {
-      await resolves('http://[2001:4860:4860::8888]/');
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0][1]).toEqual({
+      family: 6,
+      hints: dns.ADDRCONFIG,
+      all: true,
     });
   });
 
-  describe('IPv4-mapped IPv6 (finding #2: hex bypass fix)', () => {
-    it('rejects [::ffff:127.0.0.1] dotted-quad loopback', async () => {
-      await rejects('http://[::ffff:127.0.0.1]/');
-    });
+  it.each([
+    [[v4('127.0.0.1')]],
+    [[v4('10.100.0.5')]],
+    [[v4('169.254.169.254')]],
+    [[v6('::1')]],
+    [[v6('::7f00:1')]],
+    [[v6('fec0::1')]],
+    [[v6('fe80::1%en0')]],
+    [[v4('8.8.8.8'), v4('10.0.0.1')]],
+    [[]],
+  ])('refuses %j without returning an address', async answer => {
+    mockResolver(answer);
 
-    it('rejects [::ffff:7f00:1] hex loopback (127.0.0.1)', async () => {
-      await rejects('http://[::ffff:7f00:1]/');
-    });
+    const { err, address } = await lookup('example.com', { all: true });
 
-    it('rejects [::ffff:a00:1] hex private (10.0.0.1)', async () => {
-      await rejects('http://[::ffff:a00:1]/');
-    });
-
-    it('rejects [::ffff:c0a8:1] hex private (192.168.0.1)', async () => {
-      await rejects('http://[::ffff:c0a8:1]/');
-    });
-
-    it('rejects [::ffff:ac10:0] hex private (172.16.0.0)', async () => {
-      await rejects('http://[::ffff:ac10:0]/');
-    });
-
-    it('rejects [::ffff:a9fe:1] hex link-local (169.254.0.1)', async () => {
-      await rejects('http://[::ffff:a9fe:1]/');
-    });
-
-    it('allows [::ffff:808:808] hex public (8.8.8.8)', async () => {
-      await resolves('http://[::ffff:808:808]/');
-    });
+    expect(err).toBeInstanceOf(PublicUrlValidationError);
+    expect(address).toEqual([]);
   });
 
-  describe('NAT64 range 64:ff9b::/96 (finding #2: NAT64 fix)', () => {
-    it('rejects [64:ff9b::a00:1] NAT64 → 10.0.0.1', async () => {
-      await rejects('http://[64:ff9b::a00:1]/');
+  it('passes resolver failures through without an address', async () => {
+    const failure = Object.assign(new Error('getaddrinfo ENOTFOUND'), {
+      code: 'ENOTFOUND',
     });
+    mockResolver(failure);
 
-    it('rejects [64:ff9b::7f00:1] NAT64 → 127.0.0.1', async () => {
-      await rejects('http://[64:ff9b::7f00:1]/');
-    });
+    const { err, address } = await lookup('nxdomain.example.com');
 
-    it('allows [64:ff9b::808:808] NAT64 → 8.8.8.8', async () => {
-      await resolves('http://[64:ff9b::808:808]/');
-    });
+    expect(err).toBe(failure);
+    expect(address).toEqual([]);
   });
 
-  describe('DNS resolution path', () => {
-    it('allows hostnames that resolve to public IPs', async () => {
-      mockLookup([{ address: '8.8.8.8', family: 4 }]);
-      await resolves('https://example.com/');
-    });
+  it('never hands out the private answer of a resolver that alternates', async () => {
+    mockResolver([v4('8.8.8.8')], [v4('127.0.0.1')]);
 
-    it('rejects hostnames that resolve to a private IP', async () => {
-      mockLookup([{ address: '192.168.1.1', family: 4 }]);
-      await rejects('https://internal.example.com/');
-    });
+    const results = [];
+    for (let i = 0; i < 4; i++) {
+      results.push(await lookup('rebind.example.com'));
+    }
 
-    it('rejects if any resolved address is private (mixed)', async () => {
-      mockLookup([
-        { address: '8.8.8.8', family: 4 },
-        { address: '10.0.0.1', family: 4 },
-      ]);
-      await rejects('https://mixed.example.com/');
-    });
-
-    it('rejects when DNS returns empty address list', async () => {
-      mockLookup([]);
-      await rejects('https://nxdomain.example.com/');
-    });
-
-    it('rejects when DNS lookup throws (ENOTFOUND)', async () => {
-      mockLookupReject(
-        Object.assign(new Error('getaddrinfo ENOTFOUND'), {
-          code: 'ENOTFOUND',
-        }),
-      );
-      await rejects('https://nxdomain.example.com/');
-    });
-
-    it('rejects when DNS lookup throws (ETIMEDOUT)', async () => {
-      mockLookupReject(
-        Object.assign(new Error('queryA ETIMEDOUT'), { code: 'ETIMEDOUT' }),
-      );
-      await rejects('https://slow.example.com/');
-    });
+    expect(results.map(({ address }) => address)).toEqual([
+      '8.8.8.8',
+      [],
+      '8.8.8.8',
+      [],
+    ]);
+    expect(results[1].err).toBeInstanceOf(PublicUrlValidationError);
+    expect(results[3].err).toBeInstanceOf(PublicUrlValidationError);
   });
 });

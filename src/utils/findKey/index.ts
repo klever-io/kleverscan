@@ -1,5 +1,5 @@
 import { IKAppTransferReceipt, ITransferReceipt } from '@/types/receipts';
-import { IReceipt } from '../../types';
+import { IClaimReceipt, IReceipt } from '../../types';
 
 // to be used for unique keys in the array of objects
 export const findKey = (arr: any[], keyName: string): any => {
@@ -74,6 +74,9 @@ export const findReceipts = (
   }
   return receipts.filter(receipt => receipt.type === type);
 };
+
+export const claimReceiptAsset = (receipt?: IClaimReceipt): string =>
+  receipt?.assetIdReceived || receipt?.assetId || '';
 
 /**
  *

@@ -8,6 +8,7 @@ import {
   PublicUrlValidationError,
   createPublicLookup,
   isPrivateAddress,
+  parseIPv6,
   parsePublicHttpUrl,
 } from '../publicUrl';
 
@@ -135,6 +136,44 @@ describe('parsePublicHttpUrl', () => {
   });
 });
 
+describe('parseIPv6', () => {
+  const value = (hex: string) => BigInt(`0x${hex}`);
+
+  it.each([
+    ['64:ff9b::8.8.8.8', '0064ff9b000000000000000008080808'],
+    ['64:ff9b::808:808', '0064ff9b000000000000000008080808'],
+    ['64:FF9B::127.0.0.1', '0064ff9b00000000000000007f000001'],
+    ['::ffff:10.0.0.1', '00000000000000000000ffff0a000001'],
+    ['::1.2.3.4', '00000000000000000000000001020304'],
+    ['::0.0.0.0', '00000000000000000000000000000000'],
+    ['1:2:3:4:5:6:255.255.255.255', '000100020003000400050006ffffffff'],
+    ['::', '00000000000000000000000000000000'],
+  ])('parses %s', (address, hex) => {
+    expect(parseIPv6(address)).toBe(value(hex));
+  });
+
+  it.each([
+    '64:ff9b::256.8.8.8',
+    '64:ff9b::8.8.8.999',
+    '64:ff9b::1000.8.8.8',
+    '::ffff:8.8.8',
+    '64:ff9b::8.8.8.8.8',
+    '64:ff9b:::8.8.8.8',
+    '64:ff9b::8.8.8.8:1',
+    '64:ff9b::8.8.8.8::',
+    '1:2:3:4:5:6:7:8.8.8.8',
+    '1.2.3.4',
+    '::ffff:8.8.8.x',
+    '1::2::3',
+    '1:2:3:4:5:6:7',
+    '1:2:3:4:5:6:7:8:9',
+    'fe80::1%eth0',
+    '',
+  ])('rejects the malformed %p', address => {
+    expect(parseIPv6(address)).toBeNull();
+  });
+});
+
 describe('isPrivateAddress', () => {
   it.each([
     ['0.0.0.0', 'unspecified'],
@@ -184,6 +223,16 @@ describe('isPrivateAddress', () => {
     ['feff::1', 'site-local upper bound'],
     ['ff02::1', 'multicast'],
     ['4000::1', 'reserved outside 2000::/3'],
+    ['64:ff9b::127.0.0.1', 'NAT64 dotted to loopback'],
+    ['64:ff9b::10.0.0.1', 'NAT64 dotted to private 10/8'],
+    ['64:ff9b::169.254.169.254', 'NAT64 dotted to metadata'],
+    ['64:FF9B::192.168.1.1', 'NAT64 dotted upper case'],
+    ['64:ff9b:0:0:0:0:127.0.0.1', 'NAT64 dotted, uncompressed'],
+    ['64:ff9b:1::8.8.8.8', 'local-use NAT64 dotted'],
+    ['::ffff:10.0.0.1', 'IPv4-mapped dotted private'],
+    ['::ffff:0:127.0.0.1', 'IPv4-translated dotted'],
+    ['::1.2.3.4', 'IPv4-compatible dotted'],
+    ['1:2:3:4:5:6:8.8.8.8', 'dotted tail outside 2000::/3'],
   ])('blocks IPv6 %s (%s)', address => {
     expect(isPrivateAddress(address)).toBe(true);
   });
@@ -196,6 +245,13 @@ describe('isPrivateAddress', () => {
     '2a00:1450:4001:80b::200e',
     '::ffff:808:808',
     '64:ff9b::808:808',
+    '64:ff9b::8.8.8.8',
+    '64:FF9B::1.1.1.1',
+    '64:ff9b::93.184.216.34',
+    '64:ff9b::0:8.8.8.8',
+    '64:ff9b:0:0:0:0:8.8.8.8',
+    '::ffff:8.8.8.8',
+    '2001:4860:4860:0:0:0:8.8.8.8',
   ])('allows public %s', address => {
     expect(isPrivateAddress(address)).toBe(false);
   });
@@ -285,6 +341,8 @@ describe('createPublicLookup', () => {
     [[v4('8.8.8.8'), v4('10.0.0.1')]],
     [[v4('8.8.8.8'), v6('::1')]],
     [[v6('2001:4860:4860::8888'), v4('127.0.0.1')]],
+    [[v6('::ffff:127.0.0.1')]],
+    [[v6('64:ff9b::10.0.0.1')]],
   ])('refuses %j without returning an address', async answer => {
     mockResolver(answer);
 
@@ -293,6 +351,19 @@ describe('createPublicLookup', () => {
     expect(err).toBeInstanceOf(PublicUrlValidationError);
     expect(address).toEqual([]);
   });
+
+  it.each(['64:ff9b::8.8.8.8', '::ffff:8.8.8.8'])(
+    'returns the dotted public answer %s',
+    async address => {
+      mockResolver([v6(address)]);
+
+      await expect(lookup('example.com', { all: true })).resolves.toEqual({
+        err: null,
+        address: [v6(address)],
+        family: undefined,
+      });
+    },
+  );
 
   it('passes resolver failures through without an address', async () => {
     const failure = dnsError(dns.NOTFOUND);

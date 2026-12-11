@@ -1,6 +1,9 @@
 /**
  * @jest-environment node
  */
+import { EventEmitter } from 'events';
+import http from 'http';
+import https from 'https';
 import { NextApiRequest, NextApiResponse } from 'next';
 import handler from '../nft-metadata';
 import { PublicFetchError, fetchPublicJson } from '@/utils/server/publicFetch';
@@ -301,5 +304,44 @@ describe('nft-metadata answers every failure the same way', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe('nft-metadata with the real public fetch', () => {
+  const redirectingRequest = ((
+    url: URL,
+    _options: http.RequestOptions,
+    onResponse: (res: http.IncomingMessage) => void,
+  ) => {
+    const request = new EventEmitter() as EventEmitter & { end: () => void };
+    request.end = () => {
+      const response = Object.assign(new EventEmitter(), {
+        statusCode: 302,
+        headers: { location: `http://${url.host}/plain` },
+        destroy: jest.fn(),
+      });
+      process.nextTick(onResponse, response);
+    };
+    return request;
+  }) as unknown as typeof https.request;
+
+  it('answers 502 to an https to http redirect without requesting the http target', async () => {
+    const actual = jest.requireActual('@/utils/server/publicFetch');
+    mockFetchPublicJson.mockImplementation(actual.fetchPublicJson);
+    jest.spyOn(https, 'request').mockImplementation(redirectingRequest);
+    const httpRequest = jest.spyOn(http, 'request').mockImplementation(() => {
+      throw new Error('http.request must not be called');
+    });
+
+    const res = await call({ collection: 'DVKNFT-1SW5', nonce: '1' });
+
+    expect(https.request).toHaveBeenCalledTimes(1);
+    expect(httpRequest).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(502);
+    expect(res.body).toEqual({ error: 'Metadata unavailable' });
+    expect(console.error).toHaveBeenCalledWith(
+      'NFT metadata request failed',
+      'PublicFetchError',
+    );
   });
 });

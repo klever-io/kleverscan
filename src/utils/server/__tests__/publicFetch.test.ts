@@ -235,6 +235,71 @@ describe('fetchPublicJson connection path', () => {
     expect(requests).toHaveLength(1);
   });
 
+  it.each([
+    ['an absolute', 'http://meta.test/2'],
+    ['an upper-case', 'HTTP://meta.test/2'],
+    ['an absolute to another host', 'http://other.test/2'],
+  ])(
+    'refuses %s https to http redirect without requesting it',
+    async (_label, location) => {
+      mockResolver({ 'meta.test': [['8.8.8.8']], 'other.test': [['1.1.1.1']] });
+      routes['https://meta.test/1'] = { status: 302, headers: { location } };
+      routes['http://meta.test/2'] = json({ image: 'downgraded' });
+      routes['http://other.test/2'] = json({ image: 'downgraded' });
+
+      await expect(
+        fetchPublicJson('https://meta.test/1', signal()),
+      ).rejects.toBeInstanceOf(PublicFetchError);
+      expect(requests.map(({ url }) => url.href)).toEqual([
+        'https://meta.test/1',
+      ]);
+      expect(http.request).not.toHaveBeenCalled();
+      expect(connected).toEqual(['8.8.8.8']);
+    },
+  );
+
+  it('refuses a downgrade after an upgrade in the same chain', async () => {
+    mockResolver({ 'meta.test': [['8.8.8.8']] });
+    routes['http://meta.test/1'] = {
+      status: 302,
+      headers: { location: 'https://meta.test/2' },
+    };
+    routes['https://meta.test/2'] = {
+      status: 302,
+      headers: { location: 'http://meta.test/3' },
+    };
+    routes['http://meta.test/3'] = json({ image: 'downgraded' });
+
+    await expect(
+      fetchPublicJson('http://meta.test/1', signal()),
+    ).rejects.toBeInstanceOf(PublicFetchError);
+    expect(requests.map(({ url }) => url.href)).toEqual([
+      'http://meta.test/1',
+      'https://meta.test/2',
+    ]);
+  });
+
+  it.each([
+    ['http', 'https://meta.test/2'],
+    ['https', 'https://other.test/2'],
+    ['https', '/2'],
+    ['https', '//other.test/2'],
+    ['http', '/2'],
+  ])('follows a redirect from %s to %s', async (from, location) => {
+    mockResolver({ 'meta.test': [['8.8.8.8']], 'other.test': [['1.1.1.1']] });
+    const target = new URL(location, `${from}://meta.test/1`).href;
+    routes[`${from}://meta.test/1`] = { status: 302, headers: { location } };
+    routes[target] = json({ image: 'followed' });
+
+    await expect(
+      fetchPublicJson(`${from}://meta.test/1`, signal()),
+    ).resolves.toEqual({ image: 'followed' });
+    expect(requests.map(({ url }) => url.href)).toEqual([
+      `${from}://meta.test/1`,
+      target,
+    ]);
+  });
+
   it('follows a public redirect and stops after three', async () => {
     mockResolver({ 'meta.test': [['8.8.8.8']] });
     routes['http://meta.test/1'] = { status: 302, headers: { location: '/2' } };

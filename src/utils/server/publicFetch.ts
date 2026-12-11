@@ -93,7 +93,13 @@ export const fetchPublicJson = async (
           throw new PublicFetchError('Redirect without location');
         }
 
-        currentUrl = parsePublicHttpUrl(new URL(location, currentUrl).href);
+        const nextUrl = parsePublicHttpUrl(new URL(location, currentUrl).href);
+
+        if (currentUrl.protocol === 'https:' && nextUrl.protocol === 'http:') {
+          throw new PublicFetchError('Redirect downgrades to http');
+        }
+
+        currentUrl = nextUrl;
         continue;
       }
 

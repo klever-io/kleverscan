@@ -116,6 +116,21 @@ describe('nft-metadata looks the metadata URI up by asset', () => {
     expect(res.body).toEqual({ image: 'https://img.test/1.png' });
   });
 
+  it.each([
+    'https://img.test/1.png',
+    'http://img.test/1.png',
+    'HTTPS://img.test/1.png',
+    'ipfs://QmYfL7ZVgByh7mSkZxFnS17CUv7NeoAkB1r9it2AoK5Xhz',
+    'ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi/1.png',
+  ])('returns the image %s unchanged', async image => {
+    mockFetchPublicJson.mockResolvedValue({ image });
+
+    const res = await call({ collection: 'DVKNFT-1SW5', nonce: '42' });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ image });
+  });
+
   it('ignores a url parameter and never fetches it', async () => {
     const res = await call({
       url: 'http://127.0.0.1:3000/api/settings',
@@ -172,6 +187,22 @@ describe('nft-metadata answers every failure the same way', () => {
     Object.assign(new Error('This operation was aborted'), {
       name: 'AbortError',
     });
+
+  const unsafeImages = [
+    'javascript:alert(1)',
+    'JavaScript:alert(document.cookie)',
+    ' javascript:alert(1)',
+    'java\tscript:alert(1)',
+    'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+    'data:text/html,<script>alert(1)</script>',
+    'vbscript:msgbox(1)',
+    'file:///etc/passwd',
+    'blob:https://img.test/1',
+    '/images/1.png',
+    'images/1.png',
+    '//img.test/1.png',
+    '',
+  ];
 
   const failures: Array<[string, () => void]> = [
     [
@@ -259,6 +290,10 @@ describe('nft-metadata answers every failure the same way', () => {
       'metadata with a non-string image',
       () => mockFetchPublicJson.mockResolvedValue({ image: { url: 'x' } }),
     ],
+    ...unsafeImages.map((image): [string, () => void] => [
+      `metadata with the image ${JSON.stringify(image)}`,
+      () => mockFetchPublicJson.mockResolvedValue({ image }),
+    ]),
   ];
 
   it.each(failures)('%s', async (_label, arrange) => {

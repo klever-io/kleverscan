@@ -7,6 +7,7 @@ import {
 } from '../contracts';
 import { exportToCsv, sanitizeRow } from './index';
 import { toast } from 'react-toastify';
+import { getAmountFromReceipts } from '../receiptsFunctions';
 
 jest.mock('react-toastify', () => ({
   toast: { error: jest.fn() },
@@ -48,6 +49,32 @@ jest.mock('../transactionListSections', () => ({
   VoteSections: jest.fn(() => []),
   WithdrawSections: jest.fn(() => []),
 }));
+
+const fprClaimReceipts = [
+  {
+    assetId: 'KLV',
+    assetType: 'Fungible',
+    cID: 0,
+    collection: 'KLV',
+    from: 'klv1qqqqqqqqqqqqqqqpqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqllls5lrszq',
+    to: 'klv1sender',
+    type: 0,
+    typeString: 'Transfer',
+    value: 146080489,
+  },
+  {
+    cID: 0,
+    amount: 146080489,
+    assetId: 'KFI',
+    assetIdReceived: 'KLV',
+    claimType: 0,
+    claimTypeString: 'StakingClaim',
+    marketplaceId: '',
+    orderId: '',
+    type: 17,
+    typeString: 'Claim',
+  },
+];
 
 const mockRouter = (type?: string) => ({ query: type ? { type } : {} }) as any;
 
@@ -281,6 +308,24 @@ describe('getDefaultCells', () => {
     expect(cells[8]).toBe('KFI');
   });
 
+  it('uses the received asset for an FPR staking Claim', async () => {
+    const tx = makeTx({
+      contract: [
+        makeContract(Contract.Claim, 9, { claimType: 0, id: 'KFI' }),
+      ] as any,
+      receipts: fprClaimReceipts as any,
+    });
+
+    const cells = await getDefaultCells(tx, false, 0);
+
+    expect(cells[8]).toBe('KLV');
+    expect(getAmountFromReceipts).toHaveBeenLastCalledWith(
+      'KLV',
+      17,
+      expect.any(Array),
+    );
+  });
+
   it('returns empty assetId for Claim when no receipt found', async () => {
     const tx = makeTx({
       contract: [makeContract(Contract.Claim, 9, { claimType: 0 })] as any,
@@ -396,6 +441,26 @@ describe('getContractCells', () => {
     // Then: kAppFee, bwFee, multicontract, nonce (4)
     expect(cells[7]).toBe(0); // claimType 0 (StakingClaim)
     expect(cells[8]).toBe('KFI'); // assetId from receipt
+  });
+
+  it('uses the received asset for an FPR staking Claim', async () => {
+    const tx = makeTx({
+      contract: [
+        makeContract(Contract.Claim, 9, { claimType: 0, id: 'KFI' }),
+      ] as any,
+      receipts: fprClaimReceipts as any,
+    });
+
+    const cells = await getContractCells(tx, false, 0);
+
+    expect(cells[7]).toBe(0);
+    expect(cells[8]).toBe('KLV');
+    expect(cells[9]).toBe(100.5);
+    expect(getAmountFromReceipts).toHaveBeenLastCalledWith(
+      'KLV',
+      17,
+      expect.any(Array),
+    );
   });
 
   it('Transfer cells contain assetId and amount', async () => {

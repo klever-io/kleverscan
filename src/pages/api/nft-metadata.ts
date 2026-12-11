@@ -1,95 +1,51 @@
-import {
-  PublicUrlValidationError,
-  assertPublicHttpUrl,
-} from '@/utils/server/publicUrl';
+import { getHost } from '@/services/api';
+import { Service } from '@/types/index';
+import { fetchPublicJson } from '@/utils/server/publicFetch';
 import { NextApiRequest, NextApiResponse } from 'next';
 
-const MAX_METADATA_BYTES = 1024 * 1024;
-const MAX_REDIRECTS = 3;
+const REQUEST_TIMEOUT_MS = 8_000;
+const COLLECTION_PATTERN = /^[A-Za-z0-9]{1,20}(-[A-Za-z0-9]{1,10})?$/;
+const NONCE_PATTERN = /^[0-9]{1,20}$/;
 
-const isRedirectStatus = (status: number): boolean =>
-  [301, 302, 303, 307, 308].includes(status);
+class MetadataUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MetadataUnavailableError';
+  }
+}
 
-const isJsonContentType = (ct: string | null): boolean => {
-  if (!ct) return false;
-  const type = ct.split(',')[0].trim().split(';')[0].trim().toLowerCase();
-  return type === 'application/json' || type.endsWith('+json');
-};
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const fetchPublicUrl = async (
-  rawUrl: string,
+const getCollectionMetadataUri = async (
+  collection: string,
   signal: AbortSignal,
-): Promise<Response> => {
-  let currentUrl = await assertPublicHttpUrl(rawUrl);
+): Promise<string> => {
+  const response = await fetch(
+    getHost(
+      `assets/${encodeURIComponent(collection)}`,
+      undefined,
+      Service.PROXY,
+      process.env.DEFAULT_API_VERSION || 'v1.0',
+    ),
+    { headers: { Accept: 'application/json' }, signal, cache: 'no-store' },
+  );
 
-  for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount++) {
-    const response = await fetch(currentUrl.href, {
-      headers: {
-        Accept: 'application/json',
-        'User-Agent': 'KleverScan/1.0',
-      },
-      signal,
-      cache: 'no-store',
-      redirect: 'manual',
-    });
-
-    if (!isRedirectStatus(response.status)) {
-      return response;
-    }
-
-    const location = response.headers.get('location');
-
-    if (!location) {
-      throw new Error('Invalid metadata redirect');
-    }
-
-    currentUrl = await assertPublicHttpUrl(
-      new URL(location, currentUrl).toString(),
-    );
+  if (!response.ok) {
+    throw new MetadataUnavailableError('Asset lookup failed');
   }
 
-  throw new Error('Too many metadata redirects');
-};
+  const body = await response.json();
+  const uris: unknown = body?.data?.asset?.uris;
+  const metadataUri = Array.isArray(uris)
+    ? uris.find(uri => isRecord(uri) && uri.key === 'metadata')?.value
+    : undefined;
 
-const readJsonWithLimit = async (response: Response): Promise<unknown> => {
-  const reader = response.body?.getReader();
-
-  if (!reader) {
-    throw new Error('Metadata response body is empty');
+  if (typeof metadataUri !== 'string' || metadataUri === '') {
+    throw new MetadataUnavailableError('Asset has no metadata URI');
   }
 
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-
-      if (done) {
-        break;
-      }
-
-      totalBytes += value.byteLength;
-
-      if (totalBytes > MAX_METADATA_BYTES) {
-        throw new Error('Metadata response is too large');
-      }
-
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-
-  const buffer = new Uint8Array(totalBytes);
-  let offset = 0;
-
-  chunks.forEach(chunk => {
-    buffer.set(chunk, offset);
-    offset += chunk.byteLength;
-  });
-
-  return JSON.parse(new TextDecoder().decode(buffer));
+  return metadataUri;
 };
 
 export default async function handler(
@@ -97,50 +53,48 @@ export default async function handler(
   res: NextApiResponse,
 ): Promise<void> {
   if (req.method !== 'GET') {
+    res.setHeader('Allow', 'GET');
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  const { collection, nonce } = req.query;
+
+  if (
+    typeof collection !== 'string' ||
+    typeof nonce !== 'string' ||
+    !COLLECTION_PATTERN.test(collection) ||
+    !NONCE_PATTERN.test(nonce)
+  ) {
+    return res.status(400).json({ error: 'Invalid NFT identifier' });
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
-    const { url } = req.query;
+    const metadataUri = await getCollectionMetadataUri(
+      collection,
+      controller.signal,
+    );
+    const metadata = await fetchPublicJson(
+      `${metadataUri}/${nonce}`,
+      controller.signal,
+    );
 
-    if (!url || typeof url !== 'string') {
-      return res.status(400).json({ error: 'URL parameter is required' });
+    if (!isRecord(metadata) || typeof metadata.image !== 'string') {
+      throw new MetadataUnavailableError('Metadata has no image');
     }
 
-    const controller = new AbortController();
-    timeoutId = setTimeout(() => controller.abort(), 5_000);
-    const response = await fetchPublicUrl(url, controller.signal);
-
-    if (!response.ok) {
-      return res.status(502).json({ error: 'Failed to fetch metadata' });
-    }
-
-    if (!isJsonContentType(response.headers.get('content-type'))) {
-      return res.status(415).json({ error: 'Metadata must be JSON' });
-    }
-
-    const data = await readJsonWithLimit(response);
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.status(200).json(data);
+    res.status(200).json({ image: metadata.image });
   } catch (error) {
-    console.error('Error fetching NFT metadata:', error);
-
-    if (error instanceof PublicUrlValidationError) {
-      return res.status(400).json({ error: 'Invalid metadata URL' });
-    }
-
-    if ((error as Error).name === 'AbortError') {
-      return res.status(504).json({ error: 'Metadata request timeout' });
-    }
-
-    res.status(500).json({
-      error: 'Internal server error',
-    });
+    console.error(
+      'NFT metadata request failed',
+      error instanceof Error ? error.name : 'unknown',
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(502).json({ error: 'Metadata unavailable' });
   } finally {
-    if (timeoutId) {
-      clearTimeout(timeoutId);
-    }
+    clearTimeout(timeoutId);
   }
 }

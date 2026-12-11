@@ -23,7 +23,7 @@
   "ownerModalGoToPage": "Validate for free",
   "ownerModalContinue": "Continue paid validation",
   "connectWalletHint": "Connect your Klever wallet to pay and run the validation.",
-  "feeNote": "A fee of {{fee}} KLV is charged per validation. You'll confirm the payment in your wallet.",
+  "feeNote": "A fee of {{fee}} KLV is charged per validation. Your wallet will ask twice: once to confirm the payment, then to sign the check.",
   "match": "MATCH",
   "noMatch": "NO MATCH",
   "onChainShort": "On-chain Hash",

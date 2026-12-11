@@ -1,46 +1,91 @@
 /**
  * @jest-environment node
  */
+import crypto from 'crypto';
+import dgram from 'dgram';
 import dns from 'dns';
 import {
   PublicUrlValidationError,
+  createPublicLookup,
   isPrivateAddress,
-  lookupPublicAddress,
   parsePublicHttpUrl,
 } from '../publicUrl';
 
-type LookupCallback = (
+type Answer = dns.LookupAddress[] | Error | 'silent';
+
+type ResolveCallback = (
   err: NodeJS.ErrnoException | null,
-  addresses: dns.LookupAddress[],
+  addresses: string[],
 ) => void;
 
-const mockResolver = (...answers: Array<dns.LookupAddress[] | Error>) => {
+const RealResolver = dns.Resolver;
+
+const dnsError = (code: string) =>
+  Object.assign(new Error(`query ${code}`), { code });
+
+const mockResolver = (...answers: Answer[]) => {
+  const queries: Array<{ hostname: string; family: 4 | 6 }> = [];
+  const options: Array<dns.ResolverOptions | undefined> = [];
   let call = 0;
-  return jest.spyOn(dns, 'lookup').mockImplementation(((
-    _hostname: string,
-    _options: dns.LookupOptions,
-    callback: LookupCallback,
+
+  const spy = jest.spyOn(dns, 'Resolver').mockImplementation(((
+    resolverOptions?: dns.ResolverOptions,
   ) => {
     const answer = answers[call % answers.length];
     call++;
-    if (answer instanceof Error) {
-      process.nextTick(callback, answer, []);
-    } else {
-      process.nextTick(callback, null, answer);
-    }
-  }) as unknown as typeof dns.lookup);
+    options.push(resolverOptions);
+    const pending: ResolveCallback[] = [];
+
+    const query =
+      (family: 4 | 6) => (hostname: string, callback: ResolveCallback) => {
+        queries.push({ hostname, family });
+        if (answer === 'silent') {
+          pending.push(callback);
+          return;
+        }
+        if (answer instanceof Error) {
+          process.nextTick(callback, answer, []);
+          return;
+        }
+        const ips = answer
+          .filter(address => address.family === family)
+          .map(({ address }) => address);
+        if (ips.length === 0) {
+          process.nextTick(callback, dnsError(dns.NODATA), []);
+          return;
+        }
+        process.nextTick(callback, null, ips);
+      };
+
+    return {
+      resolve4: query(4),
+      resolve6: query(6),
+      cancel: jest.fn(() =>
+        pending
+          .splice(0)
+          .forEach(callback =>
+            process.nextTick(callback, dnsError(dns.CANCELLED), []),
+          ),
+      ),
+    };
+  }) as unknown as (options?: dns.ResolverOptions) => dns.Resolver);
+
+  return { spy, queries, options };
+};
+
+type LookupResult = {
+  err: NodeJS.ErrnoException | null;
+  address: string | dns.LookupAddress[];
+  family?: number;
 };
 
 const lookup = (
   hostname: string,
   options: dns.LookupOptions = {},
-): Promise<{
-  err: NodeJS.ErrnoException | null;
-  address: string | dns.LookupAddress[];
-  family?: number;
-}> =>
+  signal?: AbortSignal,
+): Promise<LookupResult> =>
   new Promise(resolve =>
-    lookupPublicAddress(hostname, options, (err, address, family) =>
+    createPublicLookup(signal)(hostname, options, (err, address, family) =>
       resolve({ err, address, family }),
     ),
   );
@@ -163,7 +208,7 @@ describe('isPrivateAddress', () => {
   );
 });
 
-describe('lookupPublicAddress', () => {
+describe('createPublicLookup', () => {
   it('returns the checked address and family when one address is asked for', async () => {
     mockResolver([v4('8.8.8.8')]);
 
@@ -179,21 +224,53 @@ describe('lookupPublicAddress', () => {
 
     await expect(lookup('example.com', { all: true })).resolves.toEqual({
       err: null,
-      address: [v6('2001:4860:4860::8888'), v4('8.8.8.8')],
+      address: [v4('8.8.8.8'), v6('2001:4860:4860::8888')],
       family: undefined,
     });
   });
 
-  it('resolves once with all addresses and passes the family through', async () => {
-    const spy = mockResolver([v6('2001:4860:4860::8888')]);
+  it('resolves through a bounded c-ares resolver and never through dns.lookup', async () => {
+    const system = jest.spyOn(dns, 'lookup');
+    const { spy, options } = mockResolver([v4('8.8.8.8')]);
 
-    await lookup('example.com', { family: 6, hints: dns.ADDRCONFIG });
+    await lookup('example.com', { all: true });
 
+    expect(system).not.toHaveBeenCalled();
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy.mock.calls[0][1]).toEqual({
-      family: 6,
-      hints: dns.ADDRCONFIG,
+    expect(options).toEqual([{ timeout: 1_000, tries: 2 }]);
+  });
+
+  it.each([
+    [undefined, [4, 6]],
+    [0, [4, 6]],
+    [4, [4]],
+    ['IPv4', [4]],
+    [6, [6]],
+    ['IPv6', [6]],
+  ])('asks only for the records of family %p', async (family, expected) => {
+    const { queries } = mockResolver([
+      v4('8.8.8.8'),
+      v6('2001:4860:4860::8888'),
+    ]);
+
+    const { err } = await lookup('example.com', {
+      family: family as dns.LookupOptions['family'],
       all: true,
+    });
+
+    expect(err).toBeNull();
+    expect(queries).toEqual(
+      expected.map(f => ({ hostname: 'example.com', family: f })),
+    );
+  });
+
+  it('returns the family that answered when the other has no records', async () => {
+    mockResolver([v6('2001:4860:4860::8888')]);
+
+    await expect(lookup('example.com')).resolves.toEqual({
+      err: null,
+      address: '2001:4860:4860::8888',
+      family: 6,
     });
   });
 
@@ -204,9 +281,10 @@ describe('lookupPublicAddress', () => {
     [[v6('::1')]],
     [[v6('::7f00:1')]],
     [[v6('fec0::1')]],
-    [[v6('fe80::1%en0')]],
+    [[v6('fe80::1')]],
     [[v4('8.8.8.8'), v4('10.0.0.1')]],
-    [[]],
+    [[v4('8.8.8.8'), v6('::1')]],
+    [[v6('2001:4860:4860::8888'), v4('127.0.0.1')]],
   ])('refuses %j without returning an address', async answer => {
     mockResolver(answer);
 
@@ -217,14 +295,40 @@ describe('lookupPublicAddress', () => {
   });
 
   it('passes resolver failures through without an address', async () => {
-    const failure = Object.assign(new Error('getaddrinfo ENOTFOUND'), {
-      code: 'ENOTFOUND',
-    });
+    const failure = dnsError(dns.NOTFOUND);
     mockResolver(failure);
 
     const { err, address } = await lookup('nxdomain.example.com');
 
     expect(err).toBe(failure);
+    expect(address).toEqual([]);
+  });
+
+  it('fails without an address when neither family has records', async () => {
+    mockResolver([]);
+
+    const { err, address } = await lookup('example.com', { all: true });
+
+    expect(err?.code).toBe(dns.NODATA);
+    expect(address).toEqual([]);
+  });
+
+  it.each([
+    [dns.NODATA, dns.TIMEOUT, dns.TIMEOUT],
+    [dns.SERVFAIL, dns.NODATA, dns.SERVFAIL],
+    [dns.NOTFOUND, dns.NODATA, dns.NOTFOUND],
+  ])('reports A %s and AAAA %s as %s', async (aCode, aaaaCode, expected) => {
+    jest.spyOn(dns, 'Resolver').mockImplementation((() => ({
+      resolve4: (_hostname: string, callback: ResolveCallback) =>
+        process.nextTick(callback, dnsError(aCode), []),
+      resolve6: (_hostname: string, callback: ResolveCallback) =>
+        process.nextTick(callback, dnsError(aaaaCode), []),
+      cancel: jest.fn(),
+    })) as unknown as (options?: dns.ResolverOptions) => dns.Resolver);
+
+    const { err, address } = await lookup('example.com', { all: true });
+
+    expect(err?.code).toBe(expected);
     expect(address).toEqual([]);
   });
 
@@ -244,5 +348,188 @@ describe('lookupPublicAddress', () => {
     ]);
     expect(results[1].err).toBeInstanceOf(PublicUrlValidationError);
     expect(results[3].err).toBeInstanceOf(PublicUrlValidationError);
+  });
+
+  it.each(['localhost', 'LOCALHOST', 'localhost.', 'api.localhost'])(
+    'refuses %s without querying DNS',
+    async hostname => {
+      const { spy } = mockResolver([v4('8.8.8.8')]);
+
+      const { err, address } = await lookup(hostname, { all: true });
+
+      expect(err).toBeInstanceOf(PublicUrlValidationError);
+      expect(address).toEqual([]);
+      expect(spy).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['8.8.8.8', {}, { err: null, address: '8.8.8.8', family: 4 }],
+    [
+      '2001:4860:4860::8888',
+      { all: true },
+      { err: null, address: [v6('2001:4860:4860::8888')], family: undefined },
+    ],
+  ])(
+    'answers the public literal %s without querying DNS',
+    async (hostname, options, expected) => {
+      const { spy } = mockResolver([v4('1.1.1.1')]);
+
+      await expect(lookup(hostname, options)).resolves.toEqual(expected);
+      expect(spy).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['127.0.0.1', {}],
+    ['::1', {}],
+    ['8.8.8.8', { family: 6 }],
+    ['2001:4860:4860::8888', { family: 4 }],
+  ])('refuses the literal %s with options %j', async (hostname, options) => {
+    const { spy } = mockResolver([v4('1.1.1.1')]);
+
+    const { err, address } = await lookup(hostname, options);
+
+    expect(err).toBeInstanceOf(PublicUrlValidationError);
+    expect(address).toEqual([]);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('fails without querying when the signal is already aborted', async () => {
+    const { spy } = mockResolver([v4('8.8.8.8')]);
+    const controller = new AbortController();
+    controller.abort();
+
+    const { err, address } = await lookup('example.com', {}, controller.signal);
+
+    expect(err?.code).toBe(dns.CANCELLED);
+    expect(address).toEqual([]);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('cancels the pending query when the signal aborts', async () => {
+    mockResolver('silent');
+    const controller = new AbortController();
+    const callback = jest.fn();
+
+    createPublicLookup(controller.signal)('example.com', {}, callback);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(callback).not.toHaveBeenCalled();
+
+    const resolver = (dns.Resolver as unknown as jest.Mock).mock.results[0]
+      .value;
+    controller.abort();
+    await new Promise(resolve => setTimeout(resolve, 20));
+
+    expect(resolver.cancel).toHaveBeenCalledTimes(1);
+    expect(callback).toHaveBeenCalledTimes(1);
+    expect(callback.mock.calls[0][0].code).toBe(dns.CANCELLED);
+    expect(callback.mock.calls[0][1]).toEqual([]);
+  });
+
+  it('stops listening to the signal once the query answers', async () => {
+    mockResolver([v4('8.8.8.8')]);
+    const controller = new AbortController();
+    const remove = jest.spyOn(controller.signal, 'removeEventListener');
+
+    await lookup('example.com', {}, controller.signal);
+    controller.abort();
+
+    const resolver = (dns.Resolver as unknown as jest.Mock).mock.results[0]
+      .value;
+    expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+    expect(resolver.cancel).not.toHaveBeenCalled();
+  });
+});
+
+describe('createPublicLookup against a DNS server that never answers', () => {
+  let server: dgram.Socket;
+  let queries: number;
+  let resolvers: dns.Resolver[];
+
+  beforeEach(async () => {
+    queries = 0;
+    resolvers = [];
+    server = dgram.createSocket('udp4');
+    server.on('message', () => {
+      queries++;
+    });
+    await new Promise<void>(resolve => server.bind(0, '127.0.0.1', resolve));
+    const silent = `127.0.0.1:${server.address().port}`;
+
+    jest.spyOn(dns, 'Resolver').mockImplementation(((
+      options?: dns.ResolverOptions,
+    ) => {
+      const resolver = new RealResolver(options);
+      resolver.setServers([silent]);
+      jest.spyOn(resolver, 'cancel');
+      resolvers.push(resolver);
+      return resolver;
+    }) as unknown as (options?: dns.ResolverOptions) => dns.Resolver);
+  });
+
+  afterEach(async () => {
+    resolvers.forEach(resolver => resolver.cancel());
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  });
+
+  it('fails at the request timeout and cancels the query', async () => {
+    const controller = new AbortController();
+    const started = Date.now();
+    setTimeout(() => controller.abort(), 200);
+
+    const { err, address } = await lookup(
+      'silent.example.com',
+      { all: true },
+      controller.signal,
+    );
+    const elapsed = Date.now() - started;
+
+    expect(err?.code).toBe(dns.CANCELLED);
+    expect(address).toEqual([]);
+    expect(elapsed).toBeGreaterThanOrEqual(150);
+    expect(elapsed).toBeLessThan(900);
+    expect(queries).toBeGreaterThan(0);
+    expect(resolvers[0].cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives up on its own well before the 8 second request deadline', async () => {
+    const started = Date.now();
+
+    const { err, address } = await lookup('silent.example.com', {
+      family: 4,
+    });
+    const elapsed = Date.now() - started;
+
+    expect(err?.code).toBe(dns.TIMEOUT);
+    expect(address).toEqual([]);
+    expect(elapsed).toBeLessThan(7_000);
+  }, 10_000);
+
+  it('leaves the libuv threadpool free while queries hang', async () => {
+    const controller = new AbortController();
+    const hanging = Array.from({ length: 16 }, (_, i) =>
+      lookup(`silent-${i}.example.com`, { all: true }, controller.signal),
+    );
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    const started = Date.now();
+    await Promise.all(
+      Array.from(
+        { length: 8 },
+        () =>
+          new Promise((resolve, reject) =>
+            crypto.pbkdf2('p', 's', 1, 32, 'sha256', (err, key) =>
+              err ? reject(err) : resolve(key),
+            ),
+          ),
+      ),
+    );
+    const threadpoolWork = Date.now() - started;
+    controller.abort();
+    const results = await Promise.all(hanging);
+
+    expect(threadpoolWork).toBeLessThan(500);
+    expect(results.every(({ err }) => err?.code === dns.CANCELLED)).toBe(true);
   });
 });

@@ -183,15 +183,95 @@ export const parsePublicHttpUrl = (rawUrl: string): URL => {
   return parsedUrl;
 };
 
-export const lookupPublicAddress: net.LookupFunction = (
-  hostname,
-  options,
-  callback,
-) => {
-  dns.lookup(
-    hostname,
-    { family: options.family, hints: options.hints, all: true },
-    (error, addresses) => {
+const DNS_TIMEOUT_MS = 1_000;
+const DNS_TRIES = 2;
+
+const isLocalhostName = (hostname: string): boolean => {
+  const name = hostname.toLowerCase().replace(/\.$/, '');
+  return name === 'localhost' || name.endsWith('.localhost');
+};
+
+const toFamily = (family: dns.LookupOptions['family']): 0 | 4 | 6 => {
+  if (family === 4 || family === 'IPv4') return 4;
+  if (family === 6 || family === 'IPv6') return 6;
+  return 0;
+};
+
+const resolveFamily = (
+  resolver: dns.Resolver,
+  hostname: string,
+  family: 4 | 6,
+): Promise<dns.LookupAddress[]> =>
+  new Promise((resolve, reject) => {
+    const onAnswer = (error: NodeJS.ErrnoException | null, ips: string[]) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      resolve(ips.map(address => ({ address, family })));
+    };
+
+    if (family === 4) {
+      resolver.resolve4(hostname, onAnswer);
+    } else {
+      resolver.resolve6(hostname, onAnswer);
+    }
+  });
+
+const resolveAddresses = async (
+  resolver: dns.Resolver,
+  hostname: string,
+  family: 0 | 4 | 6,
+): Promise<dns.LookupAddress[]> => {
+  const families: Array<4 | 6> = family === 0 ? [4, 6] : [family];
+  const results = await Promise.allSettled(
+    families.map(f => resolveFamily(resolver, hostname, f)),
+  );
+  const addresses = results.flatMap(result =>
+    result.status === 'fulfilled' ? result.value : [],
+  );
+
+  const failures = results
+    .filter(
+      (result): result is PromiseRejectedResult => result.status === 'rejected',
+    )
+    .map(result => result.reason);
+
+  if (addresses.length === 0 && failures.length > 0) {
+    throw (
+      failures.find(
+        error => ![dns.NODATA, dns.NOTFOUND].includes(error?.code),
+      ) ?? failures[0]
+    );
+  }
+
+  return addresses;
+};
+
+const resolveLiteral = (
+  hostname: string,
+  family: 0 | 4 | 6,
+): dns.LookupAddress[] => {
+  const literalFamily = net.isIP(hostname) as 4 | 6;
+
+  if (family !== 0 && family !== literalFamily) {
+    return [];
+  }
+
+  return [{ address: hostname, family: literalFamily }];
+};
+
+export const createPublicLookup =
+  (signal?: AbortSignal): net.LookupFunction =>
+  (hostname, options, callback) => {
+    let detach = () => {};
+
+    const finish = (
+      error: NodeJS.ErrnoException | null,
+      addresses: dns.LookupAddress[],
+    ) => {
+      detach();
+
       if (error) {
         callback(error, []);
         return;
@@ -211,6 +291,42 @@ export const lookupPublicAddress: net.LookupFunction = (
       }
 
       callback(null, addresses[0].address, addresses[0].family);
-    },
-  );
-};
+    };
+
+    const family = toFamily(options.family);
+
+    if (net.isIP(hostname)) {
+      process.nextTick(finish, null, resolveLiteral(hostname, family));
+      return;
+    }
+
+    if (isLocalhostName(hostname)) {
+      process.nextTick(finish, null, []);
+      return;
+    }
+
+    if (signal?.aborted) {
+      process.nextTick(
+        finish,
+        Object.assign(new Error('DNS lookup aborted'), {
+          code: dns.CANCELLED,
+        }),
+        [],
+      );
+      return;
+    }
+
+    const resolver = new dns.Resolver({
+      timeout: DNS_TIMEOUT_MS,
+      tries: DNS_TRIES,
+    });
+    const cancel = () => resolver.cancel();
+
+    signal?.addEventListener('abort', cancel, { once: true });
+    detach = () => signal?.removeEventListener('abort', cancel);
+
+    resolveAddresses(resolver, hostname, family).then(
+      addresses => finish(null, addresses),
+      error => finish(error, []),
+    );
+  };

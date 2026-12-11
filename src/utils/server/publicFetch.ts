@@ -1,7 +1,7 @@
 import http, { IncomingMessage } from 'http';
 import https from 'https';
 import {
-  lookupPublicAddress,
+  createPublicLookup,
   parsePublicHttpUrl,
 } from '@/utils/server/publicUrl';
 
@@ -39,7 +39,7 @@ const requestPublicUrl = (
           'User-Agent': 'KleverScan/1.0',
         },
         agent: false,
-        lookup: lookupPublicAddress,
+        lookup: createPublicLookup(signal),
         signal,
       },
       resolve,

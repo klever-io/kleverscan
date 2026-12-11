@@ -8,11 +8,16 @@ import https from 'https';
 import { AddressInfo } from 'net';
 import { PassThrough } from 'stream';
 import { PublicFetchError, fetchPublicJson } from '../publicFetch';
-import { PublicUrlValidationError, lookupPublicAddress } from '../publicUrl';
+import { PublicUrlValidationError } from '../publicUrl';
 
 type LookupCallback = (
   err: NodeJS.ErrnoException | null,
   addresses: dns.LookupAddress[],
+) => void;
+
+type ResolveCallback = (
+  err: NodeJS.ErrnoException | null,
+  addresses: string[],
 ) => void;
 
 type ScriptedResponse = {
@@ -21,22 +26,67 @@ type ScriptedResponse = {
   body?: string | Buffer;
 };
 
-const mockResolver = (answers: Record<string, string[][]>) => {
-  const calls: Record<string, number> = {};
-  return jest.spyOn(dns, 'lookup').mockImplementation(((
+const familyOf = (address: string): 4 | 6 => (address.includes(':') ? 6 : 4);
+
+const dnsError = (code: string) =>
+  Object.assign(new Error(`query ${code}`), { code });
+
+const mockSystemLookup = (answers: Record<string, string[]>) =>
+  jest.spyOn(dns, 'lookup').mockImplementation(((
     hostname: string,
     _options: dns.LookupOptions,
     callback: LookupCallback,
   ) => {
-    const sequence = answers[hostname] ?? [[]];
-    const call = calls[hostname] ?? 0;
-    calls[hostname] = call + 1;
-    const addresses = sequence[call % sequence.length].map(address => ({
+    const addresses = (answers[hostname] ?? []).map(address => ({
       address,
-      family: address.includes(':') ? 6 : 4,
+      family: familyOf(address),
     }));
     process.nextTick(callback, null, addresses);
   }) as unknown as typeof dns.lookup);
+
+const mockResolver = (answers: Record<string, Array<string[] | 'silent'>>) => {
+  const calls: Record<string, number> = {};
+  return jest.spyOn(dns, 'Resolver').mockImplementation((() => {
+    const picked: Record<string, string[] | 'silent'> = {};
+    const pending: ResolveCallback[] = [];
+
+    const answerFor = (hostname: string) => {
+      if (!(hostname in picked)) {
+        const sequence = answers[hostname] ?? [[]];
+        const call = calls[hostname] ?? 0;
+        calls[hostname] = call + 1;
+        picked[hostname] = sequence[call % sequence.length];
+      }
+      return picked[hostname];
+    };
+
+    const query =
+      (family: 4 | 6) => (hostname: string, callback: ResolveCallback) => {
+        const answer = answerFor(hostname);
+        if (answer === 'silent') {
+          pending.push(callback);
+          return;
+        }
+        const ips = answer.filter(address => familyOf(address) === family);
+        if (ips.length === 0) {
+          process.nextTick(callback, dnsError(dns.NODATA), []);
+          return;
+        }
+        process.nextTick(callback, null, ips);
+      };
+
+    return {
+      resolve4: query(4),
+      resolve6: query(6),
+      cancel: jest.fn(() =>
+        pending
+          .splice(0)
+          .forEach(callback =>
+            process.nextTick(callback, dnsError(dns.CANCELLED), []),
+          ),
+      ),
+    };
+  }) as unknown as (options?: dns.ResolverOptions) => dns.Resolver);
 };
 
 const signal = () => new AbortController().signal;
@@ -65,7 +115,7 @@ describe('fetchPublicJson over a real socket', () => {
   });
 
   it('reaches the local server when a plain request trusts the resolver', async () => {
-    mockResolver({ 'rebind.test': [['127.0.0.1']] });
+    mockSystemLookup({ 'rebind.test': ['127.0.0.1'] });
 
     const status = await new Promise<number | undefined>((resolve, reject) => {
       http
@@ -81,21 +131,41 @@ describe('fetchPublicJson over a real socket', () => {
   });
 
   it('never connects when the name resolves to a private address', async () => {
+    const system = mockSystemLookup({ 'rebind.test': ['8.8.8.8'] });
     mockResolver({ 'rebind.test': [['127.0.0.1']] });
 
     await expect(
       fetchPublicJson(`http://rebind.test:${port}/`, signal()),
     ).rejects.toBeInstanceOf(PublicUrlValidationError);
     expect(connections).toBe(0);
+    expect(system).not.toHaveBeenCalled();
+  });
+
+  it('cancels a DNS query that never answers when the signal aborts', async () => {
+    const resolver = mockResolver({ 'silent.test': ['silent'] });
+    const controller = new AbortController();
+    const started = Date.now();
+    setTimeout(() => controller.abort(), 200);
+
+    await expect(
+      fetchPublicJson(`http://silent.test:${port}/`, controller.signal),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+
+    expect(Date.now() - started).toBeLessThan(900);
+    expect(connections).toBe(0);
+    expect(resolver).toHaveBeenCalledTimes(1);
+    expect(resolver.mock.results[0].value.cancel).toHaveBeenCalledTimes(1);
   });
 
   it('never connects to a private literal', async () => {
     const spy = jest.spyOn(dns, 'lookup');
+    const resolver = jest.spyOn(dns, 'Resolver');
 
     await expect(
       fetchPublicJson(`http://127.0.0.1:${port}/`, signal()),
     ).rejects.toBeInstanceOf(PublicUrlValidationError);
     expect(spy).not.toHaveBeenCalled();
+    expect(resolver).not.toHaveBeenCalled();
     expect(connections).toBe(0);
   });
 });
@@ -164,7 +234,7 @@ describe('fetchPublicJson connection path', () => {
     expect(requests[0].options).toMatchObject({
       method: 'GET',
       agent: false,
-      lookup: lookupPublicAddress,
+      lookup: expect.any(Function),
     });
     expect(connected).toEqual(['8.8.8.8']);
   });

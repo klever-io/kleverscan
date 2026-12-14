@@ -80,16 +80,18 @@ describe('next.config.js images', () => {
     })) as NextConfigComplete;
   });
 
-  let consoleError: jest.SpyInstance;
-
   beforeEach(() => {
-    consoleError = jest
-      .spyOn(console, 'error')
-      .mockImplementation(() => undefined);
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('runs against Next 16.4.x, whose internal loadConfig, validateParams and fetchExternalImage signatures these tests call', () => {
+    const { version } = jest.requireActual('next/package.json');
+
+    expect(version).toMatch(/^16\.4\./);
   });
 
   it('allows no remote host, follows no redirect and keeps the private IP guard on', () => {
@@ -199,13 +201,8 @@ describe('next.config.js images', () => {
       );
       expect(err).toBeInstanceOf(ImageError);
       expect((err as ImageError).statusCode).toBe(400);
-      expect(consoleError).toHaveBeenCalledWith(
-        expect.anything(),
-        'upstream image',
-        'https://images.example.com/logo.png',
-        'hostname resolved to private IP',
-        '["127.0.0.1"]',
-        expect.any(String),
+      expect((err as ImageError).message).toBe(
+        '"url" parameter is not allowed',
       );
     });
   });

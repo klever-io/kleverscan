@@ -6,6 +6,7 @@ import { NextApiRequest, NextApiResponse } from 'next';
 const REQUEST_TIMEOUT_MS = 8_000;
 const COLLECTION_PATTERN = /^[A-Za-z0-9]{1,20}(-[A-Za-z0-9]{1,10})?$/;
 const NONCE_PATTERN = /^[0-9]{1,20}$/;
+const IMAGE_PROTOCOLS = ['http:', 'https:', 'ipfs:'];
 
 class MetadataUnavailableError extends Error {
   constructor(message: string) {
@@ -16,6 +17,16 @@ class MetadataUnavailableError extends Error {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isAllowedImageUrl = (value: unknown): value is string => {
+  if (typeof value !== 'string') return false;
+
+  try {
+    return IMAGE_PROTOCOLS.includes(new URL(value).protocol);
+  } catch (_) {
+    return false;
+  }
+};
 
 const getCollectionMetadataUri = async (
   collection: string,
@@ -81,7 +92,7 @@ export default async function handler(
       controller.signal,
     );
 
-    if (!isRecord(metadata) || typeof metadata.image !== 'string') {
+    if (!isRecord(metadata) || !isAllowedImageUrl(metadata.image)) {
       throw new MetadataUnavailableError('Metadata has no image');
     }
 

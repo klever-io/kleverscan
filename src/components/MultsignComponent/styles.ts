@@ -65,6 +65,13 @@ export const Content = styled.div<{ $loading: boolean; isJSONFile?: boolean }>`
     `}
 `;
 
+export const NoSignerSignedFlag = styled.span`
+  flex-shrink: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: ${props => props.theme.status.warning};
+`;
+
 export const MultiSigList = styled.div`
   display: flex;
   gap: 2rem;

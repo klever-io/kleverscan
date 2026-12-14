@@ -5,7 +5,14 @@ import api from '@/services/api';
 import { useExtension } from '@/contexts/extension';
 import { Service } from '@/types';
 import { toast } from 'react-toastify';
-import { canBroadcastMultisign } from '@/utils/multisign';
+import {
+  canBroadcastMultisign,
+  hasSignatures,
+  mergeCosignature,
+  MULTISIGN_ALREADY_SIGNED_ERROR,
+  MULTISIGN_UNSIGNED_ERROR,
+  multisignPostErrorMessage,
+} from '@/utils/multisign';
 import {
   ButtonContainer,
   ButtonsContainerApi,
@@ -51,18 +58,6 @@ export const ButtonsComponent: React.FC<
   const removeImportedTx = (list: IMultisignData[], hash: string) => {
     const index = list.findIndex(tx => tx.fromJSON && tx.hash === hash);
     if (index !== -1) list.splice(index, 1);
-  };
-
-  const addNewSignatures = (
-    signedTx: ITransaction,
-    raw: ITransaction,
-  ): ITransaction => {
-    const JSONContractFile = raw;
-    if (JSONContractFile?.Signature?.[0]) {
-      JSONContractFile?.Signature.push(signedTx?.Signature?.[0] as string);
-      return JSONContractFile;
-    }
-    return signedTx;
   };
 
   const handleDragEnter = (
@@ -208,10 +203,19 @@ export const ButtonsComponent: React.FC<
           Transaction.fromTransaction(buildedTx as any),
         );
         const signedJSON = signedTx.toJSON() as ITransaction;
-        const parsedWithSignatures = addNewSignatures(
+        const parsedWithSignatures = mergeCosignature(
+          multiSignData.raw as unknown as ITransaction,
           signedJSON,
-          multiSignData?.raw as unknown as ITransaction,
         );
+
+        if (!parsedWithSignatures) {
+          toast.error(
+            hasSignatures(signedJSON?.Signature)
+              ? MULTISIGN_ALREADY_SIGNED_ERROR
+              : MULTISIGN_UNSIGNED_ERROR,
+          );
+          return;
+        }
 
         const parseMultisignTransaction = {
           hash: multiSignData?.hash,
@@ -240,8 +244,8 @@ export const ButtonsComponent: React.FC<
             body: parseMultisignTransaction,
           });
 
-          if (multiSignRes.error) {
-            toast.error(multiSignData?.error);
+          if (multiSignRes?.error) {
+            toast.error(multisignPostErrorMessage(multiSignRes.error, true));
             return;
           }
 
@@ -275,8 +279,8 @@ export const ButtonsComponent: React.FC<
             service: Service.MULTISIGN,
           });
 
-          if (broadcastRes.error) {
-            toast.error(broadcastRes.error);
+          if (broadcastRes?.error) {
+            toast.error(multisignPostErrorMessage(broadcastRes.error, true));
             return;
           }
           toast.success('Transaction broadcast successfully');

@@ -38,13 +38,10 @@ module.exports = {
   i18n,
   images: {
     formats: ['image/webp'],
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: '**',
-        pathname: '**',
-      },
-    ],
+    remotePatterns: [],
+    localPatterns: [{ pathname: '/images/**', search: '' }],
+    maximumRedirects: 0,
+    dangerouslyAllowLocalIP: false,
   },
   reactStrictMode: false,
   experimental: {

@@ -41,7 +41,7 @@ import {
 } from '@/types/index';
 import { parseAddress } from '@/utils/parseValues';
 import { hexToString } from '../convertString';
-import { findReceipt } from '../findKey';
+import { claimReceiptAsset, findReceipt } from '../findKey';
 import { formatAmount, toLocaleFixed } from '../formatFunctions';
 import { KLV_PRECISION } from '../globalVariables';
 
@@ -288,7 +288,7 @@ const ClaimSections = ({
       {claimReceipt?.amount
         ? formatAmountField(Number(claimReceipt?.amount), precision)
         : null}{' '}
-      {claimReceipt?.amount ? claimReceipt?.assetId : null}
+      {claimReceipt?.amount ? claimReceiptAsset(claimReceipt) : null}
     </span>,
     <span key={parameter?.claimType}>{parameter?.claimType}</span>,
     <span key={parameter?.id}>{parameter?.id}</span>,

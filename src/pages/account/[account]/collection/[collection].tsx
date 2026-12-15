@@ -146,16 +146,17 @@ const Collection: React.FC<PropsWithChildren<ICollectionPage>> = () => {
     }
   };
 
-  const fetchNftImage = async (metadataUrl: string, nftId: string) => {
+  const fetchNftImage = async (collectionId: string, nftId: string) => {
     setNftImages(prev => ({
       ...prev,
       [nftId]: { url: '', loading: true, error: false },
     }));
 
     try {
-      const fullUrl = `${metadataUrl}/${nftId}`;
       const response = await fetch(
-        `/api/nft-metadata?url=${encodeURIComponent(fullUrl)}`,
+        `/api/nft-metadata?collection=${encodeURIComponent(
+          collectionId,
+        )}&nonce=${encodeURIComponent(nftId)}`,
       );
       if (response.ok) {
         const data = await response.json();
@@ -218,16 +219,16 @@ const Collection: React.FC<PropsWithChildren<ICollectionPage>> = () => {
   }, [debouncedSearch, address, collection, requestCollection]);
 
   useEffect(() => {
-    if (!metadata || nfts.length === 0) return;
+    if (!metadata || !collection || nfts.length === 0) return;
 
     const idsToFetch = nfts
       .map(n => n.assetId?.split('/')[1])
       .filter((id): id is string => !!id && !nftImages[id]);
 
     idsToFetch.forEach(id => {
-      fetchNftImage(metadata, id);
+      fetchNftImage(collection, id);
     });
-  }, [metadata, nfts, nftImages]);
+  }, [metadata, collection, nfts, nftImages]);
 
   const { isMobile } = useMobile();
 

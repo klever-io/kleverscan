@@ -16,7 +16,12 @@ import {
   IUnfreezeReceipt,
 } from '../../types';
 import { getBuyAmount, getBuyPrice } from '../buyContractFunctions';
-import { filterReceipts, findReceipt, findReceiptWithSender } from '../findKey';
+import {
+  claimReceiptAsset,
+  filterReceipts,
+  findReceipt,
+  findReceiptWithSender,
+} from '../findKey';
 import { getPrecision } from '../precisionFunctions';
 import { getAmountFromReceipts } from '../receiptsFunctions';
 import {
@@ -799,7 +804,7 @@ export const getDefaultCells = async (
         const claimReceipt = findReceipt(filteredReceipts, 17) as
           | IClaimReceipt
           | undefined;
-        assetId = claimReceipt?.assetId || '';
+        assetId = claimReceiptAsset(claimReceipt);
         const asyncAmount = await getAmountFromReceipts(
           assetId,
           17,
@@ -1066,12 +1071,13 @@ export const getContractCells = async (
         const claimReceipt = findReceipt(filteredReceipts, 17) as
           | IClaimReceipt
           | undefined;
+        const receivedAsset = claimReceiptAsset(claimReceipt);
         const asyncAmount = await getAmountFromReceipts(
-          claimReceipt?.assetId || '',
+          receivedAsset,
           17,
           filteredReceipts,
         );
-        cells.push(claimType, claimReceipt?.assetId, asyncAmount);
+        cells.push(claimType, receivedAsset, asyncAmount);
       } catch (e) {
         console.error(Contract.Claim, e);
         throw new Error(`Error Getting Claim Contract Cells: ${e}`);

@@ -19,15 +19,16 @@ const PRIVATE_IPV4_RANGES: Array<[number, number]> = [
   [0xffffffff, 0xffffffff],
 ];
 
+const IPV6_GLOBAL_UNICAST: [bigint, bigint] = [
+  BigInt('0x2000') << BigInt(112),
+  BigInt(3),
+];
+
 const IPV6_SPECIAL_RANGES: Array<[bigint, bigint]> = [
-  [BigInt(0), BigInt(128)],
-  [BigInt(1), BigInt(128)],
-  [BigInt('0x2001') << BigInt(112), BigInt(32)], // Teredo 2001::/32
+  [BigInt('0x2001') << BigInt(112), BigInt(23)],
   [BigInt('0x2002') << BigInt(112), BigInt(16)], // 6to4 2002::/16
-  [BigInt('0xfc00') << BigInt(112), BigInt(7)],
-  [BigInt('0xfe80') << BigInt(112), BigInt(10)],
-  [BigInt('0xff00') << BigInt(112), BigInt(8)],
   [BigInt('0x20010db8') << BigInt(96), BigInt(32)],
+  [BigInt('0x3fff') << BigInt(112), BigInt(20)],
 ];
 
 export class PublicUrlValidationError extends Error {
@@ -36,8 +37,6 @@ export class PublicUrlValidationError extends Error {
     this.name = 'PublicUrlValidationError';
   }
 }
-
-const dnsLookup = dns.promises.lookup;
 
 const ipv4ToNumber = (address: string): number =>
   address.split('.').reduce((acc, octet) => (acc << 8) + Number(octet), 0) >>>
@@ -50,24 +49,45 @@ const isPrivateIPv4 = (address: string): boolean => {
   );
 };
 
-const parseIPv6 = (address: string): bigint | null => {
-  const normalizedAddress = address.toLowerCase();
-  const ipv4Match = normalizedAddress.match(/(.+):(\d+\.\d+\.\d+\.\d+)$/);
-  const ipv4Part = ipv4Match?.[2];
-  const ipv6Part = ipv4Match ? ipv4Match[1] : normalizedAddress;
-  const [left, right = ''] = ipv6Part.split('::');
+const expandDottedTail = (address: string): string | null => {
+  const match = address.match(
+    /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/,
+  );
+
+  if (!match) {
+    return address.includes('.') ? null : address;
+  }
+
+  const octets = match.slice(2).map(Number);
+
+  if (octets.some(octet => octet > 255)) {
+    return null;
+  }
+
+  const high = ((octets[0] << 8) | octets[1]).toString(16);
+  const low = ((octets[2] << 8) | octets[3]).toString(16);
+  return `${match[1]}${high}:${low}`;
+};
+
+export const parseIPv6 = (address: string): bigint | null => {
+  const expanded = expandDottedTail(address.toLowerCase());
+
+  if (expanded === null) {
+    return null;
+  }
+
+  const halves = expanded.split('::');
+
+  if (halves.length > 2) {
+    return null;
+  }
+
+  const [left, right = ''] = halves;
   const leftParts = left ? left.split(':') : [];
   const rightParts = right ? right.split(':') : [];
-  const ipv4Groups = ipv4Part
-    ? [
-        Math.floor(ipv4ToNumber(ipv4Part) / 0x10000).toString(16),
-        (ipv4ToNumber(ipv4Part) & 0xffff).toString(16),
-      ]
-    : [];
-  const missingGroups =
-    8 - leftParts.length - rightParts.length - ipv4Groups.length;
+  const missingGroups = 8 - leftParts.length - rightParts.length;
 
-  if (missingGroups < 0 || (!ipv6Part.includes('::') && missingGroups !== 0)) {
+  if (missingGroups < 0 || (halves.length === 1 && missingGroups !== 0)) {
     return null;
   }
 
@@ -75,7 +95,6 @@ const parseIPv6 = (address: string): bigint | null => {
     ...leftParts,
     ...Array(missingGroups).fill('0'),
     ...rightParts,
-    ...ipv4Groups,
   ];
 
   if (
@@ -117,14 +136,6 @@ const isPrivateIPv6 = (address: string): boolean => {
     return true;
   }
 
-  // ::ffff:d.d.d.d — IPv4-mapped dotted-quad form
-  const mappedIPv4Dotted = address
-    .toLowerCase()
-    .match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (mappedIPv4Dotted) {
-    return isPrivateIPv4(mappedIPv4Dotted[1]);
-  }
-
   // ::ffff:0:0/96 — IPv4-mapped hex form (e.g. ::ffff:7f00:1 = 127.0.0.1)
   // group 5 (bits 32-47) = 0xffff, prefix 96 → range BigInt('0xffff') << 32n
   if (isInIPv6Range(parsed, BigInt('0xffff') << BigInt(32), BigInt(96))) {
@@ -136,12 +147,16 @@ const isPrivateIPv6 = (address: string): boolean => {
     return isPrivateIPv4(bigintToIPv4(parsed));
   }
 
+  if (!isInIPv6Range(parsed, ...IPV6_GLOBAL_UNICAST)) {
+    return true;
+  }
+
   return IPV6_SPECIAL_RANGES.some(([range, prefixLength]) =>
     isInIPv6Range(parsed, range, prefixLength),
   );
 };
 
-const isPrivateAddress = (address: string): boolean => {
+export const isPrivateAddress = (address: string): boolean => {
   if (net.isIP(address) === 4) {
     return isPrivateIPv4(address);
   }
@@ -153,7 +168,7 @@ const isPrivateAddress = (address: string): boolean => {
   return true;
 };
 
-export const assertPublicHttpUrl = async (rawUrl: string): Promise<URL> => {
+export const parsePublicHttpUrl = (rawUrl: string): URL => {
   let parsedUrl: URL;
 
   try {
@@ -173,31 +188,157 @@ export const assertPublicHttpUrl = async (rawUrl: string): Promise<URL> => {
   // WHATWG URL returns "[::1]" for IPv6 literals; strip brackets before net.isIP
   const host = parsedUrl.hostname.replace(/^\[|\]$/g, '');
 
-  if (net.isIP(host)) {
-    if (isPrivateAddress(host)) {
-      throw new PublicUrlValidationError();
-    }
-
-    return parsedUrl;
-  }
-
-  let addresses: dns.LookupAddress[];
-
-  try {
-    addresses = await dnsLookup(host, {
-      all: true,
-      verbatim: true,
-    });
-  } catch (_) {
-    throw new PublicUrlValidationError();
-  }
-
-  if (
-    addresses.length === 0 ||
-    addresses.some(({ address }) => isPrivateAddress(address))
-  ) {
+  if (net.isIP(host) && isPrivateAddress(host)) {
     throw new PublicUrlValidationError();
   }
 
   return parsedUrl;
 };
+
+const DNS_TIMEOUT_MS = 1_000;
+const DNS_TRIES = 2;
+
+const isLocalhostName = (hostname: string): boolean => {
+  const name = hostname.toLowerCase().replace(/\.$/, '');
+  return name === 'localhost' || name.endsWith('.localhost');
+};
+
+const toFamily = (family: dns.LookupOptions['family']): 0 | 4 | 6 => {
+  if (family === 4 || family === 'IPv4') return 4;
+  if (family === 6 || family === 'IPv6') return 6;
+  return 0;
+};
+
+const resolveFamily = (
+  resolver: dns.Resolver,
+  hostname: string,
+  family: 4 | 6,
+): Promise<dns.LookupAddress[]> =>
+  new Promise((resolve, reject) => {
+    const onAnswer = (error: NodeJS.ErrnoException | null, ips: string[]) => {
+      if (error) {
+        reject(error);
+        return;
+      }
+      resolve(ips.map(address => ({ address, family })));
+    };
+
+    if (family === 4) {
+      resolver.resolve4(hostname, onAnswer);
+    } else {
+      resolver.resolve6(hostname, onAnswer);
+    }
+  });
+
+const resolveAddresses = async (
+  resolver: dns.Resolver,
+  hostname: string,
+  family: 0 | 4 | 6,
+): Promise<dns.LookupAddress[]> => {
+  const families: Array<4 | 6> = family === 0 ? [4, 6] : [family];
+  const results = await Promise.allSettled(
+    families.map(f => resolveFamily(resolver, hostname, f)),
+  );
+  const addresses = results.flatMap(result =>
+    result.status === 'fulfilled' ? result.value : [],
+  );
+
+  const failures = results
+    .filter(
+      (result): result is PromiseRejectedResult => result.status === 'rejected',
+    )
+    .map(result => result.reason);
+
+  if (addresses.length === 0 && failures.length > 0) {
+    throw (
+      failures.find(
+        error => ![dns.NODATA, dns.NOTFOUND].includes(error?.code),
+      ) ?? failures[0]
+    );
+  }
+
+  return addresses;
+};
+
+const resolveLiteral = (
+  hostname: string,
+  family: 0 | 4 | 6,
+): dns.LookupAddress[] => {
+  const literalFamily = net.isIP(hostname) as 4 | 6;
+
+  if (family !== 0 && family !== literalFamily) {
+    return [];
+  }
+
+  return [{ address: hostname, family: literalFamily }];
+};
+
+export const createPublicLookup =
+  (signal?: AbortSignal): net.LookupFunction =>
+  (hostname, options, callback) => {
+    let detach = () => {};
+
+    const finish = (
+      error: NodeJS.ErrnoException | null,
+      addresses: dns.LookupAddress[],
+    ) => {
+      detach();
+
+      if (error) {
+        callback(error, []);
+        return;
+      }
+
+      if (
+        addresses.length === 0 ||
+        addresses.some(({ address }) => isPrivateAddress(address))
+      ) {
+        callback(new PublicUrlValidationError(), []);
+        return;
+      }
+
+      if (options.all) {
+        callback(null, addresses);
+        return;
+      }
+
+      callback(null, addresses[0].address, addresses[0].family);
+    };
+
+    const family = toFamily(options.family);
+
+    if (net.isIP(hostname)) {
+      process.nextTick(finish, null, resolveLiteral(hostname, family));
+      return;
+    }
+
+    if (isLocalhostName(hostname)) {
+      process.nextTick(finish, null, []);
+      return;
+    }
+
+    if (signal?.aborted) {
+      process.nextTick(
+        finish,
+        Object.assign(new Error('DNS lookup aborted'), {
+          code: dns.CANCELLED,
+        }),
+        [],
+      );
+      return;
+    }
+
+    const resolver = new dns.Resolver({
+      timeout: DNS_TIMEOUT_MS,
+      tries: DNS_TRIES,
+    });
+    const cancel = () => resolver.cancel();
+
+    signal?.addEventListener('abort', cancel, { once: true });
+    detach = () => signal?.removeEventListener('abort', cancel);
+
+    resolveAddresses(resolver, hostname, family).then(
+      addresses => finish(null, addresses),
+      error => finish(error, []),
+    );
+  };

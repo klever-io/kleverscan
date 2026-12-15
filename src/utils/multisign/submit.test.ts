@@ -71,9 +71,11 @@ describe('submitMultisignTx to the Multisign service', () => {
 
     expect(wallet.signTransaction).toHaveBeenCalledTimes(1);
     expect(mockedFromTransaction).toHaveBeenCalledWith(unsignedTx.result);
+    expect(mockedPost).toHaveBeenCalledTimes(1);
     expect(mockedPost).toHaveBeenCalledWith(
       expect.objectContaining({
         route: 'transaction',
+        tries: 1,
         body: {
           hash: 'abc123',
           address: 'klv1sender',

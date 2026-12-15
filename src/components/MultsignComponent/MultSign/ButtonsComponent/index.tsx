@@ -203,19 +203,21 @@ export const ButtonsComponent: React.FC<
           Transaction.fromTransaction(buildedTx as any),
         );
         const signedJSON = signedTx.toJSON() as ITransaction;
-        const parsedWithSignatures = mergeCosignature(
-          multiSignData.raw as unknown as ITransaction,
-          signedJSON,
-        );
 
-        if (!parsedWithSignatures) {
-          toast.error(
-            hasSignatures(signedJSON?.Signature)
-              ? MULTISIGN_ALREADY_SIGNED_ERROR
-              : MULTISIGN_UNSIGNED_ERROR,
-          );
+        if (!hasSignatures(signedJSON?.Signature)) {
+          toast.error(MULTISIGN_UNSIGNED_ERROR);
           return;
         }
+
+        const storedTx = multiSignData.raw as unknown as ITransaction;
+        const merged = mergeCosignature(storedTx, signedJSON);
+
+        if (!merged && multiSignData?.fromJSON) {
+          toast.error(MULTISIGN_ALREADY_SIGNED_ERROR);
+          return;
+        }
+
+        const parsedWithSignatures = merged ?? storedTx;
 
         const parseMultisignTransaction = {
           hash: multiSignData?.hash,
@@ -242,6 +244,7 @@ export const ButtonsComponent: React.FC<
             route: 'transaction',
             service: Service.MULTISIGN,
             body: parseMultisignTransaction,
+            tries: 1,
           });
 
           if (multiSignRes?.error) {

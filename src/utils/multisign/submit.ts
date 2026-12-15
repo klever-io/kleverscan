@@ -88,6 +88,7 @@ export const submitMultisignTx = async ({
       address,
       raw: { rawData, Signature },
     },
+    tries: 1,
   });
 
   if (multiSignRes?.error) {

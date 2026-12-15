@@ -257,11 +257,68 @@ describe('ButtonsComponent co-signing a pending transaction', () => {
     ).toEqual(['cHJvcG9zZXI=']);
   });
 
-  it('tells a wallet that already signed the record instead of asking it to retry', async () => {
+  it('posts the stored signatures when the wallet has already signed the record, without adding a duplicate', async () => {
+    mockedPost.mockResolvedValue({ data: {}, error: '' });
+    mockExtension.wallet = signingWallet(['c2ln']);
+    const pending = withSignatures(tx('pending-1'), ['cHJvcG9zZXI=', 'c2ln']);
+
+    const { refetchMultisignData } = await cosign(pending);
+
+    expect(mockedPost).toHaveBeenCalledTimes(1);
+    expect(mockedPost.mock.calls[0][0]).toEqual(
+      expect.objectContaining({
+        route: 'transaction',
+        tries: 1,
+        body: {
+          hash: 'pending-1',
+          address: 'klv1owner',
+          raw: {
+            hash: 'pending-1',
+            RawData: {},
+            Signature: ['cHJvcG9zZXI=', 'c2ln'],
+          },
+        },
+      }),
+    );
+    expect(toastError).not.toHaveBeenCalled();
+    expect(refetchMultisignData).toHaveBeenCalled();
+    expect(
+      (pending.raw as unknown as { Signature: string[] }).Signature,
+    ).toEqual(['cHJvcG9zZXI=', 'c2ln']);
+  });
+
+  it("shows the service's answer when a resend of an already signed record changes nothing", async () => {
+    mockedPost.mockResolvedValue({
+      data: null,
+      error: 'address has already signed this transaction',
+    });
     mockExtension.wallet = signingWallet(['cHJvcG9zZXI=']);
     const pending = withSignatures(tx('pending-1'), ['cHJvcG9zZXI=']);
 
     await cosign(pending);
+
+    expect(mockedPost).toHaveBeenCalledTimes(1);
+    expect(toastError).toHaveBeenCalledWith(
+      'Address has already signed this transaction',
+    );
+    expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it('asks the api for a single try when posting a new co-signature', async () => {
+    mockedPost.mockResolvedValue({ data: {}, error: '' });
+
+    await cosign(tx('pending-1'));
+
+    expect(mockedPost).toHaveBeenCalledWith(
+      expect.objectContaining({ route: 'transaction', tries: 1 }),
+    );
+  });
+
+  it('tells a wallet that already signed an imported JSON transaction without decoding or posting it', async () => {
+    mockExtension.wallet = signingWallet(['cHJvcG9zZXI=']);
+    const imported = withSignatures(tx('json-1', true), ['cHJvcG9zZXI=']);
+
+    await cosign(imported);
 
     expect(mockedPost).not.toHaveBeenCalled();
     expect(toastError).toHaveBeenCalledWith(MULTISIGN_ALREADY_SIGNED_ERROR);

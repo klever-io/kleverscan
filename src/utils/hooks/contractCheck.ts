@@ -12,6 +12,7 @@ import {
   checkSignatureWindow,
   sha256Hex,
 } from '@/utils/contractCheckMessage';
+import { projectZipSizeError } from '@/utils/contractValidator/projectZip';
 import { KLV_PRECISION } from '@/utils/globalVariables';
 import { broadcastTXandCheckStatus } from '@/utils/transaction';
 import { Transaction } from '@klever/connect';
@@ -40,6 +41,17 @@ const INVALID_PAYMENT_MESSAGE =
   'transaction does not contain a valid validation payment';
 const PAYMENT_NOT_FOUND_MESSAGE =
   'payment transaction hash not found on the blockchain';
+const PAYMENT_EXHAUSTED_PREFIX =
+  'payment transaction hash can no longer be used:';
+const FAILED_CHECKS_LIMIT_RE = /limit of (\d+) failed checks/;
+
+const paymentExhaustedMessage = (message: string): string => {
+  const limit = FAILED_CHECKS_LIMIT_RE.exec(message)?.[1];
+  const reason = limit
+    ? `${limit} checks paid with it failed, the most one payment allows`
+    : 'too many checks paid with it failed';
+  return `This payment can no longer be used: ${reason}. Submit again to pay for a new check.`;
+};
 
 export const dropsPendingPayment = (err: unknown): boolean =>
   err instanceof CheckSubmitError &&
@@ -67,6 +79,9 @@ export const checkSubmitErrorMessage = (err: unknown): string => {
     case 403:
       return 'This payment was sent by another wallet, so it cannot be used for this check. Submit again to pay with the connected wallet.';
     case 409:
+      if (err.message.startsWith(PAYMENT_EXHAUSTED_PREFIX)) {
+        return paymentExhaustedMessage(err.message);
+      }
       return 'This payment was already used for a check, which is listed in the history below. Submit again to pay for a new check.';
     case 422:
       if (err.message === INVALID_PAYMENT_MESSAGE) {
@@ -185,6 +200,11 @@ export function useContractCheck() {
     }
     if (!file) {
       toast.error('Select the project .zip to check');
+      return;
+    }
+    const zipSizeError = projectZipSizeError(file);
+    if (zipSizeError) {
+      toast.error(zipSizeError);
       return;
     }
     if (!wallet || !walletAddress) {

@@ -413,6 +413,19 @@ describe('checkSubmitErrorMessage', () => {
     );
   });
 
+  it('uses the singular when one failed check is the limit', () => {
+    expect(
+      checkSubmitErrorMessage(
+        new CheckSubmitError(
+          'payment transaction hash can no longer be used: it reached the limit of 1 failed checks, a new payment is required',
+          409,
+        ),
+      ),
+    ).toBe(
+      'This payment can no longer be used: 1 check paid with it failed, the most one payment allows. Submit again to pay for a new check.',
+    );
+  });
+
   it('explains a payment past its failed checks when the limit is missing from the message', () => {
     expect(
       checkSubmitErrorMessage(

@@ -48,7 +48,7 @@ const FAILED_CHECKS_LIMIT_RE = /limit of (\d+) failed checks/;
 const paymentExhaustedMessage = (message: string): string => {
   const limit = FAILED_CHECKS_LIMIT_RE.exec(message)?.[1];
   const reason = limit
-    ? `${limit} checks paid with it failed, the most one payment allows`
+    ? `${limit} ${Number(limit) === 1 ? 'check' : 'checks'} paid with it failed, the most one payment allows`
     : 'too many checks paid with it failed';
   return `This payment can no longer be used: ${reason}. Submit again to pay for a new check.`;
 };

@@ -44,6 +44,7 @@ export interface IMultisignData {
   decodedTx: ITransactionDecoded;
   error?: any;
   fromJSON?: boolean;
+  noSignerSigned?: boolean;
 }
 
 const MultisignComponent: React.FC<{
@@ -92,6 +93,9 @@ const MultisignComponent: React.FC<{
       decodedTx: decodedData,
     },
     hashs: multiSignData?.map((e: IMultisignData) => e.hash),
+    noSignerSignedHashes: multiSignData
+      ?.filter((e: IMultisignData) => e.noSignerSigned)
+      .map((e: IMultisignData) => e.hash),
     loading,
     MultiSignList,
     selectedHash,

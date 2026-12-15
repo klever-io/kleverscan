@@ -27,7 +27,9 @@ describe('requestMultisign', () => {
 
     const result = await requestMultisign('klv1a');
 
-    expect(result).toEqual([{ hash: 'a', Threshold: 2, signers }]);
+    expect(result).toEqual([
+      { hash: 'a', Threshold: 2, signers, noSignerSigned: true },
+    ]);
     expect(result[0]).not.toHaveProperty('threshold');
   });
 
@@ -43,8 +45,41 @@ describe('requestMultisign', () => {
     mockedGet.mockResolvedValue([null, 'x', { hash: 'a', threshold: 1 }]);
 
     expect(await requestMultisign('klv1a')).toEqual([
-      { hash: 'a', Threshold: 1 },
+      { hash: 'a', Threshold: 1, noSignerSigned: true },
     ]);
+  });
+
+  it('flags, without hiding, records no signer has signed yet', async () => {
+    const unsigned = {
+      hash: 'proposed',
+      threshold: 2,
+      signers: signers.map(signer => ({ ...signer, signed: false })),
+      raw: { RawData: {}, Signature: [] },
+    };
+    const signed = {
+      hash: 'cosigned',
+      threshold: 2,
+      signers,
+      raw: { RawData: {}, Signature: ['c2ln'] },
+    };
+    const markedOnly = {
+      hash: 'marked-only',
+      threshold: 2,
+      signers,
+      raw: { RawData: {} },
+    };
+    mockedGet.mockResolvedValue([unsigned, signed, markedOnly]);
+
+    const result = await requestMultisign('klv1a');
+
+    expect(result.map((tx: { hash: string }) => tx.hash)).toEqual([
+      'proposed',
+      'cosigned',
+      'marked-only',
+    ]);
+    expect(
+      result.map((tx: { noSignerSigned: boolean }) => tx.noSignerSigned),
+    ).toEqual([true, false, true]);
   });
 
   it('returns an empty list when the API answers with an error', async () => {

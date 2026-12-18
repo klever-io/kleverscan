@@ -3,6 +3,7 @@ import { PurpleArrowRight } from '@/assets/icons';
 import { Status } from '@/components/Table/styles';
 import { getProposalStatusColorAndText } from '@/components/Tabs/Proposals';
 import { IProposal } from '@/types/proposals';
+import { unescapeLineBreaks } from '@/utils/convertString';
 import {
   ArrowIconContainer,
   CardDescription,
@@ -37,7 +38,7 @@ export const Proposal: React.FC<PropsWithChildren<ProposalProps>> = ({
           </Status>
         </CardHeader>
       )}
-      <CardDescription>{description}</CardDescription>
+      <CardDescription>{unescapeLineBreaks(description)}</CardDescription>
     </InnerCardContainer>
   );
 };

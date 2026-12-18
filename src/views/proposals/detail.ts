@@ -500,7 +500,7 @@ export const NetworkParamsContainer = styled.div`
 
 export const BigSpan = styled.span<{ expandDescription?: boolean }>`
   white-space: ${props =>
-    props.expandDescription ? 'normal' : 'nowrap'} !important;
+    props.expandDescription ? 'pre-line' : 'nowrap'} !important;
   margin-top: 0.5rem;
 `;
 

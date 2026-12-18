@@ -6,7 +6,6 @@ import { proposalsMap } from '@/components/Tabs/NetworkParams/proposalsMap';
 import Tooltip from '@/components/Tooltip';
 import { useContractModal } from '@/contexts/contractModal';
 import api from '@/services/api';
-import { unescapeLineBreaks } from '@/utils/convertString';
 import {
   dataNetworkParams,
   dataOverviewCall,
@@ -531,7 +530,7 @@ const ProposalDetails: React.FC<PropsWithChildren> = () => {
                 {proposal?.description && (
                   <DescriptionContainer expandDescription={expandDescription}>
                     <BigSpan expandDescription={expandDescription}>
-                      {unescapeLineBreaks(proposal.description)}
+                      {proposal.description}
                     </BigSpan>
                   </DescriptionContainer>
                 )}

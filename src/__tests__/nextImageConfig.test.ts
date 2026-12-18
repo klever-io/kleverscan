@@ -88,10 +88,10 @@ describe('next.config.js images', () => {
     jest.restoreAllMocks();
   });
 
-  it('runs against Next 16.4.x, whose internal loadConfig, validateParams and fetchExternalImage signatures these tests call', () => {
+  it('runs against Next 16.5.x, whose internal loadConfig, validateParams and fetchExternalImage signatures these tests call', () => {
     const { version } = jest.requireActual('next/package.json');
 
-    expect(version).toMatch(/^16\.4\./);
+    expect(version).toMatch(/^16\.5\./);
   });
 
   it('allows no remote host, follows no redirect and keeps the private IP guard on', () => {

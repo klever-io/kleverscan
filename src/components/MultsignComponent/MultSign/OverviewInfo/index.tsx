@@ -17,6 +17,7 @@ interface IMultisignOverview {
   loading: boolean;
   MultiSignList: React.FC<PropsWithChildren<IMultisignList>>;
   hashs: string[];
+  noSignerSignedHashes?: string[];
   selectedHash: string;
   setSelectedHash: React.Dispatch<React.SetStateAction<string>>;
 }
@@ -25,6 +26,7 @@ export const OverviewInfo: React.FC<PropsWithChildren<IMultisignOverview>> = ({
   loading,
   MultiSignList,
   hashs,
+  noSignerSignedHashes,
   selectedHash,
   setSelectedHash,
 }) => {
@@ -75,6 +77,7 @@ export const OverviewInfo: React.FC<PropsWithChildren<IMultisignOverview>> = ({
 
   const multiSignListProps = {
     hashs,
+    noSignerSignedHashes,
     selectedHash,
     setSelectedHash,
   };

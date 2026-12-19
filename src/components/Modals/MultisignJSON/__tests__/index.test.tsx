@@ -134,7 +134,7 @@ describe('MultisignJSONModal', () => {
     mocked.isMobileDevice.mockReturnValue(false);
     renderModal(exporter.buildMultisignExport('abc123', { Nonce: 7 }, []));
 
-    expect(container.textContent).toContain('Built, not signed yet');
+    expect(container.textContent).toContain('Not signed yet (0 signatures)');
   });
 
   it('confirms a copy on the button and in a toast', async () => {

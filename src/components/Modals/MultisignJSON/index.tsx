@@ -99,10 +99,10 @@ const MultisignJSONModal: React.FC = () => {
         </Header>
         <Status $signed={signed}>
           {signed
-            ? `Built and signed by your wallet (${multisignExport.signatures} ${
+            ? `Signed (${multisignExport.signatures} ${
                 multisignExport.signatures === 1 ? 'signature' : 'signatures'
               })`
-            : 'Built, not signed yet (0 signatures)'}
+            : 'Not signed yet (0 signatures)'}
         </Status>
         <Hint>
           {signed

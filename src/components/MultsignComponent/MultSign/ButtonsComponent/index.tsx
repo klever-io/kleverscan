@@ -2,6 +2,7 @@ import { PropsWithChildren } from 'react';
 import { IMultisignData, IMultisignRawData } from '..';
 import { Transaction } from '@klever/connect';
 import api from '@/services/api';
+import { useContract } from '@/contexts/contract';
 import { useExtension } from '@/contexts/extension';
 import { Service } from '@/types';
 import { toast } from 'react-toastify';
@@ -13,6 +14,7 @@ import {
   MULTISIGN_UNSIGNED_ERROR,
   multisignPostErrorMessage,
 } from '@/utils/multisign';
+import { toMultisignExport } from '@/utils/multisign/export';
 import {
   ButtonContainer,
   ButtonsContainerApi,
@@ -51,6 +53,7 @@ export const ButtonsComponent: React.FC<
   refetchMultisignData,
 }) => {
   const { wallet, walletAddress } = useExtension();
+  const { setMultisignExport } = useContract();
 
   // The list is the react-query cache array, which this component mutates in
   // place (see handleDecodeRequest), so the entry is spliced out rather than
@@ -300,18 +303,15 @@ export const ButtonsComponent: React.FC<
   };
 
   const handleDownload = () => {
-    const blob = new Blob([JSON.stringify(multiSignData?.raw)], {
-      type: 'application/json',
-    });
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${multiSignData?.address} - Nonce: ${(multiSignData?.raw?.RawData as Record<string, unknown>)?.Nonce ?? 'unknown'}.json`;
-
-    link.click();
-    window.URL.revokeObjectURL(url);
-    toast.success(
-      'Transaction built and signed, send the file to the co-owner(s)',
+    const raw = multiSignData?.raw;
+    const nonce =
+      (raw?.RawData as Record<string, unknown> | undefined)?.Nonce ?? 'unknown';
+    setMultisignExport(
+      toMultisignExport(
+        `${multiSignData?.address} - Nonce: ${nonce}.json`,
+        raw,
+        Array.isArray(raw?.Signature) ? raw.Signature.length : 0,
+      ),
     );
   };
 

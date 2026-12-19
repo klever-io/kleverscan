@@ -4,15 +4,26 @@ export interface IMultisignExport {
   signatures: number;
 }
 
+export const toMultisignExport = (
+  fileName: string,
+  payload: unknown,
+  signatures: number,
+): IMultisignExport => ({
+  fileName,
+  text: JSON.stringify(payload, null, 2),
+  signatures,
+});
+
 export const buildMultisignExport = (
   hash: string,
   RawData: Record<string, unknown>,
   Signature: string[],
-): IMultisignExport => ({
-  fileName: `multisign-${hash}.json`,
-  text: JSON.stringify({ RawData, Signature }, null, 2),
-  signatures: Signature.length,
-});
+): IMultisignExport =>
+  toMultisignExport(
+    `multisign-${hash}.json`,
+    { RawData, Signature },
+    Signature.length,
+  );
 
 const asFile = (file: IMultisignExport): File =>
   new File([file.text], file.fileName, { type: 'application/json' });

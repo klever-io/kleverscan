@@ -71,6 +71,12 @@ jest.mock('@/services/api', () => ({
   default: { get: jest.fn(), post: jest.fn() },
 }));
 
+const mockSetMultisignExport = jest.fn();
+
+jest.mock('@/contexts/contract', () => ({
+  useContract: () => ({ setMultisignExport: mockSetMultisignExport }),
+}));
+
 jest.mock('react-toastify', () => ({
   toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() },
 }));
@@ -378,5 +384,43 @@ describe('ButtonsComponent co-signing a pending transaction', () => {
     expect(toastError).toHaveBeenCalledWith(
       MULTISIGN_STALE_NONCE_PENDING_ERROR,
     );
+  });
+});
+
+describe('ButtonsComponent "Download JSON file"', () => {
+  beforeEach(() => {
+    mockSetMultisignExport.mockReset();
+    (toast.success as jest.Mock).mockReset();
+  });
+
+  it('opens the JSON modal with the whole record instead of downloading', () => {
+    const click = jest.spyOn(HTMLAnchorElement.prototype, 'click');
+    const record = {
+      ...tx('json-1', true),
+      raw: { hash: 'json-1', RawData: { Nonce: 9 }, Signature: ['a', 'b'] },
+    } as unknown as IMultisignData;
+    renderButtons(record, [record]);
+
+    fireEvent.click(screen.getByText('Download JSON file'));
+
+    expect(mockSetMultisignExport).toHaveBeenCalledTimes(1);
+    const file = mockSetMultisignExport.mock.calls[0][0];
+    expect(file.fileName).toBe('klv1owner - Nonce: 9.json');
+    expect(file.signatures).toBe(2);
+    expect(JSON.parse(file.text)).toEqual(record.raw);
+    expect(click).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    click.mockRestore();
+  });
+
+  it('counts no signatures and names an unknown nonce for a bare record', () => {
+    const record = tx('api-1');
+    renderButtons(record, [record]);
+
+    fireEvent.click(screen.getByText('Download JSON file'));
+
+    const file = mockSetMultisignExport.mock.calls[0][0];
+    expect(file.fileName).toBe('klv1owner - Nonce: unknown.json');
+    expect(file.signatures).toBe(0);
   });
 });

@@ -20,6 +20,7 @@ import { mapTransactionError } from '@/utils/transactionError';
 import { contractOptions as allContractOptions } from '@/utils/contracts';
 import { KLV_PRECISION } from '@/utils/globalVariables';
 import { gtagEvent } from '@/utils/gtag';
+import { IMultisignExport } from '@/utils/multisign/export';
 import { submitMultisignTx } from '@/utils/multisign/submit';
 import { Transaction } from '@klever/connect';
 import { useRouter } from 'next/router';
@@ -74,6 +75,10 @@ export interface IContractContext {
   permID: number;
   senderAccount: string;
   ignoreCheckAmount: React.MutableRefObject<boolean>;
+  multisignExport: IMultisignExport | null;
+  setMultisignExport: React.Dispatch<
+    React.SetStateAction<IMultisignExport | null>
+  >;
   setTxLoading: React.Dispatch<React.SetStateAction<boolean>>;
   setShowAdvancedOpts: React.Dispatch<React.SetStateAction<boolean>>;
   setTxHash: React.Dispatch<React.SetStateAction<string | null>>;
@@ -102,6 +107,8 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
   const [contractOptions, setContractOptions] =
     useState<IContractOption[]>(allContractOptions);
   const [payload, setPayload] = useState<any>({});
+  const [multisignExport, setMultisignExport] =
+    useState<IMultisignExport | null>(null);
 
   const showPayload = useRef(false);
   const isMultisig = useRef(false);
@@ -466,7 +473,11 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
         }
 
         setTxLoading(false);
-        toast.success(result.message);
+        if (result.exportFile) {
+          setMultisignExport(result.exportFile);
+        } else {
+          toast.success(result.message);
+        }
       } else {
         const signedTx = await wallet.signTransaction(
           Transaction.fromTransaction(unsignedTx.result as any),
@@ -587,6 +598,8 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     senderAccount,
     setSenderAccount,
     ignoreCheckAmount,
+    multisignExport,
+    setMultisignExport,
   };
   return <Contract.Provider value={values}>{children}</Contract.Provider>;
 };

@@ -1,4 +1,5 @@
 import AdvancedOptions from '@/components/Form/AdvancedOptions';
+import MultisignJSONModal from '@/components/Modals/MultisignJSON';
 import WarningModal from '@/components/Modals/Warning';
 import { useMulticontract } from '@/contexts/contract/multicontract';
 import { useContractModal } from '@/contexts/contractModal';
@@ -71,6 +72,7 @@ const ModalContract: React.FC<PropsWithChildren<IModalContract>> = ({
           <AdvancedOptions />
         </Content>
         <WarningModal message={warningMessage} />
+        <MultisignJSONModal />
       </Container>
     </>
   );

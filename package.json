@@ -3,6 +3,9 @@
   "version": "3.4.4",
   "private": true,
   "license": "GPL-3.0-only",
+  "engines": {
+    "node": ">=20.19"
+  },
   "scripts": {
     "dev": "next dev",
     "lint": "eslint \"src/**/*.{ts,tsx}\" --max-warnings 0",

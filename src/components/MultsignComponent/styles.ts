@@ -505,3 +505,23 @@ export const ImportJsonButton = styled.label`
 
   background-color: ${props => props.theme.purple};
 `;
+
+export const PasteJsonForm = styled.form`
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1rem;
+  width: 100%;
+  margin-top: 1rem;
+`;
+
+export const PasteJsonArea = styled(TextAreaJson)`
+  height: 7rem;
+  padding: 0.75rem;
+  font-family: monospace;
+  font-size: 0.75rem;
+
+  &::placeholder {
+    color: ${props => props.theme.lightGray};
+  }
+`;

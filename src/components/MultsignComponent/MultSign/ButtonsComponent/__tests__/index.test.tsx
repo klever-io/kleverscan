@@ -424,3 +424,96 @@ describe('ButtonsComponent "Download JSON file"', () => {
     expect(file.signatures).toBe(0);
   });
 });
+
+describe('ButtonsComponent paste JSON import', () => {
+  const mockedPost = api.post as jest.Mock;
+  const signedJSON = JSON.stringify({
+    RawData: { Sender: 'c2VuZGVy', Contract: [{ Type: 0 }] },
+    Signature: ['c2ln'],
+  });
+
+  beforeEach(() => {
+    mockedPost.mockReset();
+    (toast.success as jest.Mock).mockReset();
+    (toast.error as jest.Mock).mockReset();
+  });
+
+  const paste = (value: string) =>
+    fireEvent.change(screen.getByLabelText('Paste signed JSON'), {
+      target: { value },
+    });
+
+  const submit = async () => {
+    await act(async () => {
+      fireEvent.click(screen.getByText('Import pasted JSON'));
+    });
+  };
+
+  it('keeps the import disabled until something other than spaces is pasted', () => {
+    renderButtons(tx(''), []);
+    const button = screen.getByText('Import pasted JSON') as HTMLButtonElement;
+
+    expect(button.disabled).toBe(true);
+    paste('   ');
+    expect(button.disabled).toBe(true);
+    paste(signedJSON);
+    expect(button.disabled).toBe(false);
+  });
+
+  it('decodes pasted JSON like an imported file and clears the field', async () => {
+    mockedPost.mockResolvedValue({
+      data: { tx: { hash: 'pasted-1', sender: 'klv1sender' } },
+      error: '',
+    });
+    const list: IMultisignData[] = [];
+    const { setSelectedHash } = renderButtons(tx(''), list);
+
+    paste(signedJSON);
+    await submit();
+
+    expect(mockedPost).toHaveBeenCalledWith(
+      expect.objectContaining({
+        route: 'transaction/decode',
+        body: JSON.parse(signedJSON),
+      }),
+    );
+    expect(setSelectedHash).toHaveBeenCalledWith('pasted-1');
+    expect(list.map(e => [e.hash, e.fromJSON])).toEqual([['pasted-1', true]]);
+    expect(
+      (screen.getByLabelText('Paste signed JSON') as HTMLTextAreaElement).value,
+    ).toBe('');
+  });
+
+  it('refuses JSON that is not a multisign transaction without calling the api', async () => {
+    renderButtons(tx(''), []);
+
+    paste('{"RawData":{}}');
+    await submit();
+
+    expect(mockedPost).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(
+      'The JSON data is malformed or incorrect',
+    );
+    expect(
+      (screen.getByLabelText('Paste signed JSON') as HTMLTextAreaElement).value,
+    ).toBe('{"RawData":{}}');
+  });
+
+  it('keeps the pasted JSON when decoding fails', async () => {
+    mockedPost.mockRejectedValue(new Error('network'));
+    const list: IMultisignData[] = [];
+    renderButtons(tx(''), list);
+
+    paste(signedJSON);
+    await submit();
+
+    expect(toast.error).toHaveBeenCalledWith(
+      'Error while decoding, please try again.',
+      expect.anything(),
+    );
+    expect(list).toEqual([]);
+    expect(
+      (screen.getByLabelText('Paste signed JSON') as HTMLTextAreaElement).value,
+    ).toBe(signedJSON);
+  });
+});

@@ -53,11 +53,11 @@ const renderModal = (exportFile: exporter.IMultisignExport | null = file) => {
 
 const buttons = () =>
   Array.from(
-    container.querySelectorAll('button:not([aria-label="Close"])'),
+    document.body.querySelectorAll('button:not([aria-label="Close"])'),
   ).map(b => b.textContent);
 
 const click = async (label: string) => {
-  const button = Array.from(container.querySelectorAll('button')).find(
+  const button = Array.from(document.body.querySelectorAll('button')).find(
     b => b.textContent === label,
   );
   if (!button) throw new Error(`no button ${label}`);
@@ -83,24 +83,34 @@ describe('MultisignJSONModal', () => {
   it('renders nothing without an export', () => {
     renderModal(null);
     expect(container.firstElementChild?.innerHTML).toBe('');
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it('shows the JSON with Copy and Share on a phone that can share files', () => {
+  it('renders in document.body, outside the element it is mounted in', () => {
+    mocked.isMobileDevice.mockReturnValue(false);
+    renderModal();
+
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(container.contains(dialog)).toBe(false);
+  });
+
+  it('shows the JSON with Copy, Share and Download on a phone that can share files', () => {
     mocked.isMobileDevice.mockReturnValue(true);
     mocked.canShareMultisignFile.mockReturnValue(true);
     renderModal();
 
-    expect(container.querySelector('pre')?.textContent).toBe(file.text);
-    expect(container.textContent).toContain('1 signature)');
-    expect(buttons()).toEqual(['Copy JSON', 'Share file']);
+    expect(document.body.querySelector('pre')?.textContent).toBe(file.text);
+    expect(document.body.textContent).toContain('1 signature)');
+    expect(buttons()).toEqual(['Copy JSON', 'Share file', 'Download file']);
   });
 
-  it('offers only Copy on a phone that cannot share files', () => {
+  it('offers Copy and Download on a phone that cannot share files', () => {
     mocked.isMobileDevice.mockReturnValue(true);
     mocked.canShareMultisignFile.mockReturnValue(false);
     renderModal();
 
-    expect(buttons()).toEqual(['Copy JSON']);
+    expect(buttons()).toEqual(['Copy JSON', 'Download file']);
   });
 
   it('offers Copy and Download on a desktop, never Share', () => {
@@ -115,7 +125,7 @@ describe('MultisignJSONModal', () => {
     mocked.isMobileDevice.mockReturnValue(false);
     renderModal(exporter.buildMultisignExport('abc123', {}, ['a', 'b']));
 
-    expect(container.textContent).toContain('(2 signatures)');
+    expect(document.body.textContent).toContain('(2 signatures)');
   });
 
   it('still reports a blocked copy when the page gives no selection', async () => {
@@ -134,7 +144,9 @@ describe('MultisignJSONModal', () => {
     mocked.isMobileDevice.mockReturnValue(false);
     renderModal(exporter.buildMultisignExport('abc123', { Nonce: 7 }, []));
 
-    expect(container.textContent).toContain('Not signed yet (0 signatures)');
+    expect(document.body.textContent).toContain(
+      'Not signed yet (0 signatures)',
+    );
   });
 
   it('confirms a copy on the button and in a toast', async () => {
@@ -146,7 +158,7 @@ describe('MultisignJSONModal', () => {
     await click('Copy JSON');
 
     expect(mocked.copyMultisignJSON).toHaveBeenCalledWith(file.text);
-    expect(buttons()).toEqual(['✓ Copied']);
+    expect(buttons()).toEqual(['✓ Copied', 'Download file']);
     expect(toast.success).toHaveBeenCalledWith('JSON copied to clipboard');
   });
 
@@ -159,7 +171,7 @@ describe('MultisignJSONModal', () => {
     await click('Copy JSON');
 
     expect(window.getSelection()?.toString()).toBe(file.text);
-    expect(buttons()).toEqual(['Copy JSON']);
+    expect(buttons()).toEqual(['Copy JSON', 'Download file']);
     expect(toast.error).toHaveBeenCalledWith(COPY_BLOCKED_MESSAGE);
     expect(toast.success).not.toHaveBeenCalled();
   });
@@ -185,7 +197,7 @@ describe('MultisignJSONModal', () => {
     await click('Share file');
 
     expect(toast.error).toHaveBeenCalledWith(
-      'Sharing failed. Copy the JSON instead.',
+      'Sharing failed. Download or copy the JSON instead.',
     );
   });
 
@@ -199,10 +211,20 @@ describe('MultisignJSONModal', () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
+  it('downloads from the button on a phone', async () => {
+    mocked.isMobileDevice.mockReturnValue(true);
+    mocked.canShareMultisignFile.mockReturnValue(false);
+    renderModal();
+
+    await click('Download file');
+
+    expect(mocked.downloadMultisignFile).toHaveBeenCalledWith(file);
+  });
+
   it('closes from the backdrop but not from inside the dialog', () => {
     mocked.isMobileDevice.mockReturnValue(false);
     renderModal();
-    const dialog = container.querySelector('[role="dialog"]')!;
+    const dialog = document.body.querySelector('[role="dialog"]')!;
     const down = () => new MouseEvent('mousedown', { bubbles: true });
 
     act(() => {
@@ -220,7 +242,7 @@ describe('MultisignJSONModal', () => {
   it('closes from a focusable close button', () => {
     mocked.isMobileDevice.mockReturnValue(false);
     renderModal();
-    const close = container.querySelector('button[aria-label="Close"]');
+    const close = document.body.querySelector('button[aria-label="Close"]');
 
     act(() => {
       (close as HTMLButtonElement).click();
@@ -267,15 +289,5 @@ describe('MultisignJSONModal', () => {
     renderModal(exporter.buildMultisignExport('def456', {}, ['c2ln']));
 
     expect(buttons()).toEqual(['Copy JSON', 'Download file']);
-  });
-
-  it('clears the export when its page unmounts', () => {
-    mocked.isMobileDevice.mockReturnValue(false);
-    renderModal();
-
-    act(() => root.unmount());
-    root = createRoot(container);
-
-    expect(setMultisignExport).toHaveBeenCalledWith(null);
   });
 });

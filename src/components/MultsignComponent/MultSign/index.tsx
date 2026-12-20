@@ -1,6 +1,5 @@
 import { PropsWithChildren } from 'react';
 import { LoadingBackground } from '@/components/Contract/styles';
-import MultisignJSONModal from '@/components/Modals/MultisignJSON';
 import { Loader } from '@/components/Loader/styles';
 import { useExtension } from '@/contexts/extension';
 import { useTheme } from '@/contexts/theme';
@@ -156,7 +155,6 @@ const MultisignComponent: React.FC<{
           window.document.body,
         )}
       <RenderMultisignComponent />
-      <MultisignJSONModal />
       {!!walletAddress ? (
         <>
           <ButtonsComponent {...buttonsProps} />

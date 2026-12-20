@@ -1,5 +1,10 @@
 import styled from 'styled-components';
-import { ButtonContainer } from '../styles';
+import { ButtonContainer, Container } from '../styles';
+
+// Above the header menus (12) and the contract and wizard modals (6 to 8).
+export const Backdrop = styled(Container)`
+  z-index: 13;
+`;
 
 export const Dialog = styled.div`
   display: flex;
@@ -7,6 +12,7 @@ export const Dialog = styled.div`
   gap: 1rem;
   width: min(32rem, calc(100vw - 1.5rem));
   max-height: calc(100vh - 2rem);
+  overflow-y: auto;
   padding: 1.25rem;
   border-radius: 1rem;
   background-color: ${props => props.theme.card.background};
@@ -59,6 +65,7 @@ export const Hint = styled.p`
 export const JSONBox = styled.pre`
   margin: 0;
   padding: 0.75rem;
+  min-height: 6rem;
   max-height: 14rem;
   overflow: auto;
   font-size: 0.75rem;

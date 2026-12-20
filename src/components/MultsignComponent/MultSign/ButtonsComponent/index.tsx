@@ -1,4 +1,4 @@
-import { PropsWithChildren } from 'react';
+import { PropsWithChildren, useState } from 'react';
 import { IMultisignData, IMultisignRawData } from '..';
 import { Transaction } from '@klever/connect';
 import api from '@/services/api';
@@ -21,6 +21,8 @@ import {
   DragContainer,
   ImportJsonButton,
   MultisignButton,
+  PasteJsonArea,
+  PasteJsonForm,
 } from '../../styles';
 import DropFileCard from '@/components/DropFileCard';
 interface ITransaction {
@@ -54,6 +56,7 @@ export const ButtonsComponent: React.FC<
 }) => {
   const { wallet, walletAddress } = useExtension();
   const { setMultisignExport } = useContract();
+  const [pastedJSON, setPastedJSON] = useState('');
 
   // The list is the react-query cache array, which this component mutates in
   // place (see handleDecodeRequest), so the entry is spliced out rather than
@@ -93,7 +96,7 @@ export const ButtonsComponent: React.FC<
     value: string,
     setSelectedHash: React.Dispatch<React.SetStateAction<string>>,
     multiSignDataRef?: IMultisignData[],
-  ) => {
+  ): Promise<boolean> => {
     const parsedValue = JSON.parse(value);
     try {
       const res = await api.post({
@@ -117,12 +120,14 @@ export const ButtonsComponent: React.FC<
           });
 
         toast.success('Decode successful!');
+        return true;
       }
     } catch (e) {
       toast.error('Error while decoding, please try again.', {
         toastId: 'forbid duplicating',
       });
     }
+    return false;
   };
 
   const validateJson = (jsonFile: string) => {
@@ -177,6 +182,17 @@ export const ButtonsComponent: React.FC<
       };
       reader.readAsText(file);
     }
+  };
+
+  const importPastedJSON = async () => {
+    if (!validateJson(pastedJSON)) {
+      toast.error('The JSON data is malformed or incorrect');
+      return;
+    }
+    if (
+      await handleDecodeRequest(pastedJSON, setSelectedHash, multiSignDataRef)
+    )
+      setPastedJSON('');
   };
 
   const preventEvent = (event: any) => {
@@ -415,6 +431,26 @@ export const ButtonsComponent: React.FC<
           </ImportJsonButton>
         </ButtonContainer>
       </ButtonsContainerApi>
+      <PasteJsonForm
+        onSubmit={event => {
+          event.preventDefault();
+          importPastedJSON();
+        }}
+      >
+        <PasteJsonArea
+          aria-label="Paste signed JSON"
+          placeholder="Or paste the JSON you received here"
+          value={pastedJSON}
+          onChange={event => setPastedJSON(event.target.value)}
+        />
+        <MultisignButton
+          isJsonButton
+          type="submit"
+          disabled={!pastedJSON.trim()}
+        >
+          Import pasted JSON
+        </MultisignButton>
+      </PasteJsonForm>
     </>
   );
 };

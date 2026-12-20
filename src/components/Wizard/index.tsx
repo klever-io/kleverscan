@@ -1,10 +1,18 @@
-import { PropsWithChildren, useState } from 'react';
+import { useContract } from '@/contexts/contract';
+import { PropsWithChildren, useEffect, useState } from 'react';
 import { AiOutlineClose } from 'react-icons/ai';
 import CreateAssetWizard from './createAsset';
 import { CloseModal, WizardContainer, WizardModal } from './createAsset/styles';
 
 const Wizard: React.FC<PropsWithChildren<any>> = ({ isOpen, closeModal }) => {
   const [txHash, setTxHash] = useState('');
+  const { isMultisig, downloadJSON } = useContract();
+
+  // The wizards have no multisig toggles; refs left on by a contract form must not apply.
+  useEffect(() => {
+    isMultisig.current = false;
+    downloadJSON.current = false;
+  }, [isMultisig, downloadJSON]);
 
   const createWizProps = {
     isOpen,

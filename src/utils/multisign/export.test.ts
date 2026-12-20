@@ -111,6 +111,14 @@ describe('canShareMultisignFile', () => {
       'multisign-abc123.json',
     );
   });
+
+  it('is false on Android even when canShare accepts the file', () => {
+    jest
+      .spyOn(navigator, 'userAgent', 'get')
+      .mockReturnValue('Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/131');
+    setNavigator({ canShare: jest.fn(() => true), share: jest.fn() });
+    expect(canShareMultisignFile(file)).toBe(false);
+  });
 });
 
 describe('shareMultisignFile', () => {

@@ -38,6 +38,8 @@ export const isMobileDevice = (): boolean =>
 
 export const canShareMultisignFile = (file: IMultisignExport): boolean => {
   if (typeof navigator === 'undefined') return false;
+  // Chromium on Android accepts .json in canShare, then rejects it in share.
+  if (/Android/i.test(navigator.userAgent)) return false;
   if (typeof navigator.canShare !== 'function') return false;
   if (typeof navigator.share !== 'function') return false;
   try {

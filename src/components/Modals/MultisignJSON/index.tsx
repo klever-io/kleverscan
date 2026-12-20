@@ -7,11 +7,12 @@ import {
   shareMultisignFile,
 } from '@/utils/multisign/export';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AiOutlineClose } from 'react-icons/ai';
 import { toast } from 'react-toastify';
-import { Container } from '../styles';
 import {
   ActionButton,
+  Backdrop,
   Buttons,
   CloseButton,
   Dialog,
@@ -42,15 +43,11 @@ const MultisignJSONModal: React.FC = () => {
     return () => document.removeEventListener('keydown', onKey);
   }, [multisignExport, setMultisignExport]);
 
-  // Leaving the page with the modal open must not resurface this export later.
-  useEffect(() => () => setMultisignExport(null), [setMultisignExport]);
-
   if (!multisignExport) return null;
 
   const signed = multisignExport.signatures > 0;
   const mobile = isMobileDevice();
   const canShare = mobile && canShareMultisignFile(multisignExport);
-  const canDownload = !mobile;
   const close = () => setMultisignExport(null);
 
   const selectJSON = () => {
@@ -71,14 +68,14 @@ const MultisignJSONModal: React.FC = () => {
 
   const handleShare = async () => {
     if ((await shareMultisignFile(multisignExport)) === 'failed') {
-      toast.error('Sharing failed. Copy the JSON instead.');
+      toast.error('Sharing failed. Download or copy the JSON instead.');
     }
   };
 
   const handleDownload = () => downloadMultisignFile(multisignExport);
 
-  return (
-    <Container
+  return createPortal(
+    <Backdrop
       open
       onMouseDown={e => {
         e.stopPropagation();
@@ -116,7 +113,6 @@ const MultisignJSONModal: React.FC = () => {
             type="button"
             ref={copyRef}
             $done={copied}
-            $primary={!canShare && !canDownload}
             onClick={handleCopy}
           >
             {copied ? '✓ Copied' : 'Copy JSON'}
@@ -126,14 +122,13 @@ const MultisignJSONModal: React.FC = () => {
               Share file
             </ActionButton>
           )}
-          {canDownload && (
-            <ActionButton type="button" $primary onClick={handleDownload}>
-              Download file
-            </ActionButton>
-          )}
+          <ActionButton type="button" $primary onClick={handleDownload}>
+            Download file
+          </ActionButton>
         </Buttons>
       </Dialog>
-    </Container>
+    </Backdrop>,
+    document.body,
   );
 };
 

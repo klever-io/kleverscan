@@ -9,7 +9,6 @@ import {
 } from '@/components/Contract/styles';
 import AdvancedOptions from '@/components/Form/AdvancedOptions';
 import Title from '@/components/Layout/Title';
-import MultisignJSONModal from '@/components/Modals/MultisignJSON';
 import WarningModal from '@/components/Modals/Warning';
 import { useContract } from '@/contexts/contract';
 import { useMulticontract } from '@/contexts/contract/multicontract';
@@ -152,7 +151,6 @@ const CreateTransaction: React.FC<PropsWithChildren> = () => {
         <AdvancedOptions />
       </ContainerContract>
       <WarningModal message={warningMessage} />
-      <MultisignJSONModal />
     </Container>
   );
 };

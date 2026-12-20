@@ -267,6 +267,71 @@ describe('MultisignJSONModal', () => {
     expect(setMultisignExport).toHaveBeenCalledWith(null);
   });
 
+  it('locks page scrolling while open and restores it on close', () => {
+    mocked.isMobileDevice.mockReturnValue(false);
+    document.body.style.overflow = 'auto';
+    try {
+      renderModal();
+      expect(document.body.style.overflow).toBe('hidden');
+
+      renderModal(null);
+      expect(document.body.style.overflow).toBe('auto');
+    } finally {
+      document.body.style.overflow = '';
+    }
+  });
+
+  it('returns focus to the element that had it before opening', () => {
+    mocked.isMobileDevice.mockReturnValue(false);
+    const opener = document.createElement('button');
+    document.body.appendChild(opener);
+    opener.focus();
+
+    try {
+      renderModal();
+      expect(document.activeElement).not.toBe(opener);
+      renderModal(null);
+
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      opener.remove();
+    }
+  });
+
+  it('keeps Tab inside the dialog in both directions', () => {
+    mocked.isMobileDevice.mockReturnValue(false);
+    renderModal();
+    const all = Array.from(
+      document.body.querySelectorAll<HTMLButtonElement>(
+        '[role="dialog"] button',
+      ),
+    );
+    const first = all[0];
+    const last = all[all.length - 1];
+    const tab = (shiftKey: boolean) => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Tab',
+        shiftKey,
+        cancelable: true,
+      });
+      act(() => {
+        document.dispatchEvent(event);
+      });
+      return event.defaultPrevented;
+    };
+
+    last.focus();
+    expect(tab(false)).toBe(true);
+    expect(document.activeElement).toBe(first);
+
+    expect(tab(true)).toBe(true);
+    expect(document.activeElement).toBe(last);
+
+    all[1].focus();
+    expect(tab(false)).toBe(false);
+    expect(document.activeElement).toBe(all[1]);
+  });
+
   it('stops listening for Escape once the export is gone', () => {
     mocked.isMobileDevice.mockReturnValue(false);
     renderModal();

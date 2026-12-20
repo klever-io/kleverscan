@@ -25,6 +25,9 @@ import {
   PasteJsonForm,
 } from '../../styles';
 import DropFileCard from '@/components/DropFileCard';
+const DECODE_ERROR = 'Error while decoding, please try again.';
+const DECODE_ERROR_ID = 'forbid duplicating';
+
 interface ITransaction {
   RawData: Record<string, unknown>;
   Signature?: string[];
@@ -104,28 +107,28 @@ export const ButtonsComponent: React.FC<
         body: parsedValue,
         service: Service.NODE,
       });
-      if (!res.error) {
-        const tx = res.data.tx;
-        setSelectedHash(tx.hash);
-        multiSignDataRef &&
-          multiSignDataRef.push({
-            decodedTx: tx,
-            raw: parsedValue as unknown as IMultisignRawData,
-            hash: tx.hash,
-            address: tx.sender,
-            signers: [],
-            Threshold: 0,
-            error: null,
-            fromJSON: true,
-          });
-
-        toast.success('Decode successful!');
-        return true;
+      if (res.error) {
+        toast.error(DECODE_ERROR, { toastId: DECODE_ERROR_ID });
+        return false;
       }
+      const tx = res.data.tx;
+      setSelectedHash(tx.hash);
+      multiSignDataRef &&
+        multiSignDataRef.push({
+          decodedTx: tx,
+          raw: parsedValue as unknown as IMultisignRawData,
+          hash: tx.hash,
+          address: tx.sender,
+          signers: [],
+          Threshold: 0,
+          error: null,
+          fromJSON: true,
+        });
+
+      toast.success('Decode successful!');
+      return true;
     } catch (e) {
-      toast.error('Error while decoding, please try again.', {
-        toastId: 'forbid duplicating',
-      });
+      toast.error(DECODE_ERROR, { toastId: DECODE_ERROR_ID });
     }
     return false;
   };
@@ -137,8 +140,8 @@ export const ButtonsComponent: React.FC<
     let parsedJson;
     try {
       parsedJson = JSON.parse(jsonFile);
-    } catch (error) {
-      toast.error('Cannot parse Json.');
+    } catch {
+      return false;
     }
     const sender = parsedJson?.RawData?.Sender;
     const contract = parsedJson?.RawData?.Contract;

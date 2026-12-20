@@ -26,21 +26,44 @@ import {
 export const COPY_BLOCKED_MESSAGE =
   'Copying was blocked. The JSON is selected, copy it by hand.';
 
+const trapFocus = (e: KeyboardEvent, dialog: HTMLElement | null) => {
+  const focusable = dialog?.querySelectorAll<HTMLElement>('button');
+  if (!focusable?.length) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+};
+
 const MultisignJSONModal: React.FC = () => {
   const { multisignExport, setMultisignExport } = useContract();
   const [copied, setCopied] = useState(false);
   const jsonRef = useRef<HTMLPreElement>(null);
   const copyRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setCopied(false);
     if (!multisignExport) return;
+    const opener = document.activeElement as HTMLElement | null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     copyRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMultisignExport(null);
+      if (e.key === 'Tab') trapFocus(e, dialogRef.current);
     };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = overflow;
+      opener?.focus();
+    };
   }, [multisignExport, setMultisignExport]);
 
   if (!multisignExport) return null;
@@ -83,6 +106,7 @@ const MultisignJSONModal: React.FC = () => {
       }}
     >
       <Dialog
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Multisign transaction"

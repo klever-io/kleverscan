@@ -499,6 +499,39 @@ describe('ButtonsComponent paste JSON import', () => {
     ).toBe('{"RawData":{}}');
   });
 
+  it('shows one toast for pasted text that is not JSON', async () => {
+    renderButtons(tx(''), []);
+
+    paste('not json');
+    await submit();
+
+    expect(mockedPost).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(
+      'The JSON data is malformed or incorrect',
+    );
+  });
+
+  it('says so and keeps the pasted JSON when the node refuses to decode it', async () => {
+    mockedPost.mockResolvedValue({ data: null, error: 'cannot decode' });
+    const list: IMultisignData[] = [];
+    const { setSelectedHash } = renderButtons(tx(''), list);
+
+    paste(signedJSON);
+    await submit();
+
+    expect(toast.error).toHaveBeenCalledWith(
+      'Error while decoding, please try again.',
+      expect.anything(),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(setSelectedHash).not.toHaveBeenCalled();
+    expect(list).toEqual([]);
+    expect(
+      (screen.getByLabelText('Paste signed JSON') as HTMLTextAreaElement).value,
+    ).toBe(signedJSON);
+  });
+
   it('keeps the pasted JSON when decoding fails', async () => {
     mockedPost.mockRejectedValue(new Error('network'));
     const list: IMultisignData[] = [];

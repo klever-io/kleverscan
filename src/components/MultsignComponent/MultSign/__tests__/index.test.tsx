@@ -73,6 +73,7 @@ jest.mock('@/components/TransactionDetails/OverviewDetails', () => ({
 
 jest.mock('../ButtonsComponent', () => ({ ButtonsComponent: () => null }));
 
+
 jest.mock('../DecodedRawData', () => ({ DecodedRawData: () => null }));
 
 jest.mock('@/components/Contract/styles', () => ({

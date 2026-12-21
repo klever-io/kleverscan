@@ -16,6 +16,7 @@ import { GetServerSideProps } from 'next';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastContainer } from 'react-toastify';
 import { NetworkParamsProvider } from '@/contexts/contract/networkParams';
+import MultisignJSONModal from '@/components/Modals/MultisignJSON';
 
 const ContextProviders: React.FC<PropsWithChildren> = ({ children }) => {
   // Created once per session: rebuilding the client on every render threw the
@@ -60,6 +61,7 @@ const ContextProviders: React.FC<PropsWithChildren> = ({ children }) => {
                           </ParticipateProvider>
                         </SpotlightProvider>
                       </InputSearchProvider>
+                      <MultisignJSONModal />
                     </ContractProvider>
                   </MulticontractProvider>
                 </FeesProvider>

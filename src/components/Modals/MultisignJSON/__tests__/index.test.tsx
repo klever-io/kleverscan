@@ -332,6 +332,51 @@ describe('MultisignJSONModal', () => {
     expect(document.activeElement).toBe(all[1]);
   });
 
+  it('keeps keys pressed in the dialog away from document listeners underneath', () => {
+    mocked.isMobileDevice.mockReturnValue(false);
+    const underneath = jest.fn((e: KeyboardEvent) => e.preventDefault());
+    document.addEventListener('keydown', underneath);
+    try {
+      renderModal();
+      const enter = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        cancelable: true,
+      });
+
+      act(() => {
+        document.activeElement!.dispatchEvent(enter);
+      });
+
+      expect(underneath).not.toHaveBeenCalled();
+      expect(enter.defaultPrevented).toBe(false);
+    } finally {
+      document.removeEventListener('keydown', underneath);
+    }
+  });
+
+  it('leaves keys pressed outside the dialog to the page', () => {
+    mocked.isMobileDevice.mockReturnValue(false);
+    const underneath = jest.fn();
+    const outside = document.createElement('input');
+    document.body.appendChild(outside);
+    document.addEventListener('keydown', underneath);
+    try {
+      renderModal();
+
+      act(() => {
+        outside.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+        );
+      });
+
+      expect(underneath).toHaveBeenCalledTimes(1);
+    } finally {
+      document.removeEventListener('keydown', underneath);
+      outside.remove();
+    }
+  });
+
   it('stops listening for Escape once the export is gone', () => {
     mocked.isMobileDevice.mockReturnValue(false);
     renderModal();

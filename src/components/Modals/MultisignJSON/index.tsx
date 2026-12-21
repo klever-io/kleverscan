@@ -54,13 +54,17 @@ const MultisignJSONModal: React.FC = () => {
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     copyRef.current?.focus();
+    // Capture phase: document listeners underneath (asset wizard steps) must not see keys from the dialog.
     const onKey = (e: KeyboardEvent) => {
+      if (dialogRef.current?.contains(e.target as Node)) {
+        e.stopImmediatePropagation();
+      }
       if (e.key === 'Escape') setMultisignExport(null);
       if (e.key === 'Tab') trapFocus(e, dialogRef.current);
     };
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
     return () => {
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onKey, true);
       document.body.style.overflow = overflow;
       opener?.focus();
     };

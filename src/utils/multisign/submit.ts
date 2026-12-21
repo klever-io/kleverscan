@@ -7,6 +7,7 @@ import {
   multisignPostErrorMessage,
   shouldSignMultisignTx,
 } from '.';
+import { buildMultisignExport, IMultisignExport } from './export';
 
 interface IMultisignSigner {
   signTransaction: (tx: Transaction) => Promise<{ toJSON: () => unknown }>;
@@ -28,25 +29,8 @@ export interface ISubmitMultisignTx {
 export interface IMultisignSubmitResult {
   ok: boolean;
   message: string;
+  exportFile?: IMultisignExport;
 }
-
-const downloadMultisignJSON = (
-  hash: string,
-  RawData: Record<string, unknown>,
-  Signature: string[],
-) => {
-  const blob = new Blob([JSON.stringify({ RawData, Signature }, null, 2)], {
-    type: 'application/json',
-  });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `multisign-${hash}.json`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-};
 
 export const submitMultisignTx = async ({
   wallet,
@@ -76,8 +60,11 @@ export const submitMultisignTx = async ({
   }
 
   if (downloadJSON) {
-    downloadMultisignJSON(unsignedTx.txHash, rawData, Signature);
-    return { ok: true, message: 'Transaction built and saved' };
+    return {
+      ok: true,
+      message: '',
+      exportFile: buildMultisignExport(unsignedTx.txHash, rawData, Signature),
+    };
   }
 
   const multiSignRes = await api.post({

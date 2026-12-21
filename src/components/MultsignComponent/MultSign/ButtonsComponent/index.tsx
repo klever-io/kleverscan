@@ -1,7 +1,8 @@
-import { PropsWithChildren } from 'react';
+import { PropsWithChildren, useState } from 'react';
 import { IMultisignData, IMultisignRawData } from '..';
 import { Transaction } from '@klever/connect';
 import api from '@/services/api';
+import { useContract } from '@/contexts/contract';
 import { useExtension } from '@/contexts/extension';
 import { Service } from '@/types';
 import { toast } from 'react-toastify';
@@ -13,14 +14,20 @@ import {
   MULTISIGN_UNSIGNED_ERROR,
   multisignPostErrorMessage,
 } from '@/utils/multisign';
+import { toMultisignExport } from '@/utils/multisign/export';
 import {
   ButtonContainer,
   ButtonsContainerApi,
   DragContainer,
   ImportJsonButton,
   MultisignButton,
+  PasteJsonArea,
+  PasteJsonForm,
 } from '../../styles';
 import DropFileCard from '@/components/DropFileCard';
+const DECODE_ERROR = 'Error while decoding, please try again.';
+const DECODE_ERROR_ID = 'forbid duplicating';
+
 interface ITransaction {
   RawData: Record<string, unknown>;
   Signature?: string[];
@@ -51,6 +58,8 @@ export const ButtonsComponent: React.FC<
   refetchMultisignData,
 }) => {
   const { wallet, walletAddress } = useExtension();
+  const { setMultisignExport } = useContract();
+  const [pastedJSON, setPastedJSON] = useState('');
 
   // The list is the react-query cache array, which this component mutates in
   // place (see handleDecodeRequest), so the entry is spliced out rather than
@@ -90,7 +99,7 @@ export const ButtonsComponent: React.FC<
     value: string,
     setSelectedHash: React.Dispatch<React.SetStateAction<string>>,
     multiSignDataRef?: IMultisignData[],
-  ) => {
+  ): Promise<boolean> => {
     const parsedValue = JSON.parse(value);
     try {
       const res = await api.post({
@@ -98,28 +107,30 @@ export const ButtonsComponent: React.FC<
         body: parsedValue,
         service: Service.NODE,
       });
-      if (!res.error) {
-        const tx = res.data.tx;
-        setSelectedHash(tx.hash);
-        multiSignDataRef &&
-          multiSignDataRef.push({
-            decodedTx: tx,
-            raw: parsedValue as unknown as IMultisignRawData,
-            hash: tx.hash,
-            address: tx.sender,
-            signers: [],
-            Threshold: 0,
-            error: null,
-            fromJSON: true,
-          });
-
-        toast.success('Decode successful!');
+      if (res.error) {
+        toast.error(DECODE_ERROR, { toastId: DECODE_ERROR_ID });
+        return false;
       }
+      const tx = res.data.tx;
+      setSelectedHash(tx.hash);
+      multiSignDataRef &&
+        multiSignDataRef.push({
+          decodedTx: tx,
+          raw: parsedValue as unknown as IMultisignRawData,
+          hash: tx.hash,
+          address: tx.sender,
+          signers: [],
+          Threshold: 0,
+          error: null,
+          fromJSON: true,
+        });
+
+      toast.success('Decode successful!');
+      return true;
     } catch (e) {
-      toast.error('Error while decoding, please try again.', {
-        toastId: 'forbid duplicating',
-      });
+      toast.error(DECODE_ERROR, { toastId: DECODE_ERROR_ID });
     }
+    return false;
   };
 
   const validateJson = (jsonFile: string) => {
@@ -129,8 +140,8 @@ export const ButtonsComponent: React.FC<
     let parsedJson;
     try {
       parsedJson = JSON.parse(jsonFile);
-    } catch (error) {
-      toast.error('Cannot parse Json.');
+    } catch {
+      return false;
     }
     const sender = parsedJson?.RawData?.Sender;
     const contract = parsedJson?.RawData?.Contract;
@@ -174,6 +185,17 @@ export const ButtonsComponent: React.FC<
       };
       reader.readAsText(file);
     }
+  };
+
+  const importPastedJSON = async () => {
+    if (!validateJson(pastedJSON)) {
+      toast.error('The JSON data is malformed or incorrect');
+      return;
+    }
+    if (
+      await handleDecodeRequest(pastedJSON, setSelectedHash, multiSignDataRef)
+    )
+      setPastedJSON('');
   };
 
   const preventEvent = (event: any) => {
@@ -300,18 +322,15 @@ export const ButtonsComponent: React.FC<
   };
 
   const handleDownload = () => {
-    const blob = new Blob([JSON.stringify(multiSignData?.raw)], {
-      type: 'application/json',
-    });
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${multiSignData?.address} - Nonce: ${(multiSignData?.raw?.RawData as Record<string, unknown>)?.Nonce ?? 'unknown'}.json`;
-
-    link.click();
-    window.URL.revokeObjectURL(url);
-    toast.success(
-      'Transaction built and signed, send the file to the co-owner(s)',
+    const raw = multiSignData?.raw;
+    const nonce =
+      (raw?.RawData as Record<string, unknown> | undefined)?.Nonce ?? 'unknown';
+    setMultisignExport(
+      toMultisignExport(
+        `${multiSignData?.address} - Nonce: ${nonce}.json`,
+        raw,
+        Array.isArray(raw?.Signature) ? raw.Signature.length : 0,
+      ),
     );
   };
 
@@ -415,6 +434,26 @@ export const ButtonsComponent: React.FC<
           </ImportJsonButton>
         </ButtonContainer>
       </ButtonsContainerApi>
+      <PasteJsonForm
+        onSubmit={event => {
+          event.preventDefault();
+          importPastedJSON();
+        }}
+      >
+        <PasteJsonArea
+          aria-label="Paste signed JSON"
+          placeholder="Or paste the JSON you received here"
+          value={pastedJSON}
+          onChange={event => setPastedJSON(event.target.value)}
+        />
+        <MultisignButton
+          isJsonButton
+          type="submit"
+          disabled={!pastedJSON.trim()}
+        >
+          Import pasted JSON
+        </MultisignButton>
+      </PasteJsonForm>
     </>
   );
 };

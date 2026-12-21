@@ -176,4 +176,27 @@ describe('ContractProvider multisig submit', () => {
     expect(toastSuccess).not.toHaveBeenCalled();
     expect(mockWallet.broadcastTransactions).not.toHaveBeenCalled();
   });
+
+  it('opens the JSON modal instead of a success toast for an export', async () => {
+    const exportFile = {
+      fileName: 'multisign-abc123.json',
+      text: '{}',
+      signatures: 1,
+    };
+    mockedSubmit.mockResolvedValue({ ok: true, message: '', exportFile });
+
+    await submitWith(true, true);
+
+    expect(context.multisignExport).toEqual(exportFile);
+    expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it('keeps the JSON modal closed for a post to the service', async () => {
+    mockedSubmit.mockResolvedValue({ ok: true, message: 'posted' });
+
+    await submitWith(false, true);
+
+    expect(context.multisignExport).toBeNull();
+    expect(toastSuccess).toHaveBeenCalledWith('posted');
+  });
 });

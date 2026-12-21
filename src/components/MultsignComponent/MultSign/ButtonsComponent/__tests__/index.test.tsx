@@ -71,6 +71,12 @@ jest.mock('@/services/api', () => ({
   default: { get: jest.fn(), post: jest.fn() },
 }));
 
+const mockSetMultisignExport = jest.fn();
+
+jest.mock('@/contexts/contract', () => ({
+  useContract: () => ({ setMultisignExport: mockSetMultisignExport }),
+}));
+
 jest.mock('react-toastify', () => ({
   toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() },
 }));
@@ -378,5 +384,169 @@ describe('ButtonsComponent co-signing a pending transaction', () => {
     expect(toastError).toHaveBeenCalledWith(
       MULTISIGN_STALE_NONCE_PENDING_ERROR,
     );
+  });
+});
+
+describe('ButtonsComponent "Download JSON file"', () => {
+  beforeEach(() => {
+    mockSetMultisignExport.mockReset();
+    (toast.success as jest.Mock).mockReset();
+  });
+
+  it('opens the JSON modal with the whole record instead of downloading', () => {
+    const click = jest.spyOn(HTMLAnchorElement.prototype, 'click');
+    const record = {
+      ...tx('json-1', true),
+      raw: { hash: 'json-1', RawData: { Nonce: 9 }, Signature: ['a', 'b'] },
+    } as unknown as IMultisignData;
+    renderButtons(record, [record]);
+
+    fireEvent.click(screen.getByText('Download JSON file'));
+
+    expect(mockSetMultisignExport).toHaveBeenCalledTimes(1);
+    const file = mockSetMultisignExport.mock.calls[0][0];
+    expect(file.fileName).toBe('klv1owner - Nonce: 9.json');
+    expect(file.signatures).toBe(2);
+    expect(JSON.parse(file.text)).toEqual(record.raw);
+    expect(click).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    click.mockRestore();
+  });
+
+  it('counts no signatures and names an unknown nonce for a bare record', () => {
+    const record = tx('api-1');
+    renderButtons(record, [record]);
+
+    fireEvent.click(screen.getByText('Download JSON file'));
+
+    const file = mockSetMultisignExport.mock.calls[0][0];
+    expect(file.fileName).toBe('klv1owner - Nonce: unknown.json');
+    expect(file.signatures).toBe(0);
+  });
+});
+
+describe('ButtonsComponent paste JSON import', () => {
+  const mockedPost = api.post as jest.Mock;
+  const signedJSON = JSON.stringify({
+    RawData: { Sender: 'c2VuZGVy', Contract: [{ Type: 0 }] },
+    Signature: ['c2ln'],
+  });
+
+  beforeEach(() => {
+    mockedPost.mockReset();
+    (toast.success as jest.Mock).mockReset();
+    (toast.error as jest.Mock).mockReset();
+  });
+
+  const paste = (value: string) =>
+    fireEvent.change(screen.getByLabelText('Paste signed JSON'), {
+      target: { value },
+    });
+
+  const submit = async () => {
+    await act(async () => {
+      fireEvent.click(screen.getByText('Import pasted JSON'));
+    });
+  };
+
+  it('keeps the import disabled until something other than spaces is pasted', () => {
+    renderButtons(tx(''), []);
+    const button = screen.getByText('Import pasted JSON') as HTMLButtonElement;
+
+    expect(button.disabled).toBe(true);
+    paste('   ');
+    expect(button.disabled).toBe(true);
+    paste(signedJSON);
+    expect(button.disabled).toBe(false);
+  });
+
+  it('decodes pasted JSON like an imported file and clears the field', async () => {
+    mockedPost.mockResolvedValue({
+      data: { tx: { hash: 'pasted-1', sender: 'klv1sender' } },
+      error: '',
+    });
+    const list: IMultisignData[] = [];
+    const { setSelectedHash } = renderButtons(tx(''), list);
+
+    paste(signedJSON);
+    await submit();
+
+    expect(mockedPost).toHaveBeenCalledWith(
+      expect.objectContaining({
+        route: 'transaction/decode',
+        body: JSON.parse(signedJSON),
+      }),
+    );
+    expect(setSelectedHash).toHaveBeenCalledWith('pasted-1');
+    expect(list.map(e => [e.hash, e.fromJSON])).toEqual([['pasted-1', true]]);
+    expect(
+      (screen.getByLabelText('Paste signed JSON') as HTMLTextAreaElement).value,
+    ).toBe('');
+  });
+
+  it('refuses JSON that is not a multisign transaction without calling the api', async () => {
+    renderButtons(tx(''), []);
+
+    paste('{"RawData":{}}');
+    await submit();
+
+    expect(mockedPost).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(
+      'The JSON data is malformed or incorrect',
+    );
+    expect(
+      (screen.getByLabelText('Paste signed JSON') as HTMLTextAreaElement).value,
+    ).toBe('{"RawData":{}}');
+  });
+
+  it('shows one toast for pasted text that is not JSON', async () => {
+    renderButtons(tx(''), []);
+
+    paste('not json');
+    await submit();
+
+    expect(mockedPost).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(
+      'The JSON data is malformed or incorrect',
+    );
+  });
+
+  it('says so and keeps the pasted JSON when the node refuses to decode it', async () => {
+    mockedPost.mockResolvedValue({ data: null, error: 'cannot decode' });
+    const list: IMultisignData[] = [];
+    const { setSelectedHash } = renderButtons(tx(''), list);
+
+    paste(signedJSON);
+    await submit();
+
+    expect(toast.error).toHaveBeenCalledWith(
+      'Error while decoding, please try again.',
+      expect.anything(),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(setSelectedHash).not.toHaveBeenCalled();
+    expect(list).toEqual([]);
+    expect(
+      (screen.getByLabelText('Paste signed JSON') as HTMLTextAreaElement).value,
+    ).toBe(signedJSON);
+  });
+
+  it('keeps the pasted JSON when decoding fails', async () => {
+    mockedPost.mockRejectedValue(new Error('network'));
+    const list: IMultisignData[] = [];
+    renderButtons(tx(''), list);
+
+    paste(signedJSON);
+    await submit();
+
+    expect(toast.error).toHaveBeenCalledWith(
+      'Error while decoding, please try again.',
+      expect.anything(),
+    );
+    expect(list).toEqual([]);
+    expect(
+      (screen.getByLabelText('Paste signed JSON') as HTMLTextAreaElement).value,
+    ).toBe(signedJSON);
   });
 });

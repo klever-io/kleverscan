@@ -32,6 +32,15 @@ const PAYMENT_NOT_FOUND = new CheckSubmitError(
   'payment transaction hash not found on the blockchain',
   422,
 );
+const PAYMENT_IN_USE = new CheckSubmitError(
+  'payment transaction hash already used for a check',
+  409,
+);
+const PAYMENT_EXHAUSTED = new CheckSubmitError(
+  'payment transaction hash can no longer be used: it reached the limit of 3 failed checks, a new payment is required',
+  409,
+);
+const ZIP_LIMIT_BYTES = 750 * 1024;
 
 const wallet = {
   buildTransaction: jest.fn(),
@@ -110,8 +119,9 @@ const fillForm = async ({
   ksc = '0.45.0',
   rust = '1.80.0',
   wasmOpt = '',
+  zipBytes = 3,
 } = {}) => {
-  projectFile = new File(['zip'], 'project.zip');
+  projectFile = new File([new Uint8Array(zipBytes)], 'project.zip');
   await act(async () => {
     hook.current!.setContractAddress(CONTRACT);
     hook.current!.setKscVersion(ksc);
@@ -264,7 +274,8 @@ describe('useContractCheck', () => {
   });
 
   it.each([
-    [409, new CheckSubmitError('payment already used', 409)],
+    ['409 for a payment in use', PAYMENT_IN_USE],
+    ['409 for a payment past its failed checks', PAYMENT_EXHAUSTED],
     [403, new CheckSubmitError('payment sent by another wallet', 403)],
     ['422 for an invalid payment', INVALID_PAYMENT],
   ])('drops the payment and pays again after a %s', async (_, error) => {
@@ -308,6 +319,48 @@ describe('useContractCheck', () => {
     ]);
   });
 
+  it('refuses a zip over 750 KiB before asking to pay', async () => {
+    await fillForm({ zipBytes: ZIP_LIMIT_BYTES + 1 });
+    const fetchesBefore = (global.fetch as jest.Mock).mock.calls.length;
+
+    await submit();
+
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringContaining('over the 750 KiB limit'),
+    );
+    expect(global.fetch).toHaveBeenCalledTimes(fetchesBefore);
+    expect(wallet.buildTransaction).not.toHaveBeenCalled();
+    expect(wallet.signMessage).not.toHaveBeenCalled();
+    expect(mockSubmitCheck).not.toHaveBeenCalled();
+  });
+
+  it('pays for a zip of exactly 750 KiB', async () => {
+    await fillForm({ zipBytes: ZIP_LIMIT_BYTES });
+
+    await submit();
+
+    expect(wallet.buildTransaction).toHaveBeenCalledTimes(1);
+    expect(mockSubmitCheck).toHaveBeenCalledTimes(1);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('keeps a pending payment when the next zip is over the limit', async () => {
+    mockSubmitCheck.mockRejectedValueOnce(
+      new CheckSubmitError('rate limited', 429),
+    );
+    await submit();
+
+    await fillForm({ zipBytes: ZIP_LIMIT_BYTES + 1 });
+    await submit();
+    expect(mockSubmitCheck).toHaveBeenCalledTimes(1);
+
+    await fillForm();
+    await submit();
+
+    expect(wallet.buildTransaction).toHaveBeenCalledTimes(1);
+    expect(submittedPayments().map(p => p.txHash)).toEqual(['hash1', 'hash1']);
+  });
+
   it('rejects a version with a space before paying', async () => {
     await fillForm({ ksc: '0.45 .0' });
 
@@ -349,6 +402,47 @@ describe('checkSubmitErrorMessage', () => {
     expect(checkSubmitErrorMessage(PAYMENT_NOT_FOUND)).toContain(
       'Wait a moment and submit again. Your payment is kept',
     );
+  });
+
+  it('tells a payment past its failed checks from a payment in use', () => {
+    expect(checkSubmitErrorMessage(PAYMENT_EXHAUSTED)).toBe(
+      'This payment can no longer be used: 3 checks paid with it failed, the most one payment allows. Submit again to pay for a new check.',
+    );
+    expect(checkSubmitErrorMessage(PAYMENT_IN_USE)).toBe(
+      'This payment was already used for a check, which is listed in the history below. Submit again to pay for a new check.',
+    );
+  });
+
+  it('uses the singular when one failed check is the limit', () => {
+    expect(
+      checkSubmitErrorMessage(
+        new CheckSubmitError(
+          'payment transaction hash can no longer be used: it reached the limit of 1 failed checks, a new payment is required',
+          409,
+        ),
+      ),
+    ).toBe(
+      'This payment can no longer be used: 1 check paid with it failed, the most one payment allows. Submit again to pay for a new check.',
+    );
+  });
+
+  it('explains a payment past its failed checks when the limit is missing from the message', () => {
+    expect(
+      checkSubmitErrorMessage(
+        new CheckSubmitError(
+          'payment transaction hash can no longer be used: a new payment is required',
+          409,
+        ),
+      ),
+    ).toBe(
+      'This payment can no longer be used: too many checks paid with it failed. Submit again to pay for a new check.',
+    );
+  });
+
+  it('keeps the in-use message for any other 409', () => {
+    expect(
+      checkSubmitErrorMessage(new CheckSubmitError('conflict', 409)),
+    ).toContain('This payment was already used for a check');
   });
 
   it('falls back to the message of other errors', () => {

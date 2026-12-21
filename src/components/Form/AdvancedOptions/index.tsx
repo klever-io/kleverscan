@@ -41,6 +41,7 @@ import { useEffect, useState } from 'react';
 import { IoReloadSharp } from 'react-icons/io5';
 import { useQuery } from '@tanstack/react-query';
 import { AdvancedOptsContainer, ArrowDownIcon, ArrowUpIcon } from '../styles';
+import { MultisignModeToggles } from './MultisignModeToggles';
 import {
   ExtraOptionContainer,
   FieldContainer,
@@ -180,11 +181,7 @@ const AccountSelect: React.FC<PropsWithChildren> = () => {
 const MultiSigSelect: React.FC<PropsWithChildren> = () => {
   const { isMultisig, signTxMultiSign, downloadJSON } = useContract();
 
-  const [multiSig, setMultiSig] = useState<boolean>(isMultisig.current);
-  const [signTx, setSignTx] = useState<boolean>(isMultisig.current);
-  const [downloadJSONState, setDownloadJSON] = useState<boolean>(
-    downloadJSON.current,
-  );
+  const [, setMultiSig] = useState<boolean>(isMultisig.current);
 
   return (
     <>
@@ -202,10 +199,6 @@ const MultiSigSelect: React.FC<PropsWithChildren> = () => {
                 value={String(isMultisig.current)}
                 onClick={() => {
                   isMultisig.current = !isMultisig.current;
-                  if (!!multiSig) {
-                    signTxMultiSign.current = false;
-                    setSignTx(false);
-                  }
                   setMultiSig(isMultisig.current);
                 }}
               />
@@ -216,52 +209,10 @@ const MultiSigSelect: React.FC<PropsWithChildren> = () => {
         </FieldContainer>
       </FlexContainer>
       {isMultisig.current && (
-        <>
-          <FlexContainer>
-            <FieldContainer>
-              <InputLabel>
-                <span>Do you want to sign transaction now?</span>
-              </InputLabel>
-              <ToggleContainer>
-                No
-                <Toggle>
-                  <StyledInput
-                    type="checkbox"
-                    defaultChecked={false}
-                    value={String(signTxMultiSign.current)}
-                    onClick={() => {
-                      signTxMultiSign.current = !signTxMultiSign.current;
-                      setSignTx(signTxMultiSign.current);
-                    }}
-                  />
-                  <Slider active={String(signTx)} />
-                </Toggle>
-                Yes
-              </ToggleContainer>
-            </FieldContainer>
-            <FieldContainer>
-              <InputLabel>
-                <span>Download JSON instead of using multisign service?</span>
-              </InputLabel>
-              <ToggleContainer>
-                No
-                <Toggle>
-                  <StyledInput
-                    type="checkbox"
-                    defaultChecked={false}
-                    value={String(downloadJSON.current)}
-                    onClick={() => {
-                      downloadJSON.current = !downloadJSON.current;
-                      setDownloadJSON(downloadJSON.current);
-                    }}
-                  />
-                  <Slider active={String(downloadJSONState)} />
-                </Toggle>
-                Yes
-              </ToggleContainer>
-            </FieldContainer>
-          </FlexContainer>
-        </>
+        <MultisignModeToggles
+          signTxMultiSign={signTxMultiSign}
+          downloadJSON={downloadJSON}
+        />
       )}
       <AccountSelect />
       <PermID />

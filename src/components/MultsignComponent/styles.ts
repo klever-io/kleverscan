@@ -65,6 +65,13 @@ export const Content = styled.div<{ $loading: boolean; isJSONFile?: boolean }>`
     `}
 `;
 
+export const NoSignerSignedFlag = styled.span`
+  flex-shrink: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: ${props => props.theme.status.warning};
+`;
+
 export const MultiSigList = styled.div`
   display: flex;
   gap: 2rem;
@@ -497,4 +504,24 @@ export const ImportJsonButton = styled.label`
   cursor: pointer;
 
   background-color: ${props => props.theme.purple};
+`;
+
+export const PasteJsonForm = styled.form`
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1rem;
+  width: 100%;
+  margin-top: 1rem;
+`;
+
+export const PasteJsonArea = styled(TextAreaJson)`
+  height: 7rem;
+  padding: 0.75rem;
+  font-family: monospace;
+  font-size: 0.75rem;
+
+  &::placeholder {
+    color: ${props => props.theme.lightGray};
+  }
 `;

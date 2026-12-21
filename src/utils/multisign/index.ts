@@ -1,6 +1,13 @@
+import { capitalizeError } from '@/utils/errorMessage';
+
 interface MultisignSigner {
   weight?: number | string;
   signed?: boolean;
+}
+
+export interface MultisignSignatureSource {
+  signers?: MultisignSigner[];
+  raw?: { Signature?: unknown };
 }
 
 interface MultisignThresholdSource {
@@ -48,4 +55,68 @@ export const canBroadcastMultisign = (
 
   const threshold = tx.Threshold ?? 0;
   return threshold > 0 && signedWeight(tx.signers) >= threshold;
+};
+
+const isSignature = (sig: unknown): sig is string =>
+  typeof sig === 'string' && sig.length > 0;
+
+export const hasSignatures = (signatures: unknown): boolean =>
+  Array.isArray(signatures) && signatures.some(isSignature);
+
+const signatureList = (signatures: unknown): string[] =>
+  Array.isArray(signatures) ? signatures.filter(isSignature) : [];
+
+export const mergeCosignature = <T extends { Signature?: unknown }>(
+  raw: T,
+  signed: T,
+): T | null => {
+  const existing = signatureList(raw?.Signature);
+  const added = signatureList(signed?.Signature).filter(
+    sig => !existing.includes(sig),
+  );
+  if (added.length === 0) return null;
+  if (existing.length === 0) return { ...signed, Signature: added };
+  return { ...raw, Signature: [...existing, ...added] };
+};
+
+export const hasSignerSignature = (tx?: MultisignSignatureSource): boolean => {
+  if (!tx || !hasSignatures(tx.raw?.Signature)) return false;
+  if (!Array.isArray(tx.signers)) return true;
+  return tx.signers.some(signer => signer?.signed === true);
+};
+
+export const shouldSignMultisignTx = (
+  downloadJSON: boolean,
+  signTx: boolean,
+): boolean => !downloadJSON || signTx;
+
+export const MULTISIGN_GENERIC_ERROR = 'Something went wrong, please try again';
+
+export const MULTISIGN_UNSIGNED_ERROR =
+  'The wallet returned no new signature, so the transaction was not signed. Please try again.';
+
+export const MULTISIGN_ALREADY_SIGNED_ERROR =
+  'This wallet has already signed this transaction.';
+
+export const MULTISIGN_STALE_NONCE_ERROR =
+  'The account already used this transaction nonce, so it can no longer be broadcast. Create the transaction again to use the current nonce.';
+
+export const MULTISIGN_STALE_NONCE_PENDING_ERROR =
+  'The account already used this transaction nonce, so it can no longer be broadcast. You can delete this pending transaction and create it again with the current nonce.';
+
+const NONCE_TOO_LOW = /transaction nonce is lower than account nonce/i;
+
+export const multisignPostErrorMessage = (
+  error: unknown,
+  pending: boolean,
+): string => {
+  if (typeof error !== 'string' || error.trim().length === 0) {
+    return MULTISIGN_GENERIC_ERROR;
+  }
+  if (NONCE_TOO_LOW.test(error)) {
+    return pending
+      ? MULTISIGN_STALE_NONCE_PENDING_ERROR
+      : MULTISIGN_STALE_NONCE_ERROR;
+  }
+  return capitalizeError(error.trim());
 };

@@ -2,7 +2,11 @@ import { IMultisignData } from '@/components/MultsignComponent/MultSign';
 import api from '@/services/api';
 import { Service } from '@/types';
 import { ITransaction as ITransactionDecoded } from '@/types/index';
-import { normalizeMultisignTx } from '@/utils/multisign';
+import {
+  hasSignerSignature,
+  MultisignSignatureSource,
+  normalizeMultisignTx,
+} from '@/utils/multisign';
 import { toast } from 'react-toastify';
 
 interface ITransaction {
@@ -33,7 +37,15 @@ export const requestMultisign = async (walletAddress: string): Promise<any> => {
     // destructures its argument and would throw on null.
     return response
       .filter(tx => tx && typeof tx === 'object')
-      .map(tx => normalizeMultisignTx(tx)) as IMultisignData[];
+      .map(tx => {
+        const normalized = normalizeMultisignTx(tx);
+        return {
+          ...normalized,
+          noSignerSigned: !hasSignerSignature(
+            normalized as MultisignSignatureSource,
+          ),
+        };
+      }) as IMultisignData[];
   } catch (error) {
     console.error(error);
     return [];

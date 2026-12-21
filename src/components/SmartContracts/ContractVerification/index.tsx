@@ -4,6 +4,7 @@ import {
   submitValidation,
 } from '@/services/requests/contractValidator';
 import ContractProjectUpload from '@/components/ContractProjectUpload';
+import { projectZipSizeError } from '@/utils/contractValidator/projectZip';
 import {
   AuditReport,
   ContractInfo,
@@ -971,6 +972,11 @@ function UploadForm({
     e.preventDefault();
     if (!file) {
       toast.error('Please select a ZIP file');
+      return;
+    }
+    const zipSizeError = projectZipSizeError(file);
+    if (zipSizeError) {
+      toast.error(zipSizeError);
       return;
     }
     if (!kscVersion.trim()) {

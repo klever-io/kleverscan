@@ -1,41 +1,14 @@
+import { paramRows } from '@/components/NetworkParamsList/paramRows';
 import { proposalsMap } from '@/components/Tabs/NetworkParams/proposalsMap';
 import api from '@/services/api';
-import { IParamList, IResponse } from '@/types';
+import { IParamList, IPaginatedResponse, IResponse } from '@/types';
 import {
   INetworkParams,
   INodeOverview,
   IParsedNetworkParam,
   IProposalsResponse,
 } from '@/types/proposals';
-import { parseAllProposals, parseProposal } from '@/utils/parseValues';
 import { NextRouter } from 'next/router';
-
-export const proposalsActiveResponse = async (): Promise<void> => {
-  const proposalResponse: IProposalsResponse = await api.get({
-    route: 'proposals/list',
-  });
-  const proposals: any = [];
-  const descriptionProposal = (item: any) => {
-    if (item.description !== '') {
-      if (item.description.length < 40) {
-        return `${item.proposalId}: ${item.description}`;
-      }
-      return `${item.proposalId}: ${item.description.substring(0, 40)}...`;
-    }
-
-    return String(item.proposalId);
-  };
-  proposalResponse?.data?.proposals
-    .filter(proposal => proposal.proposalStatus === 'ActiveProposal')
-    .forEach((item: any) => {
-      proposals.push({
-        label: descriptionProposal(item),
-        value: item.proposalId,
-      });
-    });
-  proposals.sort((a: any, b: any) => (a.value > b.value ? 1 : -1));
-  return proposals;
-};
 
 export const getParamsList = async (): Promise<IParamList[] | undefined> => {
   const { data } = await api.get({ route: 'network/network-parameters' });
@@ -76,7 +49,7 @@ export const dataOverviewCall = async (): Promise<
     const proposalResponse: IResponse = await api.get({
       route: 'node/overview',
     });
-    return proposalResponse.data.overview;
+    return proposalResponse?.data?.overview;
   } catch (error) {
     console.error(error);
   }
@@ -95,35 +68,85 @@ export const dataNetworkParams = async (): Promise<
   }
 };
 
-export const dataProposalCall = async (router: NextRouter): Promise<any> => {
-  try {
-    const res = await api.get({
-      // Escaped for the same reason as the query values below: this segment
-      // comes from the URL, and an injected `?voteType=1&` would land ahead of
-      // the voteType below, which the API then answers first-wins.
-      route: `proposals/${encodeURIComponent(String(router.query.number))}`,
-      query: { voteType: 0 },
-    });
-    return parseProposal(res);
-  } catch (error) {
-    console.error(error);
-  }
-};
+const STATUS_ALLOWLIST = [
+  'ActiveProposal',
+  'ApprovedProposal',
+  'DeniedProposal',
+] as const;
+
+const allowedStatus = (value: unknown): string =>
+  typeof value === 'string' &&
+  (STATUS_ALLOWLIST as readonly string[]).includes(value)
+    ? value
+    : '';
 
 export const requestProposals = async (
   page: number,
   limit: number,
   router: NextRouter,
 ): Promise<IResponse> => {
-  const { status } = router.query;
-  // Through `query` rather than interpolated into the route: `status` comes
-  // from the URL, and a value carrying `&page=999` used to add a second `page`
-  // ahead of this one, which the proxy then answered instead.
+  // Through `query`: a `status` from the URL carrying `&page=999` used to add a
+  // second `page` ahead of this one, which the proxy answered instead.
   const proposals: IProposalsResponse = await api.get({
     route: 'proposals/list',
-    query: { status: status || '', page, limit },
+    query: { status: allowedStatus(router.query.status), page, limit },
   });
-  let parsedProposalResponse: any[] = [];
-  parsedProposalResponse = parseAllProposals(proposals?.data?.proposals);
-  return { ...proposals, data: { proposals: parsedProposalResponse } };
+  const list: any[] = proposals?.data?.proposals ?? [];
+  return { ...proposals, data: { proposals: list } };
 };
+
+export interface IProposalCounts {
+  active: number | undefined;
+  approved: number | undefined;
+  denied: number | undefined;
+}
+
+const countFor = async (status: string): Promise<number | undefined> => {
+  try {
+    const res: any = await api.get({
+      route: 'proposals/list',
+      query: { status, limit: 1 },
+    });
+    if (res?.error) return undefined;
+    const total = res?.pagination?.totalRecords;
+    return typeof total === 'number' && Number.isFinite(total)
+      ? total
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+export const requestProposalCounts = async (): Promise<IProposalCounts> => {
+  const [active, approved, denied] = await Promise.all(
+    STATUS_ALLOWLIST.map(countFor),
+  );
+  return { active, approved, denied };
+};
+
+export const requestProposalTotal = async (): Promise<number | undefined> => {
+  try {
+    const res: any = await api.get({
+      route: 'proposals/list',
+      query: { limit: 1 },
+    });
+    if (res?.error) return undefined;
+    const total = res?.pagination?.totalRecords;
+    return typeof total === 'number' && Number.isFinite(total)
+      ? total
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+export const requestNetworkParamRows =
+  async (): Promise<IPaginatedResponse> => {
+    const { data } = await api.get({ route: 'network/network-parameters' });
+    return {
+      data: { parameters: paramRows(data) },
+      pagination: undefined,
+      code: '',
+      error: '',
+    } as IPaginatedResponse;
+  };

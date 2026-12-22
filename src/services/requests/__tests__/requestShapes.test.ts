@@ -8,6 +8,7 @@
  * segment that quietly stopped being escaped would ship green.
  */
 const mockGet = jest.fn();
+const mockParseAllProposals = jest.fn((x: unknown) => x);
 
 jest.mock('@/services/api', () => ({
   __esModule: true,
@@ -18,7 +19,7 @@ jest.mock('@/services/api', () => ({
 // under test here: only the request that goes out is.
 jest.mock('@/utils/parseValues', () => ({
   __esModule: true,
-  parseAllProposals: (x: unknown) => x,
+  parseAllProposals: (x: unknown) => mockParseAllProposals(x),
   parseProposal: (x: unknown) => x,
   parseHardCodedInfo: (x: unknown) => x,
   parseITOs: (x: unknown) => x,
@@ -49,7 +50,9 @@ import { requestAssetsList } from '@/services/requests/ito';
 import { getMarketplace } from '@/services/requests/marketplace';
 import { getSomeAssetsPool } from '@/services/requests/pool';
 import {
-  dataProposalCall,
+  requestNetworkParamRows,
+  requestProposalCounts,
+  requestProposalTotal,
   requestProposals,
 } from '@/services/requests/proposals';
 import { smartContractTransactionDetailsCall } from '@/services/requests/smartContracts';
@@ -101,6 +104,212 @@ describe('converted query shapes', () => {
     expect(callArg().query.status).toBe('');
   });
 
+  it('requestProposals does not forward a status outside the allowlist', async () => {
+    await requestProposals(1, 10, routerWith({ status: 'Bogus&page=999' }));
+
+    expect(callArg().query.status).toBe('');
+  });
+
+  it('requestProposals does not forward an array status', async () => {
+    await requestProposals(
+      1,
+      10,
+      routerWith({ status: ['ActiveProposal', 'DeniedProposal'] }),
+    );
+
+    expect(callArg().query.status).toBe('');
+  });
+
+  it.each(['ActiveProposal', 'ApprovedProposal', 'DeniedProposal'])(
+    'requestProposals forwards the valid status %s',
+    async status => {
+      await requestProposals(1, 10, routerWith({ status }));
+
+      expect(callArg().query.status).toBe(status);
+    },
+  );
+
+  it('requestProposals answers an empty list when the response carries no data', async () => {
+    mockGet.mockResolvedValue({ error: 'request failed' });
+
+    const res = await requestProposals(1, 10, routerWith({}));
+
+    expect((res.data as any).proposals).toEqual([]);
+    expect((res as any).error).toBe('request failed');
+  });
+
+  describe('requestProposals pass-through', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it('returns the proposals unchanged, without parsedParameters', async () => {
+      const proposals = [
+        { proposalId: 1 },
+        { proposalId: 2, parameters: null },
+        { proposalId: 3, parameters: { '0': '5' } },
+      ];
+      mockGet.mockResolvedValue({ data: { proposals } });
+
+      const res = await requestProposals(1, 10, routerWith({}));
+
+      expect((res.data as any).proposals).toEqual([
+        { proposalId: 1 },
+        { proposalId: 2, parameters: null },
+        { proposalId: 3, parameters: { '0': '5' } },
+      ]);
+      expect(
+        (res.data as any).proposals.some((p: any) => 'parsedParameters' in p),
+      ).toBe(false);
+      expect(mockParseAllProposals).not.toHaveBeenCalled();
+    });
+
+    it('logs nothing for an unknown parameter index', async () => {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+      mockGet.mockResolvedValue({
+        data: { proposals: [{ proposalId: 1, parameters: { '9999': '1' } }] },
+      });
+
+      const res = await requestProposals(1, 10, routerWith({}));
+
+      expect((res.data as any).proposals).toHaveLength(1);
+      expect(warn).not.toHaveBeenCalled();
+    });
+  });
+
+  it('requestProposalCounts reads totalRecords per status', async () => {
+    mockGet.mockImplementation(async ({ query }: any) => ({
+      pagination: {
+        totalRecords: {
+          ActiveProposal: 1,
+          ApprovedProposal: 2,
+          DeniedProposal: 3,
+        }[query.status as string],
+      },
+    }));
+
+    expect(await requestProposalCounts()).toEqual({
+      active: 1,
+      approved: 2,
+      denied: 3,
+    });
+    expect(mockGet.mock.calls.map(c => c[0].query)).toEqual([
+      { status: 'ActiveProposal', limit: 1 },
+      { status: 'ApprovedProposal', limit: 1 },
+      { status: 'DeniedProposal', limit: 1 },
+    ]);
+  });
+
+  it('requestProposalCounts leaves a failed or non-finite count undefined', async () => {
+    mockGet.mockImplementation(async ({ query }: any) => {
+      if (query.status === 'ActiveProposal') throw new Error('boom');
+      if (query.status === 'ApprovedProposal') {
+        return { pagination: { totalRecords: NaN } };
+      }
+      return { pagination: { totalRecords: 4 } };
+    });
+
+    expect(await requestProposalCounts()).toEqual({
+      active: undefined,
+      approved: undefined,
+      denied: 4,
+    });
+  });
+
+  it('requestProposalTotal reads totalRecords of an unfiltered one-row call', async () => {
+    mockGet.mockResolvedValue({ pagination: { totalRecords: 29 } });
+
+    expect(await requestProposalTotal()).toBe(29);
+    expect(callArg()).toEqual({
+      route: 'proposals/list',
+      query: { limit: 1 },
+    });
+  });
+
+  it.each([
+    ['a failed call', () => Promise.reject(new Error('boom'))],
+    ['a missing count', () => Promise.resolve({ pagination: {} })],
+    [
+      'a non-finite count',
+      () => Promise.resolve({ pagination: { totalRecords: Infinity } }),
+    ],
+  ])('requestProposalTotal is undefined for %s', async (_name, answer) => {
+    mockGet.mockImplementation(answer);
+
+    expect(await requestProposalTotal()).toBeUndefined();
+  });
+
+  describe('a failed api.get', () => {
+    // The shape api.get returns for a non-ok response (services/api.ts).
+    const failed = {
+      data: null,
+      error: 'request failed with status 500',
+      code: 'internal_error',
+      pagination: {
+        self: 0,
+        next: 0,
+        previous: 0,
+        perPage: 0,
+        totalPages: 0,
+        totalRecords: 0,
+      },
+    };
+
+    it('gives an undefined total, not 0', async () => {
+      mockGet.mockResolvedValue(failed);
+
+      expect(await requestProposalTotal()).toBeUndefined();
+    });
+
+    it('gives undefined status counts, not 0', async () => {
+      mockGet.mockResolvedValue(failed);
+
+      expect(await requestProposalCounts()).toEqual({
+        active: undefined,
+        approved: undefined,
+        denied: undefined,
+      });
+    });
+
+    it('keeps a genuine 0 from a successful response', async () => {
+      mockGet.mockResolvedValue({
+        data: { proposals: [] },
+        error: '',
+        code: 'successful',
+        pagination: { ...failed.pagination, totalRecords: 0 },
+      });
+
+      expect(await requestProposalTotal()).toBe(0);
+      expect(await requestProposalCounts()).toEqual({
+        active: 0,
+        approved: 0,
+        denied: 0,
+      });
+    });
+  });
+
+  it('requestNetworkParamRows maps the live parameters into table rows', async () => {
+    mockGet.mockResolvedValue({
+      data: { parameters: { FeePerDataByte: { value: '8000' } } },
+    });
+
+    const res: any = await requestNetworkParamRows();
+
+    expect(callArg()).toEqual({ route: 'network/network-parameters' });
+    expect(res.data.parameters).toHaveLength(1);
+    expect(res.data.parameters[0]).toMatchObject({
+      name: 'FeePerDataByte',
+      currentValue: '0.008 KLV/Byte',
+    });
+    expect(res.pagination).toBeUndefined();
+  });
+
+  it('requestNetworkParamRows returns no rows when the answer has no data', async () => {
+    mockGet.mockResolvedValue({ data: undefined });
+
+    const res: any = await requestNetworkParamRows();
+
+    expect(res.data.parameters).toEqual([]);
+  });
+
   it('getMarketplace sends the page as a query value', async () => {
     await getMarketplace('abcdef0123456789', 4);
 
@@ -127,22 +336,6 @@ describe('converted query shapes', () => {
 });
 
 describe('escaped route segments', () => {
-  it('dataProposalCall escapes a proposal number carrying query syntax', async () => {
-    // Unescaped this produced proposals/28?voteType=1&?voteType=0, and the API
-    // resolves a repeated parameter first-wins, so the injected copy decided
-    // which voters came back.
-    await dataProposalCall(routerWith({ number: '28?voteType=1&' }));
-
-    expect(callArg().route).toBe('proposals/28%3FvoteType%3D1%26');
-    expect(callArg().query).toEqual({ voteType: 0 });
-  });
-
-  it('dataProposalCall leaves an ordinary proposal number alone', async () => {
-    await dataProposalCall(routerWith({ number: '28' }));
-
-    expect(callArg().route).toBe('proposals/28');
-  });
-
   it('getMarketplace escapes an id carrying query syntax', async () => {
     await getMarketplace('abc?page=999&', 1);
 

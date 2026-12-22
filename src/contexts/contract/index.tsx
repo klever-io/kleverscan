@@ -35,6 +35,7 @@ import React, {
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { useExtension } from '../extension';
+import { accountBalances, exceedsBalance, sumCosts } from './balanceCheck';
 import { useModal } from './modals';
 import { useMulticontract } from './multicontract';
 
@@ -117,6 +118,11 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
   const formsData = useRef<IFormPayload[]>([] as IFormPayload[]);
   const ignoreCheckAmount = useRef(false);
   const kdaFee = useRef<ICollectionList>({} as ICollectionList);
+  // Balances of the last account getAssets loaded, and whose account it was.
+  const fetchedBalances = useRef<{
+    sender: string;
+    balances: Map<string, number>;
+  } | null>(null);
   const [permID, setPermID] = useState<number>(0);
 
   const { queue, totalFees, selectedContractType } = useMulticontract();
@@ -207,6 +213,11 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
       return [] as ICollectionList[];
     }
 
+    fetchedBalances.current = {
+      sender: senderAccount !== '' ? senderAccount : walletAddress,
+      balances: accountBalances(account.data.account),
+    };
+
     const accountData: IAccount = account?.data?.account
       ? account.data.account
       : ({
@@ -291,6 +302,9 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
       delete parsedValues.collection;
     }
     if (parsedValues.collectionAssetId) {
+      if (!parsedValues.kda) {
+        throw new Error('Select a collection before entering an asset ID');
+      }
       parsedValues['kda'] += `/${parsedValues.collectionAssetId}`;
     }
     if ('collectionAssetId' in parsedValues) {
@@ -350,44 +364,22 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     const formPayloads = formsData.current;
 
     if (formPayloads[0].type !== 14) {
-      const totalCosts = formPayloads.reduce(
-        (acc, formPayload) => {
-          if (!formPayload.payload?.amount) {
-            return acc;
-          }
-          if (!formPayload.payload?.kda) {
-            acc['KLV'] += formPayload.payload.amount;
-            return acc;
-          }
-
-          acc[formPayload.payload.kda] = formPayload.payload.amount;
-          return acc;
-        },
-        {
-          KLV: 0,
-        } as { [key: string]: number },
+      const sender = senderAccount !== '' ? senderAccount : walletAddress;
+      const fetched =
+        fetchedBalances.current?.sender === sender
+          ? fetchedBalances.current.balances
+          : null;
+      // With another fee asset selected the fee does not come out of KLV.
+      const feeInKlv = !kdaFee.current?.value || kdaFee.current.value === 'KLV';
+      const costs = sumCosts(
+        formPayloads,
+        feeInKlv ? totalFees : 0,
+        sumAllRoyaltiesFees(queue),
       );
-      totalCosts['KLV'] += totalFees * 10 ** KLV_PRECISION;
-
-      Object.entries(sumAllRoyaltiesFees(queue)).forEach(
-        ([assetId, { precision, totalFee }]) => {
-          const fee = Number(totalFee) * 10 ** precision;
-
-          if (totalCosts[assetId]) {
-            totalCosts[assetId] += fee;
-          } else {
-            totalCosts[assetId] = fee;
-          }
-        },
-      );
-      for (const assetId in totalCosts) {
-        const amount = totalCosts[assetId];
-        const asset = assetsList?.find(item => item.assetId === assetId);
-        if (asset?.balance && asset.balance < amount) {
-          setWarningOpen(true);
-          setTxLoading(false);
-          return false;
-        }
+      if (exceedsBalance(costs, assetsList, fetched)) {
+        setWarningOpen(true);
+        setTxLoading(false);
+        return false;
       }
     } else {
       const kfiAmount = formPayloads.map(asset => ({

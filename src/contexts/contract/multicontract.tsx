@@ -5,6 +5,7 @@ import { getParsedAssetPool } from '@/services/requests/pool';
 import { IAsset, IAssetPool, ICollectionList } from '@/types';
 import { ContractsIndex } from '@/types/contracts';
 import { setQueryAndRouter } from '@/utils';
+import { parseContractDetails } from '@/utils/contractDetails';
 import { capitalizeError } from '@/utils/errorMessage';
 import { BASE_TX_SIZE, KLV_PRECISION } from '@/utils/globalVariables';
 import { useRouter } from 'next/router';
@@ -273,9 +274,8 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
   const resetForms = (defaultValues?: any, contractType?: string) => {
     const contractPropsWithIndex: IContract = {
       elementId: 0,
-      defaultValues: JSON.parse(
-        (router.query?.contractDetails as string) ||
-          JSON.stringify(defaultValues || {}),
+      defaultValues: parseContractDetails(
+        router.query?.contractDetails || JSON.stringify(defaultValues || {}),
       ),
     };
 

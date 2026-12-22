@@ -18,6 +18,7 @@ import { ReloadWrapper } from '@/contexts/contract/styles';
 import { useExtension } from '@/contexts/extension';
 import { collectionListCall } from '@/services/requests/collection';
 import { ICollection, ICollectionList, IDropdownItem } from '@/types';
+import { parseContractDetails } from '@/utils/contractDetails';
 import { toLocaleFixed } from '@/utils/formatFunctions';
 import { useDebounce } from '@/utils/hooks';
 import { setQuery } from '@/utils/hooks/contract';
@@ -233,8 +234,8 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
 
   useEffect(() => {
     if (router.isReady && router.query.contractDetails) {
-      const contractDetails = JSON.parse(
-        router.query.contractDetails as string,
+      const contractDetails = parseContractDetails(
+        router.query.contractDetails,
       );
       const routerCollectionLabel = contractDetails?.collection;
       const routerCollection = assetsList?.find(

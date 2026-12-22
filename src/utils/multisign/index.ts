@@ -110,6 +110,9 @@ export const MULTISIGN_PENDING_MESSAGE =
 export const MULTISIGN_PENDING_JSON_MESSAGE =
   'Your wallet sent the transaction to the Multisign service instead of returning a signed JSON. You can find it in the Multisign list.';
 
+export const MULTISIGN_PENDING_PAYMENT_MESSAGE =
+  'This request was not submitted. Your wallet sent its payment to the Multisign service, where it waits for the other signers. Delete that pending transaction, or the payment may go through without the request, and try again with an account that can sign alone.';
+
 const NONCE_TOO_LOW = /transaction nonce is lower than account nonce/i;
 
 const ALREADY_SIGNED = /address has already signed this transaction/i;

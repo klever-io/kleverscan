@@ -37,6 +37,7 @@ import {
 } from '@/types/proposals';
 import { validateFormattedVotes } from '@/utils';
 import { mapTransactionError } from '@/utils/transactionError';
+import { toastIfMultisigPending } from '@/utils/multisign/toast';
 import { formatAmount, toLocaleFixed } from '@/utils/formatFunctions';
 import { KLV_PRECISION } from '@/utils/globalVariables';
 import { useSkeleton } from '@/utils/hooks';
@@ -256,6 +257,7 @@ const ProposalDetails: React.FC<PropsWithChildren> = () => {
 
       toast.success('Transaction broadcast successfully');
     } catch (e) {
+      if (toastIfMultisigPending(e)) return;
       console.warn(`%c ${e}`, 'color: red');
 
       toast.error(mapTransactionError(e));

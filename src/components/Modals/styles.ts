@@ -51,7 +51,7 @@ export const Content = styled.div`
   background-color: ${props => props.theme.white};
   color: ${props => props.theme.black};
 
-  h1 {
+  && h1 {
     margin: 0;
     font-size: 1rem;
     font-weight: 600;

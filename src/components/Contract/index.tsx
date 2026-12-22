@@ -109,6 +109,7 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
     isMultiContract,
     clearQuery,
     isModal,
+    setCollection,
   } = useMulticontract();
   const { getKappFee } = useFees();
   const router = useRouter();
@@ -160,8 +161,17 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
     );
   };
 
+  // reset({}) falls back to the previous default values (a shared link's),
+  // so the asset is emptied by hand, in the form and in the picker.
+  const clearAsset = () => {
+    formMethods.setValue('collection', undefined);
+    formMethods.setValue('collectionAssetId', undefined);
+    setCollection(undefined);
+  };
+
   const handleClear = () => {
     formMethods.reset({});
+    clearAsset();
     clearQuery();
     forceUpdate();
   };
@@ -169,6 +179,7 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
   const changeHandler = (contractType: any) => {
     setSelectedContractAndQuery(contractType.value);
     formMethods.reset({});
+    clearAsset();
 
     isMultisig.current = false;
   };

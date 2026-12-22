@@ -18,13 +18,16 @@ import { ReloadWrapper } from '@/contexts/contract/styles';
 import { useExtension } from '@/contexts/extension';
 import { collectionListCall } from '@/services/requests/collection';
 import { ICollection, ICollectionList, IDropdownItem } from '@/types';
+import { setQueryAndRouter } from '@/utils';
 import { parseContractDetails } from '@/utils/contractDetails';
+import { collectionFromUrl } from '@/utils/contractDetails/urlCollection';
 import { toLocaleFixed } from '@/utils/formatFunctions';
 import { useDebounce } from '@/utils/hooks';
 import { setQuery } from '@/utils/hooks/contract';
 import { useRouter } from 'next/router';
 import { PropsWithChildren, useEffect, useMemo, useState } from 'react';
 import { FieldError, useFormContext } from 'react-hook-form';
+import { useCollectionField } from './useCollectionField';
 import { IoReloadSharp } from 'react-icons/io5';
 import { useQuery } from '@tanstack/react-query';
 
@@ -155,18 +158,25 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
     }
   }, [assetsFetching, kAssetsFetching]);
 
-  const setCollectionValue = async (value?: ICollectionList) => {
-    if (!isMultiContract && router.pathname !== '/') {
-      value?.value &&
-        (await setQuery('collection', value?.value || '', router));
-
-      await new Promise(resolve => setTimeout(resolve, 0));
-      await setQuery('collectionAssetId', '', router);
-    }
-
+  const setCollectionValue = (value?: ICollectionList) => {
     setCollection(value?.value ? value : undefined);
     setValue('collection', value?.value || '');
     setValue('collectionAssetId', '');
+
+    // Form and link change in one step: a wait in between let a keystroke
+    // rebuild the link from a form that did not hold the asset yet.
+    if (!isMultiContract && router.pathname !== '/' && router.isReady) {
+      const { collectionAssetId: urlAssetId, ...details } =
+        parseContractDetails(router.query.contractDetails);
+      if (value?.value) details.collection = value.value;
+
+      if (value?.value || urlAssetId) {
+        setQueryAndRouter(
+          { ...router.query, contractDetails: JSON.stringify(details) },
+          router,
+        );
+      }
+    }
 
     validateFields.forEach(field => {
       const value = getValues(field);
@@ -209,14 +219,7 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
     collectionError = null;
   }
 
-  useEffect(() => {
-    register('collection', {
-      required: {
-        value: required || false,
-        message: 'This field is required',
-      },
-    });
-  }, [register]);
+  useCollectionField(register, required);
 
   useEffect(() => {
     refetch();
@@ -237,13 +240,16 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
       const contractDetails = parseContractDetails(
         router.query.contractDetails,
       );
-      const routerCollectionLabel = contractDetails?.collection;
-      const routerCollection = assetsList?.find(
-        asset => asset.value === routerCollectionLabel,
+      const fromUrl = collectionFromUrl(
+        contractDetails?.collection,
+        assetsList,
+        getValues('collection'),
       );
 
-      setCollection(routerCollection);
-      setValue('collection', routerCollection?.assetId || '');
+      if (!fromUrl.keep) {
+        setCollection(fromUrl.collection);
+        setValue('collection', fromUrl.collection?.assetId || '');
+      }
 
       if (contractDetails?.collectionAssetId) {
         setCollectionAssetId(Number(contractDetails?.collectionAssetId));

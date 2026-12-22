@@ -63,6 +63,17 @@ export const RowList = styled.div`
   }
 `;
 
+export const RowLabel = styled.div`
+  ${labelText}
+  color: ${({ theme }) => theme.black};
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 12rem;
+  min-width: 0;
+  user-select: none;
+`;
+
 export const Row = styled.div<{ $stack?: boolean }>`
   display: flex;
   flex-wrap: wrap;
@@ -81,22 +92,15 @@ export const Row = styled.div<{ $stack?: boolean }>`
       flex-direction: column;
       align-items: stretch;
       justify-content: flex-start;
+
+      ${RowLabel} {
+        flex: none;
+      }
     `}
 `;
 
 export const Indent = styled.div`
   padding-left: 16px;
-`;
-
-export const RowLabel = styled.div`
-  ${labelText}
-  color: ${({ theme }) => theme.black};
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1 1 12rem;
-  min-width: 0;
-  user-select: none;
 `;
 
 export const RowSwitch = styled(Toggle)`

@@ -4,6 +4,7 @@ import styled, { css } from 'styled-components';
 import {
   accentText,
   errorColor,
+  fieldErrorAttr,
   fieldSurface,
   focusRing,
   labelText,
@@ -321,6 +322,15 @@ export const Toggle = styled.label`
     height: 0;
   }
 
+  ${mobileOnly(css`
+    height: 40px;
+
+    ${Slider} {
+      top: 8px;
+      bottom: 8px;
+    }
+  `)}
+
   input:checked + ${Slider}:before {
     transform: translateX(20px);
   }
@@ -416,7 +426,9 @@ const reservedMessage = css`
   overflow-wrap: anywhere;
 `;
 
-export const ErrorMessage = styled.span<{ warning?: boolean }>`
+export const ErrorMessage = styled.span.attrs(
+  () => ({ [fieldErrorAttr]: '' }) as Record<string, string>,
+)<{ warning?: boolean }>`
   && {
     ${reservedMessage}
     color: ${errorColor};
@@ -479,6 +491,16 @@ export const DropdownCustomLabel = styled.div`
 export const DropdownCustomLabelSelectStyles = {
   control: (base: any): any => ({
     ...base,
+    '@media (max-width: 767.98px)': {
+      '&::before': {
+        content: '""',
+        position: 'absolute',
+        top: '-18px',
+        left: 0,
+        right: 0,
+        height: '40px',
+      },
+    },
     height: '22px !important',
     minWidth: '4rem',
     minHeight: '22px !important',

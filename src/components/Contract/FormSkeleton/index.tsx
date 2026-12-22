@@ -23,8 +23,11 @@ import { FormBody, FormSection } from '@/components/TransactionForms/styles';
 import React from 'react';
 import { LabelLine } from './styles';
 
-const Line: React.FC<{ width?: string }> = ({ width }) => (
-  <LabelLine $width={width}>
+const Line: React.FC<{ width?: string; mobileWidth?: string }> = ({
+  width,
+  mobileWidth,
+}) => (
+  <LabelLine $width={width} $mobileWidth={mobileWidth}>
     {'\u00A0'}
     <span>
       <Skeleton width="100%" height="100%" />
@@ -49,8 +52,8 @@ export const FormSkeleton: React.FC = () => (
         <TypeLabel>Transaction type</TypeLabel>
         <ControlSkeleton />
         <TypeInfo>
-          <Line width="13.7rem" />
-          <Line width="9.5rem" />
+          <Line width="13.7rem" mobileWidth="11rem" />
+          <Line width="9.5rem" mobileWidth="6rem" />
         </TypeInfo>
       </TypeCard>
 

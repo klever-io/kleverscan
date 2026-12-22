@@ -150,29 +150,27 @@ const AccountSelect: React.FC<PropsWithChildren> = () => {
       </Row>
 
       {!loggedAccountIsSender && (
-        <Indent>
-          <Row $stack>
-            <RowLabel>
-              <span>Sender Account Address</span>
-              <TooltipContainer>
-                <Tooltip msg={tooltipAccount}>
-                  <InfoIcon />
-                </Tooltip>
-              </TooltipContainer>
-            </RowLabel>
+        <Row $stack>
+          <RowLabel>
+            <span>Sender Account Address</span>
+            <TooltipContainer>
+              <Tooltip msg={tooltipAccount}>
+                <InfoIcon />
+              </Tooltip>
+            </TooltipContainer>
+          </RowLabel>
 
-            <StyledInput
-              placeholder="Sender Account Address"
-              aria-label="Sender Account Address"
-              defaultValue={''}
-              onChange={e => {
-                setSenderAccount(e.target.value);
-                setPermID(0);
-                getAssets();
-              }}
-            />
-          </Row>
-        </Indent>
+          <StyledInput
+            placeholder="Sender Account Address"
+            aria-label="Sender Account Address"
+            defaultValue={''}
+            onChange={e => {
+              setSenderAccount(e.target.value);
+              setPermID(0);
+              getAssets();
+            }}
+          />
+        </Row>
       )}
     </>
   );

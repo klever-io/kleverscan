@@ -239,6 +239,16 @@ export const IconsContainer = styled.div`
   gap: 8px;
   margin-left: auto;
   flex: none;
+
+  ${mobileOnly(css`
+    > button:not(:last-child) {
+      box-sizing: content-box;
+      min-width: 20px;
+      min-height: 20px;
+      padding: 10px 8px 10px 12px;
+      margin: -10px -8px -10px -12px;
+    }
+  `)}
 `;
 
 export const SelectContainer = styled.div<{ span?: number }>`

@@ -52,7 +52,7 @@ const Undelegate: React.FC<PropsWithChildren<IContractProps>> = ({
       <FormSection>
         <FormInput
           name="bucketId"
-          title="bucket"
+          title="Bucket"
           type="dropdown"
           options={bucketsList}
           required

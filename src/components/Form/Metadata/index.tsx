@@ -14,7 +14,7 @@ import {
   DisclosureCard,
   DisclosureHeader,
 } from '../AdvancedOptions/styles';
-import { FieldContainer, HiddenText, InputLabel } from './styles';
+import { FieldContainer, InputLabel } from './styles';
 
 const AdvancedOptionsContent: React.FC<PropsWithChildren> = () => {
   const { metadata, setMetadata } = useMulticontract();
@@ -25,7 +25,7 @@ const AdvancedOptionsContent: React.FC<PropsWithChildren> = () => {
     <DisclosureBody>
       <FieldContainer>
         <InputLabel>
-          <HiddenText>Metadata</HiddenText>
+          <span>Metadata</span>
           <TooltipContainer>
             <InfoIcon />
             <TooltipContent>

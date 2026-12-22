@@ -21,13 +21,18 @@ export const BasicInfoSection: React.FC<PropsWithChildren<ISectionProps>> = ({
   const [logoError, setLogoError] = useState<string | null>(null);
   const { watch, trigger } = useFormContext<ICreateAsset>();
   const { walletAddress } = useExtension();
-  const [isEqual, setIsEqual] = useState(false);
   const [iAgree, setIAgree] = useState(false);
 
   const precision = watch('precision');
   const logo = watch('logo');
   const initialSupply = watch('initialSupply');
   const maxSupply = watch('maxSupply');
+  const isSet = (value: unknown) =>
+    value !== undefined &&
+    value !== null &&
+    value !== '' &&
+    !(typeof value === 'number' && Number.isNaN(value));
+  const isEqual = isSet(initialSupply) && initialSupply === maxSupply;
   let logoTimeout: ReturnType<typeof setTimeout>;
 
   useEffect(() => {
@@ -65,14 +70,6 @@ export const BasicInfoSection: React.FC<PropsWithChildren<ISectionProps>> = ({
   useEffect(() => {
     trigger('initialSupply');
   }, [iAgree]);
-
-  useEffect(() => {
-    if (initialSupply === maxSupply) {
-      setIsEqual(true);
-    } else {
-      setIsEqual(false);
-    }
-  }, [initialSupply, maxSupply]);
 
   function handlerValidate() {
     if (isEqual && !iAgree) {
@@ -124,7 +121,7 @@ export const BasicInfoSection: React.FC<PropsWithChildren<ISectionProps>> = ({
         title="Maximum Supply"
         type="number"
         tooltip={tooltip.maxSupply}
-        precision={precision}
+        precision={isNFT ? 0 : precision}
         warning={isEqual}
       />
       {isEqual && (

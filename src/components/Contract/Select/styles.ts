@@ -2,7 +2,6 @@ import { DefaultCardStyles } from '@/styles/common';
 import styled, { css } from 'styled-components';
 import {
   errorColor,
-  focusRing,
   labelText,
   placeholderColor,
 } from '../../TransactionForms/formKit';
@@ -52,7 +51,8 @@ export const ReactSelectStyles = css`
     color: ${props => props.theme.black};
     border: 1px solid var(--select-border-color);
     box-shadow: none;
-    ${focusRing}
+    outline: 2px solid ${props => props.theme.violet} !important;
+    outline-offset: 2px !important;
   }
   .react-select__placeholder {
     color: ${placeholderColor};

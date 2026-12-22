@@ -49,12 +49,19 @@ export const focusRing = css`
   outline-offset: 2px;
 `;
 
+export const fieldErrorAttr = 'data-field-error';
+
 export const cardSurface = css`
   background-color: ${({ theme }) => theme.white};
   border: 1px solid
     ${({ theme }) => (theme.dark ? theme.black20 : theme.black10)};
   border-radius: 16px;
   padding: 20px;
+
+  /* A message hangs 20px below its field; keep the normal padding under it */
+  &:has([${fieldErrorAttr}]) {
+    padding-bottom: 40px;
+  }
 `;
 
 export const formGrid = css`
@@ -134,6 +141,13 @@ export const primaryButton = css`
   ${buttonBase}
   background-color: ${({ theme }) => theme.violet};
   color: ${({ theme }) => theme.true.white};
+
+  /* Disabled text: 5.6 on #e4e4ec, 6.3 on #33333d */
+  &:disabled {
+    opacity: 1;
+    background-color: ${({ theme }) => (theme.dark ? '#33333d' : '#e4e4ec')};
+    color: ${({ theme }) => (theme.dark ? '#b4b6d0' : '#555770')};
+  }
 `;
 
 export const secondaryButton = css`

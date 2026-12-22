@@ -343,6 +343,8 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
       return;
     }
 
+    // A form that failed on an earlier attempt left the others' payloads behind.
+    formsData.current = [];
     const allForms = document.querySelectorAll('form');
     allForms.forEach((form: HTMLFormElement) => {
       form.requestSubmit();

@@ -404,7 +404,9 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
   };
 
   const formSend = async (payload?: IFormPayload[]) => {
-    const formPayloads = payload || formsData.current;
+    // An edited payload replaces the collected one, also for "Continue anyway".
+    if (payload) formsData.current = payload;
+    const formPayloads = formsData.current;
 
     if (!ignoreCheckAmount.current && !amountAndFeesGreaterThanBalance()) {
       return;

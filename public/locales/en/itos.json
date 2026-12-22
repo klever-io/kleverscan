@@ -16,5 +16,113 @@
   "payText": "You will pay",
   "buyToken": "Buy Token",
   "buyPack": "Buy Pack",
-  "priceRange": "Price Range"
+  "priceRange": "Price Range",
+  "Title": "ITOs",
+  "Table": {
+    "Asset": "Asset",
+    "Type": "Type",
+    "PriceFrom": "Price from",
+    "Sold": "Sold",
+    "Availability": "Availability",
+    "Action": ""
+  },
+  "Filters": {
+    "Status": "Status",
+    "Active": "Active",
+    "Ended": "Ended"
+  },
+  "List": {
+    "Fungible": "Fungible",
+    "Nft": "NFT",
+    "Sft": "SFT",
+    "Public": "Public",
+    "PublicHint": "Anyone can buy from this offering.",
+    "WhitelistOnly": "Whitelist only",
+    "WhitelistOnlyHint": "Only wallets on the whitelist can buy right now.",
+    "SoldOut": "Sold out",
+    "SoldOutHint": "The full offered amount has been sold.",
+    "NotOnSale": "Not on sale",
+    "NotOnSaleHint": "This offering has no packs to buy.",
+    "Participate": "Participate",
+    "ViewAsset": "View Asset",
+    "NoPrice": "n/a",
+    "NoPriceSet": "no price set",
+    "FromPrice": "from {{price}}",
+    "NoMaximum": "no maximum",
+    "CopyAssetId": "Copy asset ID",
+    "AssetIdCopied": "Asset ID copied",
+    "OpenAsset": "Open asset",
+    "OpenInNewTab": "Open in a new tab",
+    "LoadFailed": "The ITO list could not be loaded.",
+    "Retry": "Try again",
+    "Ended": "Ended",
+    "EndedHint": "This offering has closed."
+  },
+  "Summary": {
+    "Aria": "ITO overview",
+    "Active": "Active ITOs",
+    "Ended": "{{count}} ended",
+    "Open": "Open to buy",
+    "OpenSub": "{{count}} whitelist only",
+    "SoldOutSub": "fully minted",
+    "Currencies": "Currencies",
+    "CurrenciesMore": "{{shown}} +{{count}}",
+    "NoCurrencies": "no priced offering",
+    "OpenPublic": "all public"
+  },
+  "Info": {
+    "LaunchTitle": "Launch your own ITO",
+    "LaunchLead": "Raise money for your blockchain project by selling tokens in an Initial Token Offering (ITO). Give buyers special access or services in the project, offering real value to investors and users.",
+    "Guides": {
+      "WhatIs": {
+        "Title": "What is Klever ITO?",
+        "Text": "Klever ITO is a token launch platform for decentralized projects.",
+        "Link": "Read more on Klever Forum"
+      },
+      "Why": {
+        "Title": "Why create on KleverChain?",
+        "Text": "KleverChain: user-friendly, secure, scalable platform with strong community support.",
+        "Link": "Read more on Klever Forum"
+      },
+      "How": {
+        "Title": "How to create an ITO on KleverChain?",
+        "Text": "Initial Token Offering in 6 easy steps with KleverScan.",
+        "Link": "Learn how to create an ITO"
+      }
+    },
+    "StartTitle": "Have a project? Start here.",
+    "StartText": "Configure an ITO for an asset you own, or create the asset first.",
+    "Configure": "Configure your ITO",
+    "CreateAsset": "Create an Asset",
+    "WalletTitle": "Managing your tokens with a Klever Wallet",
+    "WalletText": "A self-custodial crypto wallet enhances your token management, ensuring optimal security and seamless access across blockchains.",
+    "Stores": {
+      "AppStore": "App Store",
+      "GooglePlay": "Google Play",
+      "WebStore": "Web Store"
+    }
+  },
+  "Faq": {
+    "Title": "Frequently asked questions",
+    "WhatIs": {
+      "Question": "What is an Initial Token Offering (ITO)?",
+      "Answer": "An ITO (Initial Token Offering) is a decentralized fundraising method that allows startups and established companies to raise capital by selling digital tokens to investors in exchange for cryptocurrencies."
+    },
+    "Why": {
+      "Question": "Why choose KleverChain for my ITO?",
+      "Answer": "KleverChain offers several advantages for ITOs, including:\n- Seamless User Experience: User-friendly and intuitive interface for you and your investors.\n- Robust Security: Cutting-edge blockchain technology to protect your funds.\n- Scalability and Flexibility: Grow with your project without compromising performance.\n- Interoperability: Connect to other blockchains and expand your reach.\n- Vibrant Community: Support from a community dedicated to your success."
+    },
+    "Types": {
+      "Question": "What are the different types of ITOs?",
+      "Answer": "There are currently two types of ITOs in KleverChain:\nPublic ITO: Open to all investors.\nPrivate ITO: Accessible only to accredited investors determined in the ITO's whitelist."
+    },
+    "Risks": {
+      "Question": "What are the risks of investing in an ITO?",
+      "Answer": "As with any investment, there are risks involved in investing in an ITO. Some of the risks to consider include:\nFraud Risk: Not all ITOs are legitimate. It is important to carefully research the project and team before investing.\nVolatility Risk: The value of tokens can fluctuate significantly."
+    },
+    "Prepare": {
+      "Question": "How can I prepare to participate in an ITO?",
+      "Answer": "Do your own research: Learn about the project, the team, and the technology. #DYOR\nUnderstand the risks: Evaluate the risks involved in the investment.\nHave a cryptocurrency wallet: You will need a wallet to store your tokens.\nBe ready to act quickly: ITOs can sell out quickly."
+    }
+  }
 }

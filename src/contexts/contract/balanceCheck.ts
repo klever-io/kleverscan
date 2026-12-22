@@ -15,9 +15,17 @@ interface IAccountBalances {
 }
 
 // TXType numbers of @klever/connect, kept literal so this file stays a leaf.
-export const SPENDING_TYPES = { Transfer: 0, Freeze: 4, Buy: 17, Deposit: 23 };
+export const SPENDING_TYPES = {
+  Transfer: 0,
+  Freeze: 4,
+  AssetTrigger: 11,
+  Buy: 17,
+  Deposit: 23,
+  SmartContract: 63,
+};
 
 const MARKET_BUY = 1;
+const BURN = 1;
 
 const positive = (value: unknown): number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
@@ -33,12 +41,28 @@ export const spentAsset = ({
       return payload.kda || 'KLV';
     case SPENDING_TYPES.Deposit:
       return payload.currencyId || null;
+    case SPENDING_TYPES.AssetTrigger:
+      // A Burn takes from what the sender holds; Mint and Wipe do not.
+      return payload.triggerType === BURN ? payload.assetId || null : null;
     case SPENDING_TYPES.Buy:
       // A market buy pays its amount as the price; an ITO buy receives it.
       return payload.buyType === MARKET_BUY ? payload.currencyId || null : null;
     default:
       return null;
   }
+};
+
+// Assets a smart contract call sends along: a map of asset to units.
+const callValues = ({
+  type,
+  payload,
+}: IBalanceCheckItem): [string, unknown][] => {
+  const callValue = payload?.callValue;
+  const isMap =
+    !!callValue && typeof callValue === 'object' && !Array.isArray(callValue);
+  return type === SPENDING_TYPES.SmartContract && isMap
+    ? Object.entries(callValue)
+    : [];
 };
 
 // Units per asset the queue takes from the sender; `feeKlv` is in whole KLV.
@@ -50,7 +74,7 @@ export const sumCosts = (
   const costs = new Map<string, number>();
   const add = (assetId: string, units: number) => {
     // A single NFT (COLL/nonce) has no balance of its own to compare with.
-    if (!units || assetId.includes('/')) return;
+    if (!units || typeof assetId !== 'string' || assetId.includes('/')) return;
     costs.set(assetId, (costs.get(assetId) ?? 0) + units);
   };
 
@@ -58,6 +82,7 @@ export const sumCosts = (
     const amount = positive(item.payload?.amount);
     const assetId = amount ? spentAsset(item) : null;
     if (assetId) add(assetId, amount);
+    callValues(item).forEach(([id, units]) => add(id, positive(units)));
   });
 
   add('KLV', Math.round(positive(feeKlv) * 10 ** KLV_PRECISION));
@@ -87,8 +112,8 @@ export const accountBalances = (
   return balances;
 };
 
-// `fetched` holds the sender's balances once the account was really loaded.
-// Without it a zero or missing balance proves nothing, so it does not warn.
+// `fetched` holds the sender's own balances and wins over the list, which may
+// be another account's. Without it a zero or missing balance does not warn.
 export const exceedsBalance = (
   costs: Map<string, number>,
   listed: { assetId: string; balance?: number }[] | undefined,
@@ -96,7 +121,6 @@ export const exceedsBalance = (
 ): boolean =>
   Array.from(costs).some(([assetId, amount]) => {
     const inList = listed?.find(item => item.assetId === assetId)?.balance;
-    const balance =
-      inList || (fetched ? (fetched.get(assetId) ?? 0) : undefined);
+    const balance = fetched ? (fetched.get(assetId) ?? 0) : inList || undefined;
     return balance !== undefined && balance < amount;
   });

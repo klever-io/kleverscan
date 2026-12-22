@@ -52,7 +52,7 @@ export const sumAllRoyaltiesFees = (
       return {
         [key]: {
           totalFee: result[key].totalFee.toFixed(result[key].precision),
-          precision: result[key].precision || 6,
+          precision: result[key].precision ?? 6,
         },
       };
     })

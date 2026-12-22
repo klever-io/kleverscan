@@ -45,8 +45,12 @@ jest.mock('@klever/connect', () => ({
 jest.mock('next/router', () => ({
   useRouter: () => ({ pathname: '/create-transaction' }),
 }));
+// refetch runs the query function, as react-query does.
 jest.mock('@tanstack/react-query', () => ({
-  useQuery: () => ({ data: mockAssets, refetch: jest.fn() }),
+  useQuery: ({ queryFn }: { queryFn: () => Promise<unknown> }) => ({
+    data: mockAssets,
+    refetch: async () => ({ data: await queryFn() }),
+  }),
 }));
 jest.mock('@/contexts/extension', () => ({
   useExtension: () => ({
@@ -86,6 +90,7 @@ const ASSET_TRIGGER = 11;
 const VOTE = 14;
 const BUY = 17;
 const DEPOSIT = 23;
+const SMART_CONTRACT = 63;
 
 let context: IContractContext;
 let root: Root;
@@ -108,13 +113,32 @@ const submit = async (
 
 const warned = () => mockSetWarningOpen.mock.calls.length > 0;
 
+// What the API answers for the wallet from now on, without fetching it yet.
+const serveAccount = (getAccount: () => any, response?: any) =>
+  mockedGet.mockImplementation(async ({ route }: { route: string }) => {
+    if (route === 'address/klv1wallet') {
+      return response || { data: { account: getAccount() }, error: '' };
+    }
+    if (route === 'assets/list') {
+      const assets = Object.keys(getAccount()?.assets ?? {});
+      return { data: { assets: assets.map(assetId => ({ assetId })) } };
+    }
+    return { data: { account: { Nonce: 0 }, assets: [] }, error: '' };
+  });
+
+// The account as the list on screen shows it: a refetch confirms the list.
+const listedAccount = () => ({
+  balance: mockAssets.find(item => item.assetId === 'KLV')?.balance ?? 0,
+  assets: Object.fromEntries(mockAssets.map(item => [item.assetId, item])),
+});
+
+const accountFetches = () =>
+  mockedGet.mock.calls.filter(([{ route }]) => route.startsWith('address/'))
+    .length;
+
 // Loads an account through getAssets, as the page does before a submit.
 const fetchAccount = async (account: any, response?: any) => {
-  mockedGet.mockImplementation(async ({ route }: { route: string }) =>
-    route === 'address/klv1wallet'
-      ? response || { data: { account }, error: '' }
-      : { data: { account: { Nonce: 0 }, assets: [] }, error: '' },
-  );
+  serveAccount(() => account, response);
   act(() => context.setShowAdvancedOpts(v => !v));
   await act(async () => {
     await context.getAssets();
@@ -142,6 +166,7 @@ beforeEach(() => {
     );
   });
   act(() => context.setSenderAccount('klv1wallet'));
+  serveAccount(listedAccount);
 });
 
 afterEach(() => {
@@ -501,5 +526,309 @@ describe('amountAndFeesGreaterThanBalance (through formSend)', () => {
     mockAssets = [];
     await submit({ amount: 1 }, 'DelegateContract');
     expect(warned()).toBe(true);
+  });
+});
+
+describe('a second look before the balance warning', () => {
+  it('does not warn when the asset was funded since the last fetch', async () => {
+    await fetchAccount({ balance: 1000000, assets: { TKN: { balance: 0 } } });
+    mockAssets = [{ assetId: 'TKN', balance: 0 }];
+    serveAccount(() => ({ balance: 1000000, assets: { TKN: { balance: 9 } } }));
+    const before = accountFetches();
+    await submit({ collection: 'TKN', amount: 5 });
+    expect(accountFetches() - before).toBe(1);
+    expect(warned()).toBe(false);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not warn when the asset arrived in the wallet since the last fetch', async () => {
+    await fetchAccount({ balance: 1000000, assets: {} });
+    serveAccount(() => ({ balance: 1000000, assets: { TKN: { balance: 5 } } }));
+    await submit({ collection: 'TKN', amount: 5 });
+    expect(warned()).toBe(false);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('refetches once and warns when the balance is still too low', async () => {
+    await fetchAccount({ balance: 1000000, assets: { TKN: { balance: 0 } } });
+    serveAccount(() => ({ balance: 1000000, assets: { TKN: { balance: 4 } } }));
+    const before = accountFetches();
+    await submit({ collection: 'TKN', amount: 5 });
+    expect(accountFetches() - before).toBe(1);
+    expect(warned()).toBe(true);
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
+
+  it('does not refetch when the amount is within the balance', async () => {
+    await fetchAccount({ balance: 1000000, assets: { TKN: { balance: 9 } } });
+    const before = accountFetches();
+    await submit({ collection: 'TKN', amount: 5 });
+    expect(accountFetches() - before).toBe(0);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends without a warning when the refetch answers without an account', async () => {
+    await fetchAccount({ balance: 1000000, assets: { TKN: { balance: 0 } } });
+    serveAccount(() => null, { data: null, error: 'request failed' });
+    await submit({ collection: 'TKN', amount: 5 });
+    expect(warned()).toBe(false);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends without a warning when the refetch request throws', async () => {
+    await fetchAccount({ balance: 1000000, assets: { TKN: { balance: 0 } } });
+    mockedGet.mockRejectedValue(new Error('network down'));
+    await submit({ collection: 'TKN', amount: 5 });
+    expect(warned()).toBe(false);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+    expect(context.txLoading).toBe(false);
+  });
+
+  it('sends without a warning when a listed balance cannot be confirmed', async () => {
+    mockAssets = [{ assetId: 'KLV', balance: 1000000 }];
+    serveAccount(() => null, { data: null, error: 'request failed' });
+    await submit({ amount: 2000000 });
+    expect(warned()).toBe(false);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('for type 14 does not warn when KFI was frozen since the last fetch', async () => {
+    mockedGetType.mockReturnValue(VOTE);
+    mockAssets = [];
+    serveAccount(() => ({
+      balance: 1000,
+      assets: { KFI: { balance: 0, buckets: [{ balance: 5 }] } },
+    }));
+    await submit({ amount: 5 }, 'VoteContract');
+    expect(warned()).toBe(false);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a queue locked while the balances are refetched', async () => {
+    mockAssets = [{ assetId: 'KLV', balance: 1000 }];
+    let answer: () => void = () => undefined;
+    const held = new Promise<void>(resolve => (answer = resolve));
+    mockedGet.mockImplementation(async () => {
+      await held;
+      return { data: { account: { balance: 1000, assets: {} } }, error: '' };
+    });
+    await submit({ amount: 600 }, 'TransferContract', 2);
+    await submit({ amount: 600 }, 'TransferContract', 2);
+    expect(context.txLoading).toBe(true);
+    expect(warned()).toBe(false);
+
+    await act(async () => {
+      answer();
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(warned()).toBe(true);
+    expect(context.txLoading).toBe(false);
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
+});
+
+describe('balances per sender', () => {
+  it('judges by the fetched balance, not by a higher balance in a list of another account', async () => {
+    await fetchAccount({ balance: 1000, assets: { TKN: { balance: 0 } } });
+    mockAssets = [{ assetId: 'TKN', balance: 1000 }];
+    await submit({ collection: 'TKN', amount: 5 });
+    expect(warned()).toBe(true);
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
+
+  it('does not warn off a lower balance in a list of another account', async () => {
+    await fetchAccount({ balance: 1000, assets: { TKN: { balance: 1000 } } });
+    mockAssets = [{ assetId: 'TKN', balance: 3 }];
+    const before = accountFetches();
+    await submit({ collection: 'TKN', amount: 5 });
+    expect(accountFetches() - before).toBe(0);
+    expect(warned()).toBe(false);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the balances of the sender when an answer for the previous sender arrives late', async () => {
+    const accounts: Record<string, any> = {
+      klv1wallet: { balance: 1000, assets: { TKN: { balance: 1000 } } },
+      klv1other: { balance: 1000, assets: { TKN: { balance: 0 } } },
+    };
+    mockedGet.mockImplementation(async ({ route }: { route: string }) =>
+      route.startsWith('address/')
+        ? { data: { account: accounts[route.slice(8)] }, error: '' }
+        : { data: { assets: [] }, error: '' },
+    );
+    act(() => context.setShowAdvancedOpts(v => !v));
+    const getAssetsOfWallet = context.getAssets;
+    act(() => context.setSenderAccount('klv1other'));
+    await act(async () => {
+      await context.getAssets();
+      await getAssetsOfWallet();
+    });
+    await submit({ collection: 'TKN', amount: 5 });
+    expect(warned()).toBe(true);
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
+});
+
+describe('amounts a smart contract call or a burn takes from the sender', () => {
+  const invoke = (callValue: any) => {
+    mockedGetType.mockReturnValue(SMART_CONTRACT);
+    mockAssets = [
+      { assetId: 'KLV', balance: 1000 },
+      { assetId: 'TKN', balance: 50 },
+    ];
+    return submit({ scType: 0, callValue }, 'SmartContract');
+  };
+
+  const trigger = (triggerType: number, amount: unknown) => {
+    mockedGetType.mockReturnValue(ASSET_TRIGGER);
+    mockAssets = [
+      { assetId: 'KLV', balance: 1000 },
+      { assetId: 'TKN', balance: 50 },
+    ];
+    return submit(
+      { collection: 'TKN', triggerType, amount },
+      'AssetTriggerContract',
+    );
+  };
+
+  it('warns when a call value exceeds the balance of its asset', async () => {
+    await invoke({ KLV: 1001 });
+    expect(warned()).toBe(true);
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
+
+  it('sends a call value that is within the balance', async () => {
+    await invoke({ KLV: 1000 });
+    expect(warned()).toBe(false);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('warns when the second of two call values exceeds its balance', async () => {
+    await invoke({ KLV: 1000, TKN: 51 });
+    expect(warned()).toBe(true);
+  });
+
+  it('sends two call values that are each within their balance', async () => {
+    await invoke({ KLV: 1000, TKN: 50 });
+    expect(warned()).toBe(false);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds the fee to a KLV call value', async () => {
+    mockTotalFees = 0.000001;
+    await invoke({ KLV: 1000 });
+    expect(warned()).toBe(true);
+  });
+
+  it.each([
+    [0, false],
+    [-5, false],
+    [NaN, false],
+    [Infinity, false],
+    ['5000', false],
+    [2 ** 53 + 2, true],
+  ])('call value %p: warning %p, no throw', async (units, warns) => {
+    await invoke({ KLV: units });
+    expect(warned()).toBe(warns);
+    expect(mockedBuild).toHaveBeenCalledTimes(warns ? 0 : 1);
+  });
+
+  it('warns when a Burn exceeds the balance the sender holds', async () => {
+    await trigger(1, 51);
+    expect(warned()).toBe(true);
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
+
+  it('sends a Burn that is within the balance the sender holds', async () => {
+    await trigger(1, 50);
+    expect(warned()).toBe(false);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['Mint', 0],
+    ['Wipe', 2],
+  ])('does not count the amount of a %s', async (_name, triggerType) => {
+    await trigger(triggerType, 5000);
+    expect(warned()).toBe(false);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [0, false],
+    [-5, false],
+    [NaN, false],
+    [Infinity, false],
+    ['5000', false],
+    [2 ** 53 + 2, true],
+  ])('Burn amount %p: warning %p, no throw', async (amount, warns) => {
+    await trigger(1, amount);
+    expect(warned()).toBe(warns);
+    expect(mockedBuild).toHaveBeenCalledTimes(warns ? 0 : 1);
+  });
+});
+
+describe('a queue that starts with a Vote', () => {
+  const queueOf = async (vote: number, transfer: number, voteFirst = true) => {
+    const sendVote = async () => {
+      mockedGetType.mockReturnValue(VOTE);
+      await submit({ amount: vote }, 'VoteContract', 2);
+    };
+    const sendTransfer = async () => {
+      mockedGetType.mockReturnValue(0);
+      await submit({ amount: transfer }, 'TransferContract', 2);
+    };
+    mockAssets = [
+      { assetId: 'KLV', balance: 1000 },
+      { assetId: 'KFI', buckets: [{ balance: 60 }] },
+    ];
+    await (voteFirst ? sendVote() : sendTransfer());
+    await (voteFirst ? sendTransfer() : sendVote());
+  };
+
+  it('warns for [Vote, KLV transfer above the balance]', async () => {
+    await queueOf(10, 5000);
+    expect(warned()).toBe(true);
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
+
+  it('warns for [KLV transfer above the balance, Vote]', async () => {
+    await queueOf(10, 5000, false);
+    expect(warned()).toBe(true);
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
+
+  it('sends [Vote, KLV transfer] when both are within reach', async () => {
+    await queueOf(60, 1000);
+    expect(warned()).toBe(false);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('still warns for a Vote above its buckets when the rest is affordable', async () => {
+    await queueOf(61, 1);
+    expect(warned()).toBe(true);
+  });
+
+  it('counts the fee for a Vote alone', async () => {
+    mockedGetType.mockReturnValue(VOTE);
+    mockAssets = [
+      { assetId: 'KLV', balance: 1000 },
+      { assetId: 'KFI', buckets: [{ balance: 60 }] },
+    ];
+    mockTotalFees = 0.002;
+    await submit({ amount: 10 }, 'VoteContract');
+    expect(warned()).toBe(true);
+  });
+
+  it('does not warn for a Vote alone within its buckets and its fee', async () => {
+    mockedGetType.mockReturnValue(VOTE);
+    mockAssets = [
+      { assetId: 'KLV', balance: 1000 },
+      { assetId: 'KFI', buckets: [{ balance: 60 }] },
+    ];
+    mockTotalFees = 0.001;
+    await submit({ amount: 60 }, 'VoteContract');
+    expect(warned()).toBe(false);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
   });
 });

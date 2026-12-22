@@ -118,11 +118,8 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
   const formsData = useRef<IFormPayload[]>([] as IFormPayload[]);
   const ignoreCheckAmount = useRef(false);
   const kdaFee = useRef<ICollectionList>({} as ICollectionList);
-  // Balances of the last account getAssets loaded, and whose account it was.
-  const fetchedBalances = useRef<{
-    sender: string;
-    balances: Map<string, number>;
-  } | null>(null);
+  // Balances of each account getAssets loaded, by address.
+  const fetchedBalances = useRef(new Map<string, Map<string, number>>());
   const [permID, setPermID] = useState<number>(0);
 
   const { queue, totalFees, selectedContractType } = useMulticontract();
@@ -213,10 +210,10 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
       return [] as ICollectionList[];
     }
 
-    fetchedBalances.current = {
-      sender: senderAccount !== '' ? senderAccount : walletAddress,
-      balances: accountBalances(account.data.account),
-    };
+    fetchedBalances.current.set(
+      senderAccount !== '' ? senderAccount : walletAddress,
+      accountBalances(account.data.account),
+    );
 
     const accountData: IAccount = account?.data?.account
       ? account.data.account
@@ -362,45 +359,44 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     refetchAssetsList();
   }, [senderAccount]);
 
-  const amountAndFeesGreaterThanBalance = (): boolean => {
-    const formPayloads = formsData.current;
+  const amountAndFeesGreaterThanBalance = async (
+    formPayloads: IFormPayload[],
+  ): Promise<boolean> => {
+    const sender = senderAccount !== '' ? senderAccount : walletAddress;
+    // With another fee asset selected the fee does not come out of KLV.
+    const feeInKlv = !kdaFee.current?.value || kdaFee.current.value === 'KLV';
+    const costs = sumCosts(
+      formPayloads,
+      feeInKlv ? totalFees : 0,
+      sumAllRoyaltiesFees(queue),
+    );
+    const exceeds = (
+      listed: ICollectionList[] | undefined,
+      fetched: Map<string, number> | null,
+    ): boolean => {
+      if (exceedsBalance(costs, listed, fetched)) return true;
+      if (formPayloads[0]?.type !== 14) return false;
+      // A Vote that leads the queue spends frozen KFI, held in buckets.
+      const frozen = listed
+        ?.find(item => item.assetId === 'KFI')
+        ?.buckets?.reduce((acc, current) => acc + current.balance, 0);
+      return (frozen || 0) < formPayloads[0].payload?.amount;
+    };
 
-    if (formPayloads[0].type !== 14) {
-      const sender = senderAccount !== '' ? senderAccount : walletAddress;
-      const fetched =
-        fetchedBalances.current?.sender === sender
-          ? fetchedBalances.current.balances
-          : null;
-      // With another fee asset selected the fee does not come out of KLV.
-      const feeInKlv = !kdaFee.current?.value || kdaFee.current.value === 'KLV';
-      const costs = sumCosts(
-        formPayloads,
-        feeInKlv ? totalFees : 0,
-        sumAllRoyaltiesFees(queue),
-      );
-      if (exceedsBalance(costs, assetsList, fetched)) {
-        setWarningOpen(true);
-        setTxLoading(false);
-        return false;
-      }
-    } else {
-      const kfiAmount = formPayloads.map(asset => ({
-        KFI: asset.payload.amount,
-      }))[0];
-      for (const assetId in kfiAmount) {
-        const amount = kfiAmount[assetId as keyof typeof kfiAmount];
-        const asset = assetsList
-          ?.find(item => item.assetId === assetId)
-          ?.buckets?.reduce((acc, current) => acc + current.balance, 0);
-        if ((asset || 0) < amount) {
-          setWarningOpen(true);
-          setTxLoading(false);
-          return false;
-        }
-      }
-    }
+    const known = fetchedBalances.current.get(sender) ?? null;
+    if (!exceeds(assetsList, known)) return true;
 
-    return true;
+    // The balances may be older than the wallet: look once more, then decide.
+    setTxLoading(true);
+    const refetched = await refetchAssetsList().catch(() => null);
+    const fresh = fetchedBalances.current.get(sender);
+    // A refetch that did not load the account proves nothing: no warning.
+    if (!fresh || fresh === known) return true;
+    if (!exceeds(refetched?.data, fresh)) return true;
+
+    setWarningOpen(true);
+    setTxLoading(false);
+    return false;
   };
 
   const formSend = async (payload?: IFormPayload[]) => {
@@ -408,7 +404,10 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     if (payload) formsData.current = payload;
     const formPayloads = formsData.current;
 
-    if (!ignoreCheckAmount.current && !amountAndFeesGreaterThanBalance()) {
+    if (
+      !ignoreCheckAmount.current &&
+      !(await amountAndFeesGreaterThanBalance(formPayloads))
+    ) {
       return;
     }
 
@@ -437,7 +436,7 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
           service: Service.NODE,
         });
         // Without it the build would fall back to the wallet's own nonce.
-        if (senderData.error) {
+        if (senderData.error || !senderData.data?.account) {
           throw new Error('Could not load the nonce of the sender account');
         }
         nonce = senderData.data.account.Nonce || 0;

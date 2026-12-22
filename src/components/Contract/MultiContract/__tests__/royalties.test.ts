@@ -27,6 +27,20 @@ describe('sumAllRoyaltiesFees', () => {
     expect(out).toEqual({ KLV: { totalFee: '1.750000', precision: 6 } });
   });
 
+  it('keeps precision 0 for an asset without decimals', () => {
+    const whole = { value: 'WHL', precision: 0, isNFT: false };
+    expect(sumAllRoyaltiesFees([item(3, whole)])).toEqual({
+      WHL: { totalFee: '3', precision: 0 },
+    });
+  });
+
+  it('falls back to precision 6 when the collection carries none', () => {
+    const bare = { value: 'BARE', isNFT: false };
+    expect(sumAllRoyaltiesFees([item(3, bare)])).toEqual({
+      BARE: { totalFee: '3', precision: 6 },
+    });
+  });
+
   it('keeps separate totals per asset', () => {
     const a = { value: 'AAA', precision: 3, isNFT: false };
     const b = { value: 'BBB', precision: 1, isNFT: false };

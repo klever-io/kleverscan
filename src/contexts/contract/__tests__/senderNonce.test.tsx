@@ -195,6 +195,26 @@ describe('ContractProvider sender nonce', () => {
     },
   );
 
+  it.each([
+    ['no account', { data: {} }],
+    ['no data', { data: null }],
+    ['nothing in it', {}],
+  ])(
+    'does not build when the nonce answer has %s',
+    async (_label, response) => {
+      mockedGet.mockResolvedValue(response);
+
+      await sendFrom('klv1other');
+
+      expect(mockedBuild).not.toHaveBeenCalled();
+      expect(mockWallet.signTransaction).not.toHaveBeenCalled();
+      expect(mockedMapError.mock.calls[0][0]).toEqual(
+        new Error('Could not load the nonce of the sender account'),
+      );
+      expect(toastError).toHaveBeenCalledWith('mapped error');
+    },
+  );
+
   it('leaves the nonce to buildTransaction when the wallet is the sender', async () => {
     await sendFrom('klv1wallet');
 

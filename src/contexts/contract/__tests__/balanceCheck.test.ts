@@ -32,8 +32,10 @@ describe('spentAsset', () => {
     expect(SPENDING_TYPES).toEqual({
       Transfer: TXType.Transfer,
       Freeze: TXType.Freeze,
+      AssetTrigger: TXType.AssetTrigger,
       Buy: TXType.Buy,
       Deposit: TXType.Deposit,
+      SmartContract: TXType.SmartContract,
     });
   });
 
@@ -84,6 +86,20 @@ describe('spentAsset', () => {
     ).toBeNull();
   });
 
+  it('counts a Burn under the asset burned, and no other trigger', () => {
+    const trigger = (triggerType: unknown, assetId?: string) =>
+      spentAsset({
+        type: TXType.AssetTrigger,
+        payload: { amount: 5, triggerType, assetId },
+      });
+    expect(trigger(1, 'TKN')).toBe('TKN');
+    expect(trigger(0, 'TKN')).toBeNull();
+    expect(trigger(2, 'TKN')).toBeNull();
+    expect(trigger(undefined, 'TKN')).toBeNull();
+    expect(trigger('1', 'TKN')).toBeNull();
+    expect(trigger(1)).toBeNull();
+  });
+
   it('does not guess a currency for a Deposit without one', () => {
     expect(
       spentAsset({ type: TXType.Deposit, payload: { amount: 5, kda: 'POOL' } }),
@@ -119,6 +135,54 @@ describe('sumCosts', () => {
 
   it('counts an amount above 2^53 as the float it is', () => {
     expect(costsOf([transfer(2 ** 60, 'TKN')])).toEqual({ TKN: 2 ** 60 });
+  });
+
+  const invoke = (callValue: unknown, type: number = TXType.SmartContract) => ({
+    type,
+    payload: { callValue },
+  });
+
+  it('counts each call value of a smart contract under its asset', () => {
+    expect(
+      costsOf([invoke({ KLV: 5, TKN: 7 }), invoke({ TKN: 3 }), transfer(1)]),
+    ).toEqual({ KLV: 6, TKN: 10 });
+  });
+
+  it.each([0, -5, NaN, Infinity, -Infinity, '5', null, undefined, {}])(
+    'does not count the call value %p',
+    units => {
+      expect(costsOf([invoke({ TKN: units })])).toEqual({});
+    },
+  );
+
+  it.each([[[5, 6]], [null]])(
+    'does not read a call value that is not a map: %p',
+    callValue => {
+      expect(costsOf([invoke(callValue)])).toEqual({});
+    },
+  );
+
+  it('counts a call value above 2^53 as the float it is', () => {
+    expect(costsOf([invoke({ TKN: 2 ** 60 })])).toEqual({ TKN: 2 ** 60 });
+  });
+
+  it('reads call values of a smart contract only', () => {
+    expect(costsOf([invoke({ TKN: 7 }, TXType.Transfer)])).toEqual({});
+  });
+
+  it('counts a Burn under its asset and leaves Mint and Wipe out', () => {
+    const trigger = (triggerType: number, assetId = 'TKN') => ({
+      type: TXType.AssetTrigger,
+      payload: { amount: 5, triggerType, assetId },
+    });
+    expect(costsOf([trigger(1), trigger(0), trigger(2)])).toEqual({ TKN: 5 });
+    expect(costsOf([trigger(1, 'COLL/5')])).toEqual({});
+  });
+
+  it('skips an asset id that is not a string', () => {
+    expect(costsOf([transfer(5, 7 as any), invoke({ TKN: 1 })])).toEqual({
+      TKN: 1,
+    });
   });
 
   it('leaves a single NFT out, as amount and as royalty', () => {
@@ -205,6 +269,20 @@ describe('exceedsBalance', () => {
     expect(exceedsBalance(costs('TKN', 5), [], new Map([['TKN', 0]]))).toBe(
       true,
     );
+  });
+
+  it('prefers the fetched balance over the list, which may be another account', () => {
+    const fetched = new Map([['TKN', 5]]);
+    const listed = [{ assetId: 'TKN', balance: 1000 }];
+    expect(exceedsBalance(costs('TKN', 10), listed, fetched)).toBe(true);
+    expect(
+      exceedsBalance(
+        costs('TKN', 10),
+        [{ assetId: 'TKN', balance: 5 }],
+        new Map([['TKN', 1000]]),
+      ),
+    ).toBe(false);
+    expect(exceedsBalance(costs('TKN', 10), listed, new Map())).toBe(true);
   });
 
   it('uses the fetched balance when the list has none', () => {

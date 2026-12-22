@@ -23,7 +23,6 @@ const read = (locale: string, file: string): Record<string, unknown> => {
 const KNOWN_GAPS: Record<string, number> = {
   'contractValidator.json': 34,
   'common.json': 6,
-  'marketPlaces.json': 3,
   'wizards.json': 2,
   'table.json': 1,
 };

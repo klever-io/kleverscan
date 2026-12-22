@@ -1,12 +1,89 @@
 {
-  "Name": "Nome",
-  "Owner Address": "Endereço do Proprietário",
-  "ReferralAddress": "Endereço de Indicação",
-  "ReferralPercentage": "Percentual de Indicação",
-  "ListOfMarketplaces": "Lista de Mercados",
-  "Marketplaces": "Mercados",
-  "MarketplaceDetails": "Detalhes do Marketplace",
-  "MarketPlaceType": "{{type}} do Mercado",
-  "ButtonMarketPlace": "Fazer Pedido de Compra",
-  "NoOrders": "Ainda não há ordens de venda"
+  "Marketplaces": "Marketplaces",
+  "Table": {
+    "Marketplace": "Marketplace",
+    "Id": "ID",
+    "Owner": "Proprietário",
+    "Referral": "Indicação",
+    "ReferralFee": "Taxa de indicação",
+    "ActiveListings": "Anúncios ativos"
+  },
+  "List": {
+    "SummaryAria": "Estatísticas dos marketplaces",
+    "Marketplaces": "Marketplaces",
+    "MarketplacesSub": "registrados na KleverChain",
+    "ActiveListings": "Anúncios ativos",
+    "ActiveListingsSub": "ordens abertas em todos os marketplaces",
+    "OwnerBadge": "Proprietário",
+    "OwnerBadgeHint": "Este endereço de indicação também é o proprietário"
+  },
+  "Common": {
+    "CopyId": "Copiar ID do marketplace",
+    "IdCopied": "ID do marketplace copiado",
+    "CopyOwner": "Copiar endereço do proprietário",
+    "OwnerCopied": "Endereço do proprietário copiado",
+    "CopyReferral": "Copiar endereço de indicação",
+    "ReferralCopied": "Endereço de indicação copiado"
+  },
+  "Detail": {
+    "Title": "Detalhes do Marketplace",
+    "Aria": "Visão geral do marketplace",
+    "Overview": "Visão geral",
+    "Name": "Nome",
+    "Id": "ID",
+    "Owner": "Proprietário",
+    "Referral": "Indicação",
+    "ReferralFee": "Taxa de indicação",
+    "ActiveListings": "Anúncios ativos"
+  },
+  "Orders": {
+    "Heading": "Ordens",
+    "Sub": "Todas as ordens de venda feitas neste marketplace.",
+    "Empty": "Ainda não há ordens de venda",
+    "Amount": {
+      "Bid": "Lance atual",
+      "Reserve": "Preço de reserva"
+    },
+    "Buy": "Fazer Pedido de Compra",
+    "Table": {
+      "Nft": "NFT",
+      "Type": "Tipo",
+      "Seller": "Vendedor",
+      "Ends": "Termina",
+      "Status": "Status",
+      "Price": "Preço",
+      "Action": "Ação"
+    },
+    "Status": {
+      "Open": "Aberta",
+      "Expired": "Expirada",
+      "Sold": "Vendida",
+      "Canceled": "Cancelada"
+    },
+    "Type": {
+      "BuyItNow": "Compre já",
+      "Auction": "Leilão"
+    },
+    "Ends": {
+      "FutureMinute_one": "em {{count}} minuto",
+      "FutureMinute_other": "em {{count}} minutos",
+      "FutureHour_one": "em {{count}} hora",
+      "FutureHour_other": "em {{count}} horas",
+      "FutureDay_one": "em {{count}} dia",
+      "FutureDay_other": "em {{count}} dias",
+      "PastMinute_one": "há {{count}} minuto",
+      "PastMinute_other": "há {{count}} minutos",
+      "PastHour_one": "há {{count}} hora",
+      "PastHour_other": "há {{count}} horas",
+      "PastDay_one": "há {{count}} dia",
+      "PastDay_other": "há {{count}} dias"
+    },
+    "Card": {
+      "Ended": "Terminou"
+    },
+    "Common": {
+      "CopySeller": "Copiar endereço do vendedor",
+      "SellerCopied": "Endereço do vendedor copiado"
+    }
+  }
 }

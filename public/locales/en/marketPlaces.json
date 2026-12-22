@@ -1,12 +1,89 @@
 {
-  "Name": "name",
-  "OwnerAddress": "Owner Address",
-  "ReferralAddress": "Referral Address",
-  "ReferralPercentage": "Referral Percentage",
-  "ListOfMarketplaces": "List of Marketplaces",
   "Marketplaces": "Marketplaces",
-  "MarketplaceDetails": "Marketplace Details",
-  "MarketplaceType": "Marketplace {{type}}",
-  "ButtonMarketplace": "Place Buy Order",
-  "NoOrders": "No sell orders yet"
+  "Table": {
+    "Marketplace": "Marketplace",
+    "Id": "ID",
+    "Owner": "Owner",
+    "Referral": "Referral",
+    "ReferralFee": "Referral fee",
+    "ActiveListings": "Active listings"
+  },
+  "List": {
+    "SummaryAria": "Marketplace statistics",
+    "Marketplaces": "Marketplaces",
+    "MarketplacesSub": "registered on KleverChain",
+    "ActiveListings": "Active listings",
+    "ActiveListingsSub": "open orders across all marketplaces",
+    "OwnerBadge": "Owner",
+    "OwnerBadgeHint": "This referral address is also the owner"
+  },
+  "Common": {
+    "CopyId": "Copy marketplace ID",
+    "IdCopied": "Marketplace ID copied to clipboard",
+    "CopyOwner": "Copy owner address",
+    "OwnerCopied": "Owner address copied to clipboard",
+    "CopyReferral": "Copy referral address",
+    "ReferralCopied": "Referral address copied to clipboard"
+  },
+  "Detail": {
+    "Title": "Marketplace Details",
+    "Aria": "Marketplace overview",
+    "Overview": "Overview",
+    "Name": "Name",
+    "Id": "ID",
+    "Owner": "Owner",
+    "Referral": "Referral",
+    "ReferralFee": "Referral fee",
+    "ActiveListings": "Active listings"
+  },
+  "Orders": {
+    "Heading": "Orders",
+    "Sub": "Every sell order placed through this marketplace.",
+    "Empty": "No sell orders yet",
+    "Amount": {
+      "Bid": "Current bid",
+      "Reserve": "Reserve price"
+    },
+    "Buy": "Place Buy Order",
+    "Table": {
+      "Nft": "NFT",
+      "Type": "Type",
+      "Seller": "Seller",
+      "Ends": "Ends",
+      "Status": "Status",
+      "Price": "Price",
+      "Action": "Action"
+    },
+    "Status": {
+      "Open": "Open",
+      "Expired": "Expired",
+      "Sold": "Sold",
+      "Canceled": "Canceled"
+    },
+    "Type": {
+      "BuyItNow": "Buy it now",
+      "Auction": "Auction"
+    },
+    "Ends": {
+      "FutureMinute_one": "in {{count}} minute",
+      "FutureMinute_other": "in {{count}} minutes",
+      "FutureHour_one": "in {{count}} hour",
+      "FutureHour_other": "in {{count}} hours",
+      "FutureDay_one": "in {{count}} day",
+      "FutureDay_other": "in {{count}} days",
+      "PastMinute_one": "{{count}} minute ago",
+      "PastMinute_other": "{{count}} minutes ago",
+      "PastHour_one": "{{count}} hour ago",
+      "PastHour_other": "{{count}} hours ago",
+      "PastDay_one": "{{count}} day ago",
+      "PastDay_other": "{{count}} days ago"
+    },
+    "Card": {
+      "Ended": "Ended"
+    },
+    "Common": {
+      "CopySeller": "Copy seller address",
+      "SellerCopied": "Seller address copied to clipboard"
+    }
+  }
 }

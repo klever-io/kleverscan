@@ -9,8 +9,12 @@ import { toast } from 'react-toastify';
 import {
   canBroadcastMultisign,
   hasSignatures,
+  isAlreadySignedError,
+  isMultisigPendingError,
   mergeCosignature,
   MULTISIGN_ALREADY_SIGNED_ERROR,
+  MULTISIGN_PENDING_JSON_MESSAGE,
+  MULTISIGN_PENDING_MESSAGE,
   MULTISIGN_UNSIGNED_ERROR,
   multisignPostErrorMessage,
 } from '@/utils/multisign';
@@ -269,7 +273,10 @@ export const ButtonsComponent: React.FC<
             tries: 1,
           });
 
-          if (multiSignRes?.error) {
+          const alreadyHeld =
+            merged !== null && isAlreadySignedError(multiSignRes?.error);
+
+          if (multiSignRes?.error && !alreadyHeld) {
             toast.error(multisignPostErrorMessage(multiSignRes.error, true));
             return;
           }
@@ -280,6 +287,15 @@ export const ButtonsComponent: React.FC<
         toast.success('Transaction signed successfully');
       }
     } catch (error) {
+      if (isMultisigPendingError(error)) {
+        if (multiSignData?.fromJSON) {
+          toast.success(MULTISIGN_PENDING_JSON_MESSAGE);
+        } else {
+          toast.success(MULTISIGN_PENDING_MESSAGE);
+          refetchMultisignData();
+        }
+        return;
+      }
       toast.error('Something went wrong, please try again');
     } finally {
       setSignBcastTransaction(false);

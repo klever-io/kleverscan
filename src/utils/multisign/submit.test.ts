@@ -1,6 +1,11 @@
 import api from '@/services/api';
 import { Transaction } from '@klever/connect';
-import { MULTISIGN_STALE_NONCE_ERROR, MULTISIGN_UNSIGNED_ERROR } from '.';
+import {
+  MULTISIGN_PENDING_JSON_MESSAGE,
+  MULTISIGN_PENDING_MESSAGE,
+  MULTISIGN_STALE_NONCE_ERROR,
+  MULTISIGN_UNSIGNED_ERROR,
+} from '.';
 import { submitMultisignTx } from './submit';
 
 jest.mock('@klever/connect', () => ({
@@ -21,6 +26,12 @@ const unsignedTx = { txHash: 'abc123', result: { RawData } };
 const walletReturning = (json: unknown) => ({
   signTransaction: jest.fn().mockResolvedValue({ toJSON: () => json }),
 });
+
+const walletRejecting = (message: string) => ({
+  signTransaction: jest.fn().mockRejectedValue(new Error(message)),
+});
+
+const PENDING_REJECTION = 'Failed to sign transaction: MULTISIG_PENDING';
 
 afterEach(() => jest.restoreAllMocks());
 
@@ -116,6 +127,60 @@ describe('submitMultisignTx to the Multisign service', () => {
     });
 
     expect(result).toEqual({ ok: false, message: MULTISIGN_STALE_NONCE_ERROR });
+  });
+});
+
+describe('submitMultisignTx when the wallet hands the transaction to Multisign itself', () => {
+  it.each([
+    [false, true, MULTISIGN_PENDING_MESSAGE],
+    [true, true, MULTISIGN_PENDING_JSON_MESSAGE],
+  ])(
+    'succeeds without posting or a file when it still waits for signers (download: %s)',
+    async (downloadJSON, signTx, message) => {
+      const result = await submitMultisignTx({
+        wallet: walletRejecting(PENDING_REJECTION),
+        unsignedTx,
+        address: 'klv1sender',
+        downloadJSON,
+        signTx,
+      });
+
+      expect(result).toEqual({ ok: true, message });
+      expect(mockedPost).not.toHaveBeenCalled();
+    },
+  );
+
+  it('succeeds when the service already holds every signature it is sent', async () => {
+    mockedPost.mockResolvedValue({
+      data: null,
+      error: 'address has already signed this transaction',
+    });
+
+    const result = await submitMultisignTx({
+      wallet: walletReturning({ RawData, Signature: ['c2ln', 'b3RoZXI='] }),
+      unsignedTx,
+      address: 'klv1sender',
+      downloadJSON: false,
+      signTx: true,
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      message: 'Transaction built and signed',
+    });
+  });
+
+  it('still throws when the user rejects in the wallet', async () => {
+    await expect(
+      submitMultisignTx({
+        wallet: walletRejecting('Failed to sign transaction: Unknown error'),
+        unsignedTx,
+        address: 'klv1sender',
+        downloadJSON: false,
+        signTx: true,
+      }),
+    ).rejects.toThrow('Unknown error');
+    expect(mockedPost).not.toHaveBeenCalled();
   });
 });
 

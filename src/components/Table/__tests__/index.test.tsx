@@ -131,6 +131,7 @@ const makeProps = (
     MobileCard?: ITable['MobileCard'];
     requestReady?: boolean;
     interval?: number;
+    emptyMessage?: string;
   } = {},
 ): ITable => ({
   type: 'accounts',
@@ -154,6 +155,7 @@ const makeProps = (
   MobileCard: options.MobileCard,
   requestReady: options.requestReady,
   interval: options.interval,
+  emptyMessage: options.emptyMessage,
 });
 
 const renderTable = (ui: React.ReactElement) => {
@@ -457,5 +459,147 @@ describe('Table manual triggers', () => {
     await waitFor(() =>
       expect(request.mock.calls.length).toBeGreaterThan(before),
     );
+  });
+});
+
+describe('Table loading shape props', () => {
+  const realMatchMedia = window.matchMedia;
+  const never = () => new Promise<never>(() => undefined);
+
+  const setBelowBreakpoint = (matches: boolean): void => {
+    window.matchMedia = ((media: string) => ({
+      media,
+      matches,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as unknown as typeof window.matchMedia;
+  };
+
+  const CardSkeletonStub: React.FC<{ index: number }> = ({ index }) => (
+    <div data-testid="card-skeleton">{`skeleton:${index}`}</div>
+  );
+  const CardStub: ITable['MobileCard'] = ({ item }) => (
+    <div data-testid="mobile-card">{`card:${item.id}`}</div>
+  );
+
+  afterEach(() => {
+    window.matchMedia = realMatchMedia;
+  });
+
+  it('draws limit card skeletons instead of generic rows while pending with cards', async () => {
+    setBelowBreakpoint(true);
+    renderTable(
+      <Table
+        {...makeProps(never, {
+          cardBreakpoint: 1240,
+          MobileCard: CardStub,
+        })}
+        MobileCardSkeleton={CardSkeletonStub}
+      />,
+    );
+
+    expect(await screen.findAllByTestId('card-skeleton')).toHaveLength(10);
+    expect(screen.getByText('skeleton:3')).toBeInTheDocument();
+    expect(screen.queryByTestId('skeleton')).toBeNull();
+  });
+
+  it('keeps the generic loading rows when no card skeleton is given', async () => {
+    setBelowBreakpoint(true);
+    renderTable(
+      <Table
+        {...makeProps(never, {
+          cardBreakpoint: 1240,
+          MobileCard: CardStub,
+        })}
+      />,
+    );
+
+    expect(await screen.findAllByTestId('skeleton')).toHaveLength(40);
+    expect(screen.queryByTestId('card-skeleton')).toBeNull();
+  });
+
+  it('keeps the generic loading rows on desktop even with a card skeleton', async () => {
+    setBelowBreakpoint(false);
+    renderTable(
+      <Table
+        {...makeProps(never, { cardBreakpoint: 1240, MobileCard: CardStub })}
+        MobileCardSkeleton={CardSkeletonStub}
+      />,
+    );
+
+    expect(await screen.findAllByTestId('skeleton')).toHaveLength(40);
+    expect(screen.queryByTestId('card-skeleton')).toBeNull();
+  });
+
+  it('sizes the single bar per column from skeletonWidths, defaults elsewhere', async () => {
+    renderTable(
+      <Table
+        {...makeProps(never)}
+        singleLineSkeleton
+        skeletonWidths={['55%']}
+      />,
+    );
+
+    const bars = await screen.findAllByTestId('skeleton');
+    expect(bars).toHaveLength(20);
+    expect(bars[0]).toHaveStyle({ width: '55%' });
+    expect(bars[1]).toHaveStyle({ width: '40%' });
+  });
+
+  it('keeps the 70% and 40% bars without skeletonWidths', async () => {
+    renderTable(<Table {...makeProps(never)} singleLineSkeleton />);
+
+    const bars = await screen.findAllByTestId('skeleton');
+    expect(bars[0]).toHaveStyle({ width: '70%' });
+    expect(bars[1]).toHaveStyle({ width: '40%' });
+  });
+});
+
+describe('Table empty message', () => {
+  const GENERIC = 'Oops! Apparently no data here.';
+  const quiet = () => jest.spyOn(console, 'error').mockImplementation();
+  afterEach(() => jest.restoreAllMocks());
+
+  it('keeps the generic text and Retry when no message is given', async () => {
+    const request = jest.fn(async () => makeResponse([]));
+    renderTable(<Table {...makeProps(request, {})} />);
+    expect(await screen.findByTestId('table-empty')).toHaveTextContent(GENERIC);
+    expect(screen.getByText('Retry')).toBeInTheDocument();
+  });
+
+  it('shows the message without Retry for an empty successful answer', async () => {
+    const request = jest.fn(async () => makeResponse([]));
+    renderTable(
+      <Table {...makeProps(request, { emptyMessage: 'Nothing here yet' })} />,
+    );
+    const empty = await screen.findByTestId('table-empty');
+    expect(empty).toHaveTextContent('Nothing here yet');
+    expect(empty).not.toHaveTextContent(GENERIC);
+    expect(screen.queryByText('Retry')).toBeNull();
+  });
+
+  it('keeps the generic text and Retry when the request throws', async () => {
+    quiet();
+    const request = jest.fn(async () => {
+      throw new Error('stubbed failure');
+    });
+    renderTable(
+      <Table {...makeProps(request, { emptyMessage: 'Nothing here yet' })} />,
+    );
+    expect(await screen.findByTestId('table-empty')).toHaveTextContent(GENERIC);
+    expect(screen.getByText('Retry')).toBeInTheDocument();
+    expect(screen.queryByText('Nothing here yet')).toBeNull();
+  });
+
+  it('keeps the generic text and Retry when the answer carries an error', async () => {
+    const request = jest.fn(async () => ({
+      ...makeResponse([]),
+      error: 'stubbed failure',
+    }));
+    renderTable(
+      <Table {...makeProps(request, { emptyMessage: 'Nothing here yet' })} />,
+    );
+    expect(await screen.findByTestId('table-empty')).toHaveTextContent(GENERIC);
+    expect(screen.getByText('Retry')).toBeInTheDocument();
   });
 });

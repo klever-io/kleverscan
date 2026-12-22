@@ -111,6 +111,12 @@ export interface ITable<TCard = Record<string, never>> {
   /** Column indexes whose loading bar hugs the right edge, matching a skin
    *  that right-aligns those cells; default all-left, as unskinned tables. */
   rightAlignedSkeletonColumns?: number[];
+  /** Loading twin of `MobileCard`, drawn `limit` times while pending and
+   *  cards are shown; without it the generic loading rows stand in. */
+  MobileCardSkeleton?: React.ComponentType<{ index: number }>;
+  /** Width of the single loading bar per column (index = column); a column it
+   *  does not cover keeps the default widths. */
+  skeletonWidths?: string[];
   /**
    * Viewport width under which the rows render as `MobileCard` instead of as
    * table rows, for a table whose row needs more width than the shared tablet
@@ -129,6 +135,9 @@ export interface ITable<TCard = Record<string, never>> {
    * on a throttled connection).
    */
   requestReady?: boolean;
+  /** Shown instead of the generic empty state when the request succeeded with
+   *  no rows; a failed request keeps the generic text and its Retry. */
+  emptyMessage?: string;
 }
 
 /** Floor for a loading bar, so a narrow column gets a placeholder rather than
@@ -165,8 +174,11 @@ const Table = <TCard,>({
   mobileCardProps,
   singleLineSkeleton = false,
   rightAlignedSkeletonColumns = [],
+  MobileCardSkeleton,
+  skeletonWidths,
   cardBreakpoint,
   requestReady = true,
+  emptyMessage,
 }: PropsWithChildren<ITable<TCard>>) => {
   const router = useRouter();
   const { isMobile, isTablet } = useMobile();
@@ -197,13 +209,13 @@ const Table = <TCard,>({
         return responseFormatted;
       }
 
-      return { items: [], totalPages: 0, perPage: 0 };
+      return { items: [], totalPages: 0, perPage: 0, failed: true };
     } catch (error) {
       // React Query rejects an undefined result outright ("data is
       // undefined") instead of storing it, so a failed request would land the
       // table in an error state; an empty page shows the empty state.
       console.error(error);
-      return { items: [], totalPages: 0, perPage: 0 };
+      return { items: [], totalPages: 0, perPage: 0, failed: true };
     }
   };
 
@@ -242,6 +254,7 @@ const Table = <TCard,>({
   /* `enabled: false` reports isLoading false, not true, so without this the
      held state would fall through to the empty state instead of the rows. */
   const pending = isLoading || !requestReady;
+  const showCustomEmpty = !!emptyMessage && !response?.failed;
 
   /* Manual triggers pierce `enabled`: react-query's refetch() fetches a
      disabled query too, so the refresh icon and the page-change effect ran
@@ -398,7 +411,14 @@ const Table = <TCard,>({
               </TableRow>
             )}
 
-          {pending && (
+          {pending && showCards && MobileCardSkeleton && (
+            <>
+              {Array.from({ length: limit }, (_, index) => (
+                <MobileCardSkeleton key={String(index)} index={index} />
+              ))}
+            </>
+          )}
+          {pending && !(showCards && MobileCardSkeleton) && (
             <>
               {Array(limit)
                 .fill(limit)
@@ -437,7 +457,10 @@ const Table = <TCard,>({
                               />
                             )}
                             <Skeleton
-                              width={index2 === 0 ? '70%' : '40%'}
+                              width={
+                                skeletonWidths?.[index2] ??
+                                (index2 === 0 ? '70%' : '40%')
+                              }
                               containerCustomStyles={{
                                 minWidth: SKELETON_MIN_WIDTH,
                                 ...(rightAlignedSkeletonColumns.includes(index2)
@@ -521,15 +544,21 @@ const Table = <TCard,>({
             requestReady &&
             (!response?.items || response?.items?.length === 0) && (
               <TableEmptyData>
-                <RetryContainer
-                  onClick={refetchWhenReady}
-                  $loading={isFetching}
-                >
-                  <span>Retry</span>
-                  <IoReloadSharp size={20} />
-                </RetryContainer>
+                {showCustomEmpty ? null : (
+                  <RetryContainer
+                    onClick={refetchWhenReady}
+                    $loading={isFetching}
+                  >
+                    <span>Retry</span>
+                    <IoReloadSharp size={20} />
+                  </RetryContainer>
+                )}
                 <EmptyRow {...props} data-testid="table-empty">
-                  <p>Oops! Apparently no data here.</p>
+                  <p>
+                    {showCustomEmpty
+                      ? emptyMessage
+                      : 'Oops! Apparently no data here.'}
+                  </p>
                 </EmptyRow>
               </TableEmptyData>
             )}

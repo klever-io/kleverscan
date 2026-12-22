@@ -608,9 +608,11 @@ const buildTransaction = async (
     return { ...contract.payload, contractType: contract.type };
   });
 
-  const nonce = options?.nonce
-    ? options.nonce
-    : (await getNonce())?.data?.nonce || 0;
+  // 0 is a real nonce (an account that never sent); only undefined means unset.
+  const nonce =
+    options?.nonce !== undefined
+      ? options.nonce
+      : (await getNonce())?.data?.nonce || 0;
 
   const permID = options?.permID || 0;
 

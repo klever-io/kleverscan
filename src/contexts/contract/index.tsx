@@ -440,9 +440,11 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
           route: `address/${senderAccount}`,
           service: Service.NODE,
         });
-        if (!senderData.error) {
-          nonce = senderData.data.account.Nonce || 0;
+        // Without it the build would fall back to the wallet's own nonce.
+        if (senderData.error) {
+          throw new Error('Could not load the nonce of the sender account');
         }
+        nonce = senderData.data.account.Nonce || 0;
       }
 
       const unsignedTx = await buildTransaction(

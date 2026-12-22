@@ -347,15 +347,34 @@ describe('buildTransaction', () => {
     });
   });
 
-  it('ignores a nonce of 0 and fetches one instead', async () => {
-    // current behaviour, see F1
+  it('uses a given nonce of 0 without fetching one', async () => {
+    // Only the send is queued: a nonce fetch would eat it and the send would throw.
+    fetchMock.mockResolvedValueOnce(jsonOf(sendResponse));
+
+    await buildTransaction(contracts, [], { nonce: 0, sender: 'klv1other' });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://node.test/transaction/send',
+    );
+    expect(sentBody()).toMatchObject({ nonce: 0, sender: 'klv1other' });
+  });
+
+  it('fetches the wallet nonce when the nonce option is undefined', async () => {
     fetchMock
       .mockResolvedValueOnce(jsonOf({ data: { nonce: 9 } }))
       .mockResolvedValueOnce(jsonOf(sendResponse));
 
-    await buildTransaction(contracts, [], { nonce: 0 });
+    await buildTransaction(contracts, [], {
+      nonce: undefined,
+      sender: 'klv1me',
+      permID: 2,
+    });
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://node.test/address/klv1me/nonce',
+    );
     expect(sentBody().nonce).toBe(9);
   });
 

@@ -10,6 +10,9 @@ import { createRoot, Root } from 'react-dom/client';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mockSetWarningOpen = jest.fn();
+const mockSetShowPayloadOpen = jest.fn();
+let mockQueue: { elementId: number }[] = [];
+let mockWalletMissing = false;
 
 jest.mock('@/components/Contract/utils', () => ({
   buildTransaction: jest.fn(),
@@ -63,23 +66,25 @@ jest.mock('@/contexts/extension', () => ({
     extensionInstalled: true,
     walletAddress: 'klv1wallet',
     setOpenDrawer: jest.fn(),
-    wallet: {
-      signTransaction: jest.fn(async () => ({})),
-      broadcastTransactions: jest.fn(async () => ['hash']),
-    },
+    wallet: mockWalletMissing
+      ? null
+      : {
+          signTransaction: jest.fn(async () => ({})),
+          broadcastTransactions: jest.fn(async () => ['hash']),
+        },
   }),
 }));
 jest.mock('@/contexts/contract/modals', () => ({
   useModal: () => ({
     setWarningOpen: mockSetWarningOpen,
-    setShowPayloadOpen: jest.fn(),
+    setShowPayloadOpen: mockSetShowPayloadOpen,
     warningOpen: true,
     showPayloadOpen: false,
   }),
 }));
 jest.mock('@/contexts/contract/multicontract', () => ({
   useMulticontract: () => ({
-    queue: [],
+    queue: mockQueue,
     totalFees: 0,
     selectedContractType: 'TransferContract',
   }),
@@ -96,12 +101,16 @@ interface IQueuedForm {
   values: Record<string, unknown>;
   // false stands for react-hook-form validation that never calls onSubmit
   delivers: boolean;
+  // elementId of the queue item; the index when left out
+  id?: number;
 }
 
 let context: IContractContext;
 let root: Root;
 let container: HTMLDivElement;
 let forms: IQueuedForm[] = [];
+// context.broadcasting at the moment each form received its submit event
+let broadcastFlags: boolean[] = [];
 
 const Page: React.FC<{ count: number }> = ({ count }) => {
   context = useContract();
@@ -112,12 +121,13 @@ const Page: React.FC<{ count: number }> = ({ count }) => {
           key={index}
           onSubmit={event => {
             event.preventDefault();
+            broadcastFlags.push(context.broadcasting.current);
             if (forms[index].delivers) {
               context.handleSubmit(
                 forms[index].values,
                 '',
                 'TransferContract',
-                forms.length,
+                forms[index].id ?? index,
               );
             }
           }}
@@ -138,6 +148,7 @@ const settle = async () => {
 
 const mount = async (queued: IQueuedForm[], klvBalance = 1000000) => {
   forms = queued;
+  mockQueue = queued.map((item, index) => ({ elementId: item.id ?? index }));
   mockedGet.mockImplementation(async ({ route }: { route: string }) =>
     route === 'address/klv1wallet'
       ? { data: { account: { balance: klvBalance, assets: {} } }, error: '' }
@@ -157,6 +168,14 @@ const mount = async (queued: IQueuedForm[], klvBalance = 1000000) => {
 const broadcast = async () => {
   await act(async () => {
     await context.submitForms();
+  });
+  await settle();
+};
+
+// Enter in a field: the browser submits that one form, not the queue.
+const enter = async (index: number) => {
+  await act(async () => {
+    container.querySelectorAll('form')[index].requestSubmit();
   });
   await settle();
 };
@@ -181,6 +200,9 @@ const built = (values: Record<string, unknown>) => ({
 
 beforeEach(() => {
   mockSetWarningOpen.mockReset();
+  mockSetShowPayloadOpen.mockReset();
+  mockWalletMissing = false;
+  broadcastFlags = [];
   mockedBuild.mockReset().mockResolvedValue({ txHash: 'h', result: {} });
   mockedPrecisionParse.mockReset();
   mockedGet.mockReset();
@@ -292,5 +314,192 @@ describe('a queue submitted through submitForms', () => {
 
     expect(mockedBuild).toHaveBeenCalledTimes(1);
     expect(mockedBuild.mock.calls[0][0]).toEqual([built(big1), built(big2)]);
+  });
+});
+
+describe('one send after another', () => {
+  it('does not send the earlier payload of a form that fails on the retry', async () => {
+    await mount([
+      { values: f1, delivers: true },
+      { values: f2, delivers: false },
+    ]);
+    await broadcast();
+
+    forms[0].delivers = false;
+    forms[1].delivers = true;
+    await broadcast();
+
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
+
+  it('starts over after a send: one form submitted again builds nothing', async () => {
+    await mount([
+      { values: f1, delivers: true },
+      { values: f2, delivers: true },
+    ]);
+    await broadcast();
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+
+    await enter(1);
+
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends again once the earlier send has finished', async () => {
+    await mount([{ values: f1, delivers: true }]);
+
+    await broadcast();
+    await broadcast();
+
+    expect(mockedBuild).toHaveBeenCalledTimes(2);
+    expect(mockedBuild.mock.calls[1][0]).toEqual([built(f1)]);
+  });
+
+  it('sends once the wallet is back after an attempt without one', async () => {
+    mockWalletMissing = true;
+    await mount([{ values: f1, delivers: true }]);
+    await broadcast();
+    expect(mockedBuild).not.toHaveBeenCalled();
+
+    mockWalletMissing = false;
+    await mount([{ values: f1, delivers: true }]);
+    await broadcast();
+
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+    expect(mockedBuild.mock.calls[0][0]).toEqual([built(f1)]);
+  });
+
+  it('flags the forms it submits as a broadcast, and only those', async () => {
+    await mount([
+      { values: f1, delivers: false },
+      { values: f2, delivers: false },
+    ]);
+
+    await broadcast();
+    expect(broadcastFlags).toEqual([true, true]);
+
+    await enter(0);
+    expect(broadcastFlags).toEqual([true, true, false]);
+  });
+});
+
+describe('a form submitted on its own', () => {
+  it('builds nothing when form 1 of two is submitted twice', async () => {
+    await mount([
+      { values: f1, delivers: true },
+      { values: f2, delivers: true },
+    ]);
+
+    await enter(0);
+    await enter(0);
+
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
+
+  it('builds [f1, f2] in queue order when form 2 is parsed first', async () => {
+    await mount([
+      { values: f1, delivers: true },
+      { values: f2, delivers: true },
+    ]);
+    let finishFirst: () => void = () => undefined;
+    mockedPrecisionParse.mockImplementationOnce(
+      () => new Promise<void>(resolve => (finishFirst = resolve)),
+    );
+
+    await broadcast();
+    expect(mockedBuild).not.toHaveBeenCalled();
+    await act(async () => finishFirst());
+    await settle();
+
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+    expect(mockedBuild.mock.calls[0][0]).toEqual([built(f1), built(f2)]);
+  });
+
+  it('replaces the payload of a form submitted again with a corrected value', async () => {
+    const corrected = { amount: 10, receiver: 'klv1first' };
+    await mount([
+      { values: f1, delivers: true },
+      { values: f2, delivers: true },
+    ]);
+
+    await enter(0);
+    forms[0].values = corrected;
+    await enter(0);
+    await enter(1);
+
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+    expect(mockedBuild.mock.calls[0][0]).toEqual([built(corrected), built(f2)]);
+  });
+
+  it('does not send an item that was removed from the queue', async () => {
+    await mount([
+      { values: f1, delivers: true },
+      { values: f2, delivers: true },
+      { values: f3, delivers: true },
+    ]);
+    await enter(0);
+    await enter(2);
+    expect(mockedBuild).not.toHaveBeenCalled();
+
+    await mount([
+      { values: f1, delivers: true },
+      { values: f2, delivers: true },
+    ]);
+    await enter(1);
+
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+    expect(mockedBuild.mock.calls[0][0]).toEqual([built(f1), built(f2)]);
+  });
+
+  it('builds [f1] once when the only form is submitted again during the send', async () => {
+    await mount([{ values: f1, delivers: true }]);
+    let finishBuild: (value: unknown) => void = () => undefined;
+    mockedBuild.mockImplementationOnce(
+      () => new Promise(resolve => (finishBuild = resolve)),
+    );
+
+    await enter(0);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+    await enter(0);
+    await act(async () => finishBuild({ txHash: 'h', result: {} }));
+    await settle();
+
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+    expect(mockedBuild.mock.calls[0][0]).toEqual([built(f1)]);
+  });
+
+  it('sends a contract submitted without a queue item on its own', async () => {
+    await mount([{ values: f1, delivers: false }]);
+
+    await act(async () => {
+      await context.handleSubmit(f2, '', 'CreateAssetContract');
+    });
+    await settle();
+
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+    expect(mockedBuild.mock.calls[0][0]).toEqual([built(f2)]);
+  });
+});
+
+describe('the payload dialog of a queue', () => {
+  it('opens with [f1, f2] only once every form has delivered', async () => {
+    await mount([
+      { values: f1, delivers: true },
+      { values: f2, delivers: false },
+    ]);
+    context.showPayload.current = true;
+
+    await broadcast();
+    expect(mockSetShowPayloadOpen).not.toHaveBeenCalled();
+
+    forms[1].delivers = true;
+    await broadcast();
+
+    expect(mockSetShowPayloadOpen).toHaveBeenCalledTimes(1);
+    expect(context.payload).toEqual([
+      { type: 0, payload: f1, metadata: '' },
+      { type: 0, payload: f2, metadata: '' },
+    ]);
+    expect(mockedBuild).not.toHaveBeenCalled();
   });
 });

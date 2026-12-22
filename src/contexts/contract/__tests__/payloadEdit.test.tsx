@@ -79,7 +79,7 @@ jest.mock('@/contexts/contract/modals', () => ({
 }));
 jest.mock('@/contexts/contract/multicontract', () => ({
   useMulticontract: () => ({
-    queue: [],
+    queue: [{ elementId: 0 }],
     totalFees: 0,
     selectedContractType: 'TransferContract',
   }),
@@ -119,7 +119,7 @@ const openPayloadDialog = async (amount: number) => {
       { amount, receiver: 'klv1other' },
       'note',
       'TransferContract',
-      1,
+      0,
     );
   });
   return JSON.stringify(context.payload, null, '\t');
@@ -264,5 +264,16 @@ describe('a payload edited in the payload dialog', () => {
     });
     expect(error).toBeInstanceOf(TypeError);
     expect(mockedBuild).not.toHaveBeenCalled();
+  });
+
+  it('still sends a valid payload after an edit that was rejected', async () => {
+    const text = await openPayloadDialog(500);
+    await act(async () => {
+      await context.formSend({} as any).catch(() => undefined);
+    });
+
+    await sendFromDialog(text);
+
+    expect(builtAmounts()).toEqual([[500]]);
   });
 });

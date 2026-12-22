@@ -30,7 +30,6 @@ export interface IFilter extends React.InputHTMLAttributes<HTMLInputElement> {
   zIndex?: number;
   collection?: ICollectionList;
   claimSelectedType?: IStakingRewards;
-  isDisabled?: boolean;
   isModal?: boolean;
   selectedBucket?: string;
   error?: boolean;
@@ -55,7 +54,6 @@ const Select: React.FC<PropsWithChildren<IFilter>> = ({
   zIndex,
   collection,
   claimSelectedType,
-  isDisabled,
   selectedBucket,
   error,
   loading,

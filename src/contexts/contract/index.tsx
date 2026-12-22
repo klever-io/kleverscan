@@ -12,7 +12,6 @@ import {
   IAssetResponse,
   IAssetsResponse,
   ICollectionList,
-  IFormData,
   INodeAccountResponse,
   Service,
 } from '@/types/index';
@@ -64,7 +63,6 @@ interface IFormPayload {
 
 export interface IContractContext {
   txLoading: boolean;
-  showAdvancedOpts: boolean;
   txHash: string | null;
   showPayload: React.MutableRefObject<boolean>;
   isMultisig: React.MutableRefObject<boolean>;
@@ -76,12 +74,12 @@ export interface IContractContext {
   permID: number;
   senderAccount: string;
   ignoreCheckAmount: React.MutableRefObject<boolean>;
+  broadcasting: React.MutableRefObject<boolean>;
   multisignExport: IMultisignExport | null;
   setMultisignExport: React.Dispatch<
     React.SetStateAction<IMultisignExport | null>
   >;
   setTxLoading: React.Dispatch<React.SetStateAction<boolean>>;
-  setShowAdvancedOpts: React.Dispatch<React.SetStateAction<boolean>>;
   setTxHash: React.Dispatch<React.SetStateAction<string | null>>;
   setContractOptions: React.Dispatch<React.SetStateAction<IContractOption[]>>;
   setPayload: React.Dispatch<React.SetStateAction<any>>;
@@ -95,7 +93,7 @@ export interface IContractContext {
     contractValues: any,
     metadata: string,
     contractType: string,
-    queueLength: number,
+    elementId?: number,
   ) => Promise<void>;
   submitForms: () => Promise<void>;
 }
@@ -104,7 +102,6 @@ export const Contract = createContext({} as IContractContext);
 export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
   const [txLoading, setTxLoading] = useState<boolean>(false);
   const [txHash, setTxHash] = useState<string | null>(null);
-  const [showAdvancedOpts, setShowAdvancedOpts] = useState(false);
   const [contractOptions, setContractOptions] =
     useState<IContractOption[]>(allContractOptions);
   const [payload, setPayload] = useState<any>({});
@@ -116,6 +113,12 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
   const downloadJSON = useRef(false);
   const signTxMultiSign = useRef(false);
   const formsData = useRef<IFormPayload[]>([] as IFormPayload[]);
+  // One payload per queue item, by elementId: a form that submits again
+  // replaces its own.
+  const collected = useRef(new Map<number, IFormPayload>());
+  const sending = useRef(false);
+  // True only while submitForms submits every form of the queue.
+  const broadcasting = useRef(false);
   const ignoreCheckAmount = useRef(false);
   const kdaFee = useRef<ICollectionList>({} as ICollectionList);
   // Balances of each account getAssets loaded, by address.
@@ -123,6 +126,8 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
   const [permID, setPermID] = useState<number>(0);
 
   const { queue, totalFees, selectedContractType } = useMulticontract();
+  const currentQueue = useRef(queue);
+  currentQueue.current = queue;
 
   const { setWarningOpen, setShowPayloadOpen } = useModal();
 
@@ -342,10 +347,16 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
 
     // A form that failed on an earlier attempt left the others' payloads behind.
     formsData.current = [];
+    collected.current.clear();
     const allForms = document.querySelectorAll('form');
-    allForms.forEach((form: HTMLFormElement) => {
-      form.requestSubmit();
-    });
+    broadcasting.current = true;
+    try {
+      allForms.forEach((form: HTMLFormElement) => {
+        form.requestSubmit();
+      });
+    } finally {
+      broadcasting.current = false;
+    }
   };
 
   const { data: assetsList, refetch: refetchAssetsList } = useQuery({
@@ -399,7 +410,7 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     return false;
   };
 
-  const formSend = async (payload?: IFormPayload[]) => {
+  const sendForms = async (payload?: IFormPayload[]) => {
     // An edited payload replaces the collected one, also for "Continue anyway".
     if (payload) formsData.current = payload;
     const formPayloads = formsData.current;
@@ -508,28 +519,26 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
   const resetFormsData = () => {
     ignoreCheckAmount.current = false;
     formsData.current = [];
+    collected.current.clear();
     setTxLoading(false);
   };
 
-  const parsePayload = (
-    data: IFormData,
-    metadata: string,
-    contractType: string,
-  ) => {
-    formsData.current = [
-      ...(formsData.current || []),
-      {
-        type: getType(contractType),
-        payload: data,
-        metadata,
-      },
-    ];
+  // Enter in a field can submit the form again while the wallet still signs.
+  const formSend = async (payload?: IFormPayload[]) => {
+    if (sending.current) return;
+    sending.current = true;
+    try {
+      await sendForms(payload);
+    } finally {
+      sending.current = false;
+    }
   };
+
   const handleSubmit = async (
     contractValues: any,
     metadata: string,
     contractType: string,
-    queueLength: number,
+    elementId?: number,
   ) => {
     setTxLoading(true);
 
@@ -552,17 +561,32 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
       return;
     }
 
-    parsePayload(payload, metadata, contractType);
+    const formPayload: IFormPayload = {
+      type: getType(contractType),
+      payload,
+      metadata,
+    };
+
+    if (elementId === undefined) {
+      // A wizard sends its one contract outside the queue.
+      formsData.current = [formPayload];
+    } else {
+      collected.current.set(elementId, formPayload);
+      const ids = currentQueue.current.map(item => item.elementId);
+      // Nothing is shown or sent until every item of the queue has delivered.
+      if (!ids.length || !ids.every(id => collected.current.has(id))) {
+        setTxLoading(false);
+        return;
+      }
+      formsData.current = ids.map(
+        id => collected.current.get(id) as IFormPayload,
+      );
+    }
 
     if (showPayload.current) {
       setShowPayloadOpen(true);
       setPayload(formsData.current);
       setTxLoading(false);
-    } else if (queueLength > 1) {
-      setTxLoading(false);
-      if (formsData.current.length === queueLength) {
-        formSend();
-      }
     } else {
       formSend();
     }
@@ -573,8 +597,6 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     setTxLoading,
     txHash,
     setTxHash,
-    showAdvancedOpts,
-    setShowAdvancedOpts,
     getAssets,
     getKAssets,
     showPayload,
@@ -595,6 +617,7 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     senderAccount,
     setSenderAccount,
     ignoreCheckAmount,
+    broadcasting,
     multisignExport,
     setMultisignExport,
   };

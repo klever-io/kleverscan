@@ -68,7 +68,7 @@ jest.mock('@/contexts/contract/modals', () => ({
 }));
 jest.mock('@/contexts/contract/multicontract', () => ({
   useMulticontract: () => ({
-    queue: [],
+    queue: mockQueue,
     totalFees: mockTotalFees,
     selectedContractType: 'TransferContract',
   }),
@@ -94,20 +94,40 @@ const SMART_CONTRACT = 63;
 
 let context: IContractContext;
 let root: Root;
+let mockQueue: { elementId: number }[] = [];
+let submitted = 0;
 
 const Capture: React.FC = () => {
   context = useContract();
   return null;
 };
 
+const mountProvider = () =>
+  act(() => {
+    root.render(
+      <ContractProvider>
+        <Capture />
+      </ContractProvider>,
+    );
+  });
+
+// Each call is the next form of a queue of queueLength items.
 const submit = async (
   values: any,
   contractType = 'TransferContract',
   queueLength = 1,
 ) => {
-  act(() => context.setShowAdvancedOpts(v => !v)); // re-render to pick up the mocks
+  mockQueue = Array.from({ length: queueLength }, (_, elementId) => ({
+    elementId,
+  }));
+  mountProvider(); // re-render to pick up the mocks
   await act(async () => {
-    await context.handleSubmit(values, '', contractType, queueLength);
+    await context.handleSubmit(
+      values,
+      '',
+      contractType,
+      submitted++ % queueLength,
+    );
   });
 };
 
@@ -139,7 +159,7 @@ const accountFetches = () =>
 // Loads an account through getAssets, as the page does before a submit.
 const fetchAccount = async (account: any, response?: any) => {
   serveAccount(() => account, response);
-  act(() => context.setShowAdvancedOpts(v => !v));
+  mountProvider();
   await act(async () => {
     await context.getAssets();
   });
@@ -158,13 +178,9 @@ beforeEach(() => {
   mockedToastError.mockClear();
   const container = document.createElement('div');
   root = createRoot(container);
-  act(() => {
-    root.render(
-      <ContractProvider>
-        <Capture />
-      </ContractProvider>,
-    );
-  });
+  mockQueue = [];
+  submitted = 0;
+  mountProvider();
   act(() => context.setSenderAccount('klv1wallet'));
   serveAccount(listedAccount);
 });
@@ -656,7 +672,7 @@ describe('balances per sender', () => {
         ? { data: { account: accounts[route.slice(8)] }, error: '' }
         : { data: { assets: [] }, error: '' },
     );
-    act(() => context.setShowAdvancedOpts(v => !v));
+    mountProvider();
     const getAssetsOfWallet = context.getAssets;
     act(() => context.setSenderAccount('klv1other'));
     await act(async () => {

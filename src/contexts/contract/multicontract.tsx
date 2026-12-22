@@ -183,9 +183,7 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
         contract: contract,
       };
 
-      setQueryAndRouter(newQuery, router, {
-        clearQuery: true,
-      });
+      setQueryAndRouter(newQuery, router);
     }
   };
 

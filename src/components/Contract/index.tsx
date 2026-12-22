@@ -2,11 +2,9 @@ import FeeValue from '@/components/Contract/FeeValue';
 import { useContract } from '@/contexts/contract';
 import { useFees } from '@/contexts/contract/fees';
 import { IQueue, useMulticontract } from '@/contexts/contract/multicontract';
-import { setQueryAndRouter } from '@/utils';
 import { useForceUpdate } from '@/utils/hooks';
 import * as clipboard from 'clipboard-polyfill';
 import Link from 'next/link';
-import { useRouter } from 'next/router';
 import React, { PropsWithChildren, useEffect, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { FormProvider, useForm } from 'react-hook-form';
@@ -101,18 +99,17 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
     isMultisig,
     contractOptions,
     payload,
+    broadcasting,
   } = useContract();
 
   const {
     setSelectedContractAndQuery,
     queue,
-    isMultiContract,
     clearQuery,
     isModal,
     setCollection,
   } = useMulticontract();
   const { getKappFee } = useFees();
-  const router = useRouter();
   const forceUpdate = useForceUpdate();
 
   const currentContract = queue.find(
@@ -140,25 +137,21 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
     }
   }, [loading]);
 
-  useEffect(() => {
-    if (!isMultiContract && router.isReady && !router.query) {
-      setQueryAndRouter(
-        {
-          contract: currentContract?.contractType,
-          contractDetails: JSON.stringify(formMethods.getValues()),
-        },
-        router,
-      );
-    }
-  }, [isMultiContract, router.isReady]);
-
   const handleFormSubmit = async (data: any) => {
     await handleSubmit(
       data,
       currentContract?.metadata || '',
       currentContract?.contractType,
-      queue.length,
+      elementId,
     );
+  };
+
+  // Enter in a field submits that one form: a queue is only sent as a whole.
+  const blockLoneSubmit = (event: React.FormEvent) => {
+    if (queue.length > 1 && !broadcasting.current) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
   };
 
   // reset({}) falls back to the previous default values (a shared link's),
@@ -170,7 +163,14 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
   };
 
   const handleClear = () => {
-    formMethods.reset({});
+    // reset() also empties the inputs, but restores the defaults (a shared
+    // link's): the second reset drops those as well.
+    formMethods.reset();
+    formMethods.reset(
+      Object.fromEntries(
+        Object.keys(formMethods.getValues()).map(name => [name, undefined]),
+      ),
+    );
     clearAsset();
     clearQuery();
     forceUpdate();
@@ -222,7 +222,7 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
     ];
 
   return (
-    <Container>
+    <Container onSubmitCapture={blockLoneSubmit}>
       {(!isModal || description) && (
         <TypeCard>
           {!isModal && (
@@ -234,7 +234,6 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
                   item => item.value === currentContract?.contractType,
                 )}
                 onChange={changeHandler}
-                isDisabled={true}
                 title={'Contract'}
                 zIndex={5}
                 isModal={false}

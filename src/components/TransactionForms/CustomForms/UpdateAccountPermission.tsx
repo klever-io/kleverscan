@@ -82,9 +82,7 @@ const UpdateAccountPermission: React.FC<PropsWithChildren<IContractProps>> = ({
 
   return (
     <FormBody onSubmit={handleSubmit(onSubmit)} key={formKey}>
-      <FormSection>
-        <PermissionsSection />
-      </FormSection>
+      <PermissionsSection />
     </FormBody>
   );
 };

@@ -1,6 +1,16 @@
-import { lighten, transparentize } from 'polished';
+import { transparentize } from 'polished';
 import { BsQuestionCircleFill } from 'react-icons/bs';
 import styled, { css } from 'styled-components';
+import {
+  accentText,
+  errorColor,
+  fieldSurface,
+  focusRing,
+  labelText,
+  mobileOnly,
+  primaryButton,
+  switchTrackColor,
+} from '../formKit';
 
 interface IProps {
   error?: boolean;
@@ -13,32 +23,17 @@ interface IProps {
   logoWarning?: boolean;
   paddingTop?: number;
   warning?: string;
+  $inline?: boolean;
 }
 
 interface ILabel {
   disabled?: boolean;
 }
 
-const defaultStyles = css`
-  width: 100%;
-
-  padding: 0.5rem 1rem;
-  border: 1px solid ${({ theme }) => theme.black20};
-  border-radius: 0.5rem;
-
-  color: ${({ theme }) => theme.darkText};
-
-  background-color: transparent;
-
-  box-shadow: unset;
-
-  font-weight: 500;
-
-  transition: all 0.1s ease-in-out;
-`;
+const defaultStyles = fieldSurface;
 
 export const StyledInput = styled.input<IProps>`
-  height: ${({ type }) => (type === 'hidden' ? 0 : 3)}rem;
+  height: ${({ type }) => (type === 'hidden' ? '0' : '48px')};
 
   color-scheme: ${props => (props.theme.dark ? 'dark' : 'auto')};
 
@@ -59,11 +54,9 @@ export const StyledInput = styled.input<IProps>`
   ${({ theme, error }) =>
     error
       ? css`
-          color: ${theme.error} !important;
-          border: 1px solid ${theme.error} !important;
-          background-color: ${transparentize(0.9, theme.red)} !important;
+          border: 1px solid ${errorColor({ theme })} !important;
           + label {
-            color: ${theme.error} !important;
+            color: ${errorColor({ theme })} !important;
           }
         `
       : null}
@@ -133,8 +126,6 @@ ${({ theme, logoWarning }) =>
   }
 
   &:disabled {
-    filter: opacity(0.6);
-    color: ${({ theme }) => theme.gray};
     cursor: not-allowed;
   }
 `;
@@ -145,6 +136,7 @@ export const FileInput = styled.input<{ Dragging: boolean }>`
   border-style: dashed;
 
   height: 5rem;
+  padding: 0.5rem 1rem;
   line-height: 3.75rem;
 
   &::-webkit-file-upload-button {
@@ -178,16 +170,16 @@ export const StyledTextArea = styled.textarea<IProps>`
   min-width: 100%;
   max-width: 100%;
 
-  min-height: 10rem;
+  height: auto;
+  min-height: 96px;
+  padding: 12px 16px;
 
   ${({ theme, error }) =>
     error
       ? css`
-          color: ${theme.error} !important;
-          border: 1px solid ${theme.error} !important;
-          background-color: ${transparentize(0.9, theme.red)} !important;
+          border: 1px solid ${errorColor({ theme })} !important;
           + label {
-            color: ${theme.error} !important;
+            color: ${errorColor({ theme })} !important;
           }
         `
       : null}
@@ -223,15 +215,36 @@ export const Container = styled.div<IProps>`
   justify-content: flex-end;
 
   ${props => css`
-    grid-column: auto / span ${props.span};
+    grid-column: auto / span ${props.span ?? 1};
     padding-top: ${props.paddingTop ? props.paddingTop : 0}rem;
   `}
 
+  ${mobileOnly(css`
+    grid-column: auto / span 1;
+  `)}
+
+  ${props =>
+    props.$inline &&
+    css`
+      flex-direction: row;
+      align-items: center;
+      align-self: end;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 48px;
+
+      > label:first-child {
+        flex: 1;
+        width: auto;
+        margin-bottom: 0;
+      }
+    `}
+
   > span {
-    color: ${props => (props.error ? props.theme.error : props.theme.gray)};
+    color: ${props => (props.error ? errorColor(props) : props.theme.darkText)};
 
     font-weight: 400;
-    font-size: 0.85rem;
+    font-size: 0.75rem;
   }
 
   ${props =>
@@ -247,13 +260,18 @@ export const Container = styled.div<IProps>`
     `}
 `;
 
+export const ToggleOption = styled.span`
+  font-size: 0.875rem;
+`;
+
 export const ToggleContainer = styled.div<IProps>`
   display: flex;
   justify-content: flex-start;
-  padding: 0.75rem 2rem;
   align-items: center;
-  gap: 1rem;
-  opacity: ${props => (props.disabled ? 0.6 : 1)};
+  gap: 12px;
+  min-height: 48px;
+  font-size: 0.875rem;
+  opacity: ${props => (props.disabled ? 0.5 : 1)};
   pointer-events: ${props => (props.disabled ? 'none' : 'auto')};
   color: ${props => props.theme.darkText};
   user-select: none;
@@ -267,31 +285,24 @@ export const Slider = styled.div<{ active?: string; disabled?: boolean }>`
   right: 0;
   bottom: 0;
   background-color: ${props =>
-    props?.active === 'true'
-      ? props.theme.dark
-        ? props.theme.purple
-        : props.theme.violet
-      : lighten(0, '#7B7DB2')};
-  -webkit-transition: 0.4s;
-  transition: 0.4s;
-  border-radius: 5rem;
+    switchTrackColor(props, props?.active === 'true')};
+  transition: 0.2s;
+  border-radius: 12px;
   &:before {
     position: absolute;
     content: '';
-    height: 1rem;
-    width: 1rem;
-    left: 4px;
-    bottom: 4px;
-    background-color: white;
-    -webkit-transition: 0.4s;
-    transition: 0.4s;
+    height: 18px;
+    width: 18px;
+    left: 3px;
+    bottom: 3px;
+    background-color: ${({ theme }) => theme.true.white};
+    transition: 0.2s;
     border-radius: 50%;
   }
 
   ${({ disabled }) =>
     disabled &&
     css`
-      background: #ccc;
       cursor: not-allowed;
     `}
 `;
@@ -301,8 +312,9 @@ export const Toggle = styled.label`
   justify-content: center;
   align-items: center;
   position: relative;
-  width: 3rem;
-  height: 1.5rem;
+  flex: none;
+  width: 44px;
+  height: 24px;
   input {
     opacity: 0;
     width: 0;
@@ -310,9 +322,11 @@ export const Toggle = styled.label`
   }
 
   input:checked + ${Slider}:before {
-    -webkit-transform: translateX(1.5rem);
-    -ms-transform: translateX(1.5rem);
-    transform: translateX(1.5rem);
+    transform: translateX(20px);
+  }
+
+  input:focus-visible + ${Slider} {
+    ${focusRing}
   }
 `;
 
@@ -331,7 +345,8 @@ export const RightContentContainer = styled.div`
 `;
 
 export const InfoIcon = styled(BsQuestionCircleFill)`
-  height: 1rem;
+  width: 16px;
+  height: 16px;
   color: ${({ theme }) => theme.darkText};
 `;
 
@@ -357,22 +372,24 @@ export const TooltipContainer = styled.div<{
 `;
 
 export const RequiredSpan = styled.span`
-  color: ${({ theme }) => (theme.dark ? theme.lightPurple : theme.purple)};
+  font-size: 0.75rem;
+  color: ${accentText};
 `;
 
 export const InputLabel = styled.label<ILabel>`
+  ${labelText}
   user-select: none;
-  color: ${({ theme }) => theme.darkText};
   position: relative;
 
   width: 100%;
 
-  margin-bottom: 0.25rem;
+  margin-bottom: 6px;
 
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
 
-  gap: 0.5rem;
+  gap: 4px 0.5rem;
 
   transition: transform 0.2s ease;
 
@@ -380,10 +397,8 @@ export const InputLabel = styled.label<ILabel>`
 
   > span,
   p {
-    opacity: ${props => (props.disabled ? 0.6 : 1)};
-    font-size: smaller;
-    font-weight: 500;
-    color: ${({ theme }) => theme.darkText};
+    opacity: ${props => (props.disabled ? 0.5 : 1)};
+    ${labelText}
     min-width: fit-content;
   }
 
@@ -392,13 +407,20 @@ export const InputLabel = styled.label<ILabel>`
   }
 `;
 
-export const ErrorMessage = styled.span<{ warning?: boolean }>`
-  color: ${({ theme }) => theme.error};
-  font-size: 0.85rem;
+const reservedMessage = css`
+  display: block;
+  margin: 4px 0 -20px;
+  font-size: 0.75rem;
   font-weight: 400;
-  position: absolute;
-  bottom: -1rem;
-  left: 0;
+  line-height: 1rem;
+  overflow-wrap: anywhere;
+`;
+
+export const ErrorMessage = styled.span<{ warning?: boolean }>`
+  && {
+    ${reservedMessage}
+    color: ${errorColor};
+  }
 
   ${({ theme, warning }) =>
     warning &&
@@ -409,13 +431,8 @@ export const ErrorMessage = styled.span<{ warning?: boolean }>`
 
 export const HelperText = styled.span`
   && {
+    ${reservedMessage}
     color: ${({ theme }) => theme.darkText};
-    opacity: 0.6;
-    font-size: 0.8rem;
-    font-weight: 400;
-    position: absolute;
-    bottom: -1.1rem;
-    left: 0;
   }
 `;
 
@@ -432,6 +449,30 @@ export const DropdownCustomLabel = styled.div`
   margin: 0;
   > span {
     white-space: nowrap;
+  }
+
+  input[type='checkbox'] {
+    appearance: none;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    border: 1px solid ${({ theme }) => theme.black20};
+    border-radius: 4px;
+    background-color: ${({ theme }) => theme.white};
+    background-position: center;
+    background-repeat: no-repeat;
+    cursor: pointer;
+
+    &:checked {
+      border-color: ${({ theme }) => theme.violet};
+      background-color: ${({ theme }) => theme.violet};
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M15.88 8.29L10 14.17l-1.88-1.88a.996.996 0 1 0-1.41 1.41l2.59 2.59c.39.39 1.02.39 1.41 0L17.3 9.7a.996.996 0 0 0 0-1.41c-.39-.39-1.03-.39-1.42 0z' fill='%23fff'/%3E%3C/svg%3E");
+    }
+
+    &:focus-visible {
+      ${focusRing}
+    }
   }
 `;
 
@@ -470,10 +511,7 @@ export const DropdownCustomLabelSelectStyles = {
 };
 
 export const ValidateButton = styled.button`
-  color: ${({ theme }) => theme.true.white};
-  background-color: ${({ theme }) => theme.purple};
-  padding: 0.5rem 1rem;
-  border-radius: 0.5rem;
+  ${primaryButton}
 
   margin-left: auto;
 `;

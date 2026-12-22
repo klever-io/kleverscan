@@ -416,7 +416,6 @@ export const AddRoleSection: React.FC<PropsWithChildren> = () => {
         </TooltipContainer>
       </SectionTitle>
       <FormInput
-        paddingTop={2}
         name={`role.address`}
         title={`Address`}
         span={2}

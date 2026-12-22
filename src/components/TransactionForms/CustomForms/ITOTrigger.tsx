@@ -81,7 +81,7 @@ const getITOTriggerForm = (
 ) => {
   switch (triggerType) {
     case 0:
-      return <PackInfoSection top={2} />;
+      return <PackInfoSection />;
     case 1:
       return (
         <FormSection>
@@ -167,9 +167,9 @@ const getITOTriggerForm = (
         </FormSection>
       );
     case 7:
-      return <WhitelistSection top={2.5} />;
+      return <WhitelistSection />;
     case 8:
-      return <WhitelistSection top={2.5} />;
+      return <WhitelistSection />;
     case 9:
       return (
         <FormSection>

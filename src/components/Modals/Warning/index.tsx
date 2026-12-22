@@ -9,6 +9,7 @@ import {
   Content,
   MessageContent,
 } from '../styles';
+import { useDialog } from '../useDialog';
 
 interface IModal {
   message: string;
@@ -32,18 +33,27 @@ const WarningModal: React.FC<PropsWithChildren<IModal>> = ({ message }) => {
     closeModal();
   };
 
+  const dialogRef = useDialog(warningOpen, handleClose);
+
   return (
     <Container onMouseDown={handleClose} open={warningOpen}>
-      <Content onMouseDown={e => e.stopPropagation()}>
+      <Content
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="warning-dialog-title"
+        tabIndex={-1}
+        onMouseDown={e => e.stopPropagation()}
+      >
+        <h1 id="warning-dialog-title">Not enough balance</h1>
         <MessageContent>
           <WarningIcon />
           {message}
         </MessageContent>
         <ButtonsRow>
-          <ButtonContainer onClick={handleClose}> Go Back</ButtonContainer>
-          <ButtonContainer onClick={handleConfirm}>
-            {' '}
-            Continue Anyway
+          <ButtonContainer onClick={handleClose}>Go back</ButtonContainer>
+          <ButtonContainer $primary onClick={handleConfirm}>
+            Continue anyway
           </ButtonContainer>
         </ButtonsRow>
       </Content>

@@ -1,16 +1,24 @@
+import { transparentize } from 'polished';
 import styled, { css } from 'styled-components';
 import { IButton } from '../Button';
+import {
+  focusRing,
+  primaryButton,
+  secondaryButton,
+  warningText,
+} from '../TransactionForms/formKit';
 
 export const Container = styled.div<{ open?: boolean }>`
   position: fixed;
   top: 0;
   left: 0;
   display: grid;
-  place-content: center;
+  place-items: center;
   width: 100vw;
   height: 100vh;
+  padding: 16px;
   z-index: 6;
-  backdrop-filter: brightness(0.3);
+  background-color: ${props => transparentize(0.4, props.theme.true.black)};
 
   transition: all 0.2s ease-in-out;
 
@@ -31,80 +39,87 @@ export const Container = styled.div<{ open?: boolean }>`
 export const Content = styled.div`
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  gap: 4rem;
+  gap: 16px;
+  width: 100%;
+  max-width: 720px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  padding: 20px;
+  border-radius: 16px;
+  border: 1px solid
+    ${props => (props.theme.dark ? props.theme.black20 : props.theme.black10)};
+  background-color: ${props => props.theme.white};
+  color: ${props => props.theme.black};
+
   h1 {
-    color: white;
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+    color: ${props => props.theme.black};
   }
-  padding: 2rem;
-  height: fit-content;
-  width: clamp(50vw, 90vw, 90vw);
-  border-radius: 1rem;
-  background-color: ${props => props.theme.card.background};
+
+  &:focus-visible {
+    ${focusRing}
+  }
+
+  @media (max-width: ${props => props.theme.breakpoints.mobile}) {
+    padding: 16px;
+  }
 `;
 
 export const ContentHeader = styled.div`
   width: 100%;
   display: flex;
-
   flex-direction: column;
-  justify-content: center;
-  align-items: flex-end;
-
-  > h1 {
-    align-self: center;
-  }
+  align-items: flex-start;
+  gap: 4px;
 `;
 
 export const DetailsRow = styled.pre`
   width: 100%;
-  color: ${props => props.theme.white};
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  background-color: ${props => props.theme.background};
+  color: ${props => props.theme.black};
+  font-family: 'Fira Mono', monospace;
+  font-size: 0.8125rem;
+  line-height: 1.5;
   position: relative;
-  border-bottom: 1px solid ${props => props.theme.card.border};
-  border-top: 1px solid ${props => props.theme.card.border};
+  overflow: auto;
 `;
 
 export const MessageContent = styled.div`
-  color: ${props => props.theme.status.warning};
   display: flex;
-  align-items: center;
-  gap: 1rem;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: ${props => props.theme.black};
 
   svg {
-    min-width: 32px;
+    min-width: 24px;
+    color: ${warningText};
   }
 `;
 
 export const ButtonsRow = styled.div`
   width: 100%;
   display: flex;
-  justify-content: space-between;
-  gap: 2rem;
-  button:nth-child(2) {
-    background-color: ${props => props.theme.filter.item.selected};
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+  flex-shrink: 0;
+
+  @media (max-width: 480px) {
+    flex-direction: column-reverse;
+
+    > button {
+      width: 100%;
+    }
   }
 `;
 
-export const ButtonContainer = styled.button<IButton>`
-  background-color: #515395;
-  padding-top: 15px;
-  padding-bottom: 15px;
-  padding-left: 10px;
-  padding-right: 10px;
-  width: 30%;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  color: white;
-  border-radius: 10px;
-  cursor: pointer;
-  border: 0.2px solid ${({ theme }) => theme.input.border};
-  user-select: none;
-  @media (max-width: ${props => props.theme.breakpoints.mobile}) {
-    width: 45%;
-  }
-  &[type='submit'] {
-    background-color: ${props => props.theme.purple};
-  }
+export const ButtonContainer = styled.button<IButton & { $primary?: boolean }>`
+  ${props => (props.$primary ? primaryButton : secondaryButton)}
 `;

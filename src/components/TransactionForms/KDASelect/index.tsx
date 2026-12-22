@@ -10,7 +10,6 @@ import { getAssetsList, showAssetIdInput } from '@/components/Contract/utils';
 import {
   DropdownCustomLabel,
   ErrorMessage,
-  MarginRightAutoLabel,
   RequiredSpan,
 } from '@/components/TransactionForms/FormInput/styles';
 import { useContract } from '@/contexts/contract';
@@ -279,20 +278,10 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
     <SelectContainer key={selectedCollection?.assetId}>
       <SelectContent configITO={contractType === 'ConfigITOContract'}>
         <FieldLabel>
-          <MarginRightAutoLabel>
+          <span>
             Select an asset/collection
-          </MarginRightAutoLabel>
-          {required && <RequiredSpan> (required)</RequiredSpan>}
-
-          {selectedCollection?.isFungible && selectedCollection?.balance && (
-            <BalanceLabel>
-              Balance:{' '}
-              {toLocaleFixed(
-                assetBalance / 10 ** (selectedCollection?.precision || 0),
-                selectedCollection?.precision || 0,
-              )}
-            </BalanceLabel>
-          )}
+            {required && <RequiredSpan> (required)</RequiredSpan>}
+          </span>
           <ReloadWrapper onClick={refetch} $loading={loading}>
             <IoReloadSharp />
           </ReloadWrapper>
@@ -306,8 +295,17 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
           zIndex={3}
           error={Boolean(collectionError)}
         />
+        {selectedCollection?.isFungible && selectedCollection?.balance && (
+          <BalanceLabel>
+            Balance:{' '}
+            {toLocaleFixed(
+              assetBalance / 10 ** (selectedCollection?.precision || 0),
+              selectedCollection?.precision || 0,
+            )}
+          </BalanceLabel>
+        )}
         {collectionError && (
-          <ErrorMessage style={{ color: 'red', fontSize: '0.8rem' }}>
+          <ErrorMessage>
             {collectionError?.message || 'This field is required'}
           </ErrorMessage>
         )}
@@ -435,29 +433,19 @@ const CollectionIDField: React.FC<
   return (
     <SelectContent>
       <FieldLabel>
-        <MarginRightAutoLabel>Asset ID</MarginRightAutoLabel>
+        <span>Asset ID</span>
         {!collection?.isNFT && selectedCollection?.balance && (
-          <>
-            <ReloadWrapper
-              onClick={e => {
-                e.stopPropagation();
-                e.preventDefault();
+          <ReloadWrapper
+            onClick={e => {
+              e.stopPropagation();
+              e.preventDefault();
 
-                refetch();
-              }}
-              $loading={collectionIdListFetching}
-            >
-              <IoReloadSharp />
-            </ReloadWrapper>
-            <BalanceLabel>
-              Balance:{' '}
-              {toLocaleFixed(
-                selectedCollection?.balance /
-                  10 ** (selectedCollection?.precision || 0),
-                selectedCollection?.precision || 0,
-              )}
-            </BalanceLabel>
-          </>
+              refetch();
+            }}
+            $loading={collectionIdListFetching}
+          >
+            <IoReloadSharp />
+          </ReloadWrapper>
         )}
         <DropdownCustomLabel>
           <span>Custom value?</span>
@@ -493,8 +481,18 @@ const CollectionIDField: React.FC<
           error={Boolean(assetIdError)}
         />
       )}
+      {!collection?.isNFT && selectedCollection?.balance && (
+        <BalanceLabel>
+          Balance:{' '}
+          {toLocaleFixed(
+            selectedCollection?.balance /
+              10 ** (selectedCollection?.precision || 0),
+            selectedCollection?.precision || 0,
+          )}
+        </BalanceLabel>
+      )}
       {assetIdError && (
-        <ErrorMessage style={{ color: 'red', fontSize: '0.8rem' }}>
+        <ErrorMessage>
           {assetIdError?.message || 'This field is required'}
         </ErrorMessage>
       )}

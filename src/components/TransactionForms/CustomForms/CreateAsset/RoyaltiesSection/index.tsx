@@ -39,7 +39,6 @@ export const RoyaltiesSection: React.FC<
         </TooltipContainer>
       </SectionTitle>
       <FormInput
-        paddingTop={2}
         name="royalties.address"
         title="Address"
         span={2}

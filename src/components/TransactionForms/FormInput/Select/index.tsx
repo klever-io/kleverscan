@@ -1,4 +1,5 @@
 import { useMulticontract } from '@/contexts/contract/multicontract';
+import { controlLoading } from '@/components/TransactionForms/ControlSkeleton';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/router';
 import React, { PropsWithChildren, useEffect, useState } from 'react';
@@ -8,7 +9,7 @@ import { Container, HiddenInput } from './styles';
 
 const BaseSelect = dynamic(() => import('@/components/Select'), {
   ssr: false,
-  loading: () => null,
+  loading: controlLoading,
 }) as any;
 
 export interface IDropdownItem {

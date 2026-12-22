@@ -1,3 +1,4 @@
+import ControlSkeleton, { controlLoading } from '../ControlSkeleton';
 import { useMulticontract } from '@/contexts/contract/multicontract';
 import { setQueryAndRouter } from '@/utils';
 import { useDidUpdateEffect } from '@/utils/hooks';
@@ -33,20 +34,24 @@ import {
   StyledTextArea,
   Toggle,
   ToggleContainer,
+  ToggleOption,
   TooltipContainer,
   TooltipContent,
   ValidateButton,
 } from './styles';
 import { InlineLoader } from '@/components/Loader';
 
+// Matches DropdownCustomLabelSelectStyles: 22px high, 4rem minimum.
+const customLabelLoading = () => <ControlSkeleton height={22} width="4rem" />;
+
 const Select = dynamic(() => import('./Select'), {
   ssr: false,
-  loading: () => null,
+  loading: controlLoading,
 });
 
 const DropdownCustomLabelSelect = dynamic(() => import('@/components/Select'), {
   ssr: false,
-  loading: () => null,
+  loading: customLabelLoading,
 }) as any;
 
 export interface IBaseFormInputProps
@@ -338,10 +343,13 @@ const FormInput: React.FC<
     areaProps['onChange'] = onChange as ChangeHandler;
   }
 
+  const isYesNo = toggleOptions?.[0] === 'No' && toggleOptions?.[1] === 'Yes';
+
   const containerProps = {
     paddingTop,
     span,
     zIndex,
+    $inline: type === 'checkbox' && isYesNo,
   };
 
   const selectProps = {
@@ -487,12 +495,20 @@ const FormInput: React.FC<
       {type === 'checkbox' && toggleOptions && (
         <>
           <ToggleContainer disabled={inputProps.disabled}>
-            {toggleOptions.length > 1 && toggleOptions[0]}
+            {toggleOptions.length > 1 && !isYesNo && (
+              <ToggleOption>{toggleOptions[0]}</ToggleOption>
+            )}
             <Toggle>
-              <StyledInput {...inputProps} required={false} />
+              <StyledInput
+                {...inputProps}
+                {...(isYesNo && { 'aria-label': title || name })}
+                required={false}
+              />
               <Slider active={String(!!inputValue)} />
             </Toggle>
-            {toggleOptions.length > 1 && toggleOptions[1]}
+            {toggleOptions.length > 1 && !isYesNo && (
+              <ToggleOption>{toggleOptions[1]}</ToggleOption>
+            )}
           </ToggleContainer>
         </>
       )}
@@ -529,10 +545,7 @@ const FormInput: React.FC<
         type !== 'hidden' && <StyledInput {...inputProps} />}
 
       {(error || apiError) && (
-        <ErrorMessage
-          style={{ color: 'red', fontSize: '0.8rem' }}
-          warning={title === 'Logo'}
-        >
+        <ErrorMessage warning={title === 'Logo'}>
           {error?.message || apiError}
         </ErrorMessage>
       )}

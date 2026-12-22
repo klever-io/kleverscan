@@ -8,8 +8,13 @@ import {
 import { useFees } from '@/contexts/contract/fees';
 import { useMulticontract } from '@/contexts/contract/multicontract';
 import { useState } from 'react';
-import { AdvancedOptsContainer, ArrowDownIcon, ArrowUpIcon } from '../styles';
-import { ExtraOptionContainer, FieldContainer, InputLabel } from './styles';
+import {
+  Chevron,
+  DisclosureBody,
+  DisclosureCard,
+  DisclosureHeader,
+} from '../AdvancedOptions/styles';
+import { FieldContainer, HiddenText, InputLabel } from './styles';
 
 const AdvancedOptionsContent: React.FC<PropsWithChildren> = () => {
   const { metadata, setMetadata } = useMulticontract();
@@ -17,10 +22,10 @@ const AdvancedOptionsContent: React.FC<PropsWithChildren> = () => {
   const tooltip = `You can add metadata to your transaction. This metadata will be stored on-chain and will be publicly visible. Each byte costs ${bandwidthFeeMultiplier} KLV`;
 
   return (
-    <ExtraOptionContainer>
+    <DisclosureBody>
       <FieldContainer>
         <InputLabel>
-          <span>Metadata</span>
+          <HiddenText>Metadata</HiddenText>
           <TooltipContainer>
             <InfoIcon />
             <TooltipContent>
@@ -30,6 +35,7 @@ const AdvancedOptionsContent: React.FC<PropsWithChildren> = () => {
         </InputLabel>
         <StyledTextArea
           value={metadata}
+          placeholder="Optional text stored with the transaction"
           onChange={e => {
             e.preventDefault();
             setMetadata(e.target.value);
@@ -37,7 +43,7 @@ const AdvancedOptionsContent: React.FC<PropsWithChildren> = () => {
           }}
         />
       </FieldContainer>
-    </ExtraOptionContainer>
+    </DisclosureBody>
   );
 };
 
@@ -45,14 +51,18 @@ const MetadataOptions: React.FC<PropsWithChildren> = () => {
   const [showMetadata, setShowMetadata] = useState(false);
 
   return (
-    <>
-      <AdvancedOptsContainer onClick={() => setShowMetadata(!showMetadata)}>
+    <DisclosureCard>
+      <DisclosureHeader
+        type="button"
+        aria-expanded={showMetadata}
+        onClick={() => setShowMetadata(!showMetadata)}
+      >
         <span>Metadata</span>
-        {showMetadata ? <ArrowUpIcon /> : <ArrowDownIcon />}
-      </AdvancedOptsContainer>
+        <Chevron $open={showMetadata} aria-hidden="true" />
+      </DisclosureHeader>
 
       {showMetadata ? <AdvancedOptionsContent /> : null}
-    </>
+    </DisclosureCard>
   );
 };
 

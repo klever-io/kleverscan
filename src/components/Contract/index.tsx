@@ -1,7 +1,7 @@
+import FeeValue from '@/components/Contract/FeeValue';
 import { useContract } from '@/contexts/contract';
 import { useFees } from '@/contexts/contract/fees';
 import { IQueue, useMulticontract } from '@/contexts/contract/multicontract';
-import { Card } from '@/styles/common';
 import { setQueryAndRouter } from '@/utils';
 import { useForceUpdate } from '@/utils/hooks';
 import * as clipboard from 'clipboard-polyfill';
@@ -15,7 +15,6 @@ import { FiShare2 } from 'react-icons/fi';
 import { IoOpenOutline } from 'react-icons/io5';
 import { toast } from 'react-toastify';
 import Copy from '../Copy';
-import { Button } from '../CreateTxShortCut/styles';
 import MetadataOptions from '../Form/Metadata';
 import SubmitButton from '../Form/SubmitButton';
 import { InlineLoader } from '../Loader';
@@ -24,16 +23,19 @@ import ConfirmPayload from '../Modals/ConfirmPayload';
 import { RenderContract } from '../TransactionForms/CustomForms';
 import Select from './Select';
 import {
-  CardContainer,
+  ActionButton,
   CloseIcon,
   Container,
   ExtraOptionContainer,
   FormActions,
   IconsContainer,
   LoadingBackground,
+  TypeCard,
+  TypeFee,
+  TypeInfo,
+  TypeLabel,
 } from './styles';
 import { contractsDescription } from './utils';
-import { useTheme } from '@/contexts/theme';
 
 export interface IContract {
   modalContractType?: { value: string };
@@ -50,7 +52,6 @@ export const HashComponent: React.FC<
   PropsWithChildren<IHashComponentProps>
 > = ({ hash, setHash }) => {
   const [loading, setLoading] = useState<boolean>(true);
-  const { theme } = useTheme();
 
   useEffect(() => {
     (async () => {
@@ -64,22 +65,23 @@ export const HashComponent: React.FC<
   }, [hash]);
 
   return (
-    <ExtraOptionContainer>
+    <ExtraOptionContainer role="status">
+      <strong>Transaction sent</strong>
       {!loading ? (
         <Link
           href={`/transaction/${hash}`}
           target="_blank"
           rel="noopener noreferrer"
         >
-          Hash:{hash}
+          <span>{hash}</span>
           <IoOpenOutline size={20} />
         </Link>
       ) : (
-        <InlineLoader color={theme.black} />
+        <InlineLoader color="currentColor" />
       )}
       <IconsContainer>
         {!loading && (
-          <Copy data={hash ? hash : ''} color={theme.black} svgSize={20} />
+          <Copy data={hash ? hash : ''} color="currentColor" svgSize={20} />
         )}
         <CloseIcon onClick={() => setHash(null)} />
       </IconsContainer>
@@ -203,20 +205,41 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
     setHash: setTxHash,
   };
 
+  const description =
+    contractsDescription[
+      currentContract?.contractType as keyof typeof contractsDescription
+    ];
+
   return (
     <Container>
-      {!isModal && (
-        <Select
-          options={contractOptions}
-          selectedValue={contractOptions.find(
-            item => item.value === currentContract?.contractType,
+      {(!isModal || description) && (
+        <TypeCard>
+          {!isModal && (
+            <>
+              <TypeLabel>Transaction type</TypeLabel>
+              <Select
+                options={contractOptions}
+                selectedValue={contractOptions.find(
+                  item => item.value === currentContract?.contractType,
+                )}
+                onChange={changeHandler}
+                isDisabled={true}
+                title={'Contract'}
+                zIndex={5}
+                isModal={false}
+              />
+            </>
           )}
-          onChange={changeHandler}
-          isDisabled={true}
-          title={'Contract'}
-          zIndex={5}
-          isModal={false}
-        />
+          <TypeInfo>
+            {description && <span>{description}</span>}
+            <TypeFee>
+              KApp fee{' '}
+              <b>
+                <FeeValue text={`${kappFee} KLV`} />
+              </b>
+            </TypeFee>
+          </TypeInfo>
+        </TypeCard>
       )}
 
       <FormProvider {...formMethods}>
@@ -230,43 +253,24 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
         {payload && <ConfirmPayload />}
         {txHash && <HashComponent {...hashProps} />}
 
-        {contractsDescription[
-          currentContract?.contractType as keyof typeof contractsDescription
-        ] && (
-          <CardContainer>
-            <Card>
-              <div>
-                <span>
-                  {
-                    contractsDescription[
-                      currentContract?.contractType as keyof typeof contractsDescription
-                    ]
-                  }
-                </span>
-                <span>KApp Fee: {kappFee} KLV</span>
-              </div>
-            </Card>
-          </CardContainer>
-        )}
-
         <RenderContract
           contractName={currentContract?.contractType}
           contractProps={formProps}
         />
 
         <FormActions>
-          <Button onClick={handleClear}>
+          <ActionButton type="button" onClick={handleClear}>
             <AiOutlineClear />
-            Clear Contract
-          </Button>
-          <Button onClick={handleShare}>
+            Clear form
+          </ActionButton>
+          <ActionButton type="button" onClick={handleShare}>
             <FiShare2 />
-            Share Contract
-          </Button>
+            Share link
+          </ActionButton>
         </FormActions>
 
         <MetadataOptions />
-        <SubmitButton />
+        <SubmitButton hidden={!isModal} />
       </FormProvider>
     </Container>
   );

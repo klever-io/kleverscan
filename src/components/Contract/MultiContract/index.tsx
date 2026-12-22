@@ -1,28 +1,16 @@
-import { PropsWithChildren } from 'react';
-import { ArrowDown } from '@/assets/icons';
-import {
-  DetailsArrowContainer,
-  FeeContainer,
-  FeeDetailsContainer,
-} from '@/components/Form/styles';
-import { useContract } from '@/contexts/contract';
-import { IQueue, useMulticontract } from '@/contexts/contract/multicontract';
-import { useMobile } from '@/contexts/mobile';
+import { useMulticontract, IQueue } from '@/contexts/contract/multicontract';
 import React from 'react';
-import { FiPlus } from 'react-icons/fi';
 import {
-  Background,
-  Button,
-  ButtonContainer,
-  ButtonsContainer,
-  ContainerQueue,
-  ContractItem,
-  ContractsContainer,
-  Title,
+  AddButton,
+  Chip,
+  ChipBadge,
+  ChipBody,
+  ChipName,
+  QueueCard,
+  QueueHeading,
+  QueueRow,
+  RemoveButton,
 } from './styles';
-
-const queueHaveSomeRoyalties = (queue: IQueue[]) =>
-  queue.some(item => item.royaltiesFeeAmount);
 
 export const sumAllRoyaltiesFees = (
   queue: IQueue[],
@@ -75,136 +63,40 @@ export const sumAllRoyaltiesFees = (
   return parsedResult;
 };
 
-const FeeDetails: React.FC<{
-  isOpen: boolean;
-}> = ({ isOpen }) => {
-  const { processFeesMsgs, queue, kdaFeePoolIsFetching } = useMulticontract();
-  const { totalKappFeesMsg, totalBandwidthFeesMsg } = processFeesMsgs();
-  const allRoyaltiesFees = sumAllRoyaltiesFees(queue);
-  return (
-    <FeeDetailsContainer open={isOpen}>
-      {kdaFeePoolIsFetching ? (
-        'Calculating conversion...'
-      ) : (
-        <>
-          <span>{`${totalKappFeesMsg} (KApp Fee)`}</span>
-          <span>{`${totalBandwidthFeesMsg} (Bandwidth Fee)`}</span>{' '}
-        </>
-      )}
-
-      {queueHaveSomeRoyalties(queue) &&
-        Object.keys(allRoyaltiesFees).map(item => {
-          return (
-            <span
-              key={item}
-            >{`${allRoyaltiesFees[item]['totalFee']} ${item} (Royalty Fees)`}</span>
-          );
-        })}
-    </FeeDetailsContainer>
-  );
-};
-
-const MultiContract: React.FC<PropsWithChildren> = () => {
-  const { isTablet } = useMobile();
-  const { submitForms } = useContract();
-
-  const {
-    queue,
-    selectedId,
-    addToQueue,
-    showMultiContracts,
-    setShowMultiContracts,
-    removeContractQueue,
-    editContract,
-    processFeesMsgs,
-    kdaFeePoolIsFetching,
-  } = useMulticontract();
-  const [isDetailsOpen, setIsDetailsOpen] = React.useState(false);
-  const { totalFeesMsg } = processFeesMsgs();
-  const handleArrowDownClick = () => {
-    setIsDetailsOpen(!isDetailsOpen);
-  };
+const MultiContract: React.FC = () => {
+  const { queue, selectedId, addToQueue, removeContractQueue, editContract } =
+    useMulticontract();
 
   return (
-    <>
-      <ContainerQueue
-        isTablet={isTablet}
-        showMultiContractFull={showMultiContracts}
-        onClick={e => {
-          e.preventDefault();
-          e.stopPropagation();
-        }}
-      >
-        <ContractsContainer>
-          <strong>Tx Queue ({queue.length}) </strong>
-          {queue.map((item: any, index: number) => {
-            if (index < queue.length) {
-              return (
-                <ContractItem
-                  key={item.elementId}
-                  selected={item.elementId === selectedId}
-                  onClick={() => editContract(item.elementId)}
-                >
-                  <Title>
-                    #{index + 1} - {item.contractName}
-                  </Title>
-
-                  {queue.length > 1 && (
-                    <ButtonContainer>
-                      <Button
-                        primary
-                        onClick={() => editContract(item.elementId)}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        onClick={e => removeContractQueue(item.elementId, e)}
-                      >
-                        Remove
-                      </Button>
-                    </ButtonContainer>
-                  )}
-                </ContractItem>
-              );
-            }
-          })}
-        </ContractsContainer>
-        <ButtonsContainer>
-          <Button addToQueue onClick={addToQueue}>
-            <FiPlus />
-            New Contract
-          </Button>
-          {queue.length > 0 && (
-            <Button submit onClick={submitForms}>
-              Broadcast Queue
-            </Button>
-          )}
-        </ButtonsContainer>
-        <FeeContainer isMulticontract={true}>
-          <div>
-            <span>Estimated Fees: </span>
-            {kdaFeePoolIsFetching ? (
-              'Calculating conversion...'
-            ) : (
-              <span>{totalFeesMsg}</span>
+    <QueueCard>
+      <QueueHeading>{`Queue (${queue.length})`}</QueueHeading>
+      <QueueRow>
+        {queue.map((item, index) => (
+          <Chip key={item.elementId} $selected={item.elementId === selectedId}>
+            <ChipBody
+              type="button"
+              aria-pressed={item.elementId === selectedId}
+              onClick={() => editContract(item.elementId)}
+            >
+              <ChipBadge>{index + 1}</ChipBadge>
+              <ChipName>{item.contractName}</ChipName>
+            </ChipBody>
+            {queue.length > 1 && (
+              <RemoveButton
+                type="button"
+                aria-label={`Remove transaction ${index + 1}: ${item.contractName}`}
+                onClick={e => removeContractQueue(item.elementId, e)}
+              >
+                &times;
+              </RemoveButton>
             )}
-          </div>
-
-          {queueHaveSomeRoyalties(queue) && '+ Royalties'}
-          <DetailsArrowContainer
-            isOpen={isDetailsOpen}
-            onClick={() => handleArrowDownClick()}
-          >
-            <ArrowDown />
-          </DetailsArrowContainer>
-          <FeeDetails isOpen={isDetailsOpen} />
-        </FeeContainer>
-      </ContainerQueue>
-      <Background
-        showMultiContractFull={isTablet && showMultiContracts}
-        onClick={() => setShowMultiContracts(!showMultiContracts)}
-      />
-    </>
+          </Chip>
+        ))}
+        <AddButton type="button" onClick={addToQueue}>
+          + Add transaction
+        </AddButton>
+      </QueueRow>
+    </QueueCard>
   );
 };
 

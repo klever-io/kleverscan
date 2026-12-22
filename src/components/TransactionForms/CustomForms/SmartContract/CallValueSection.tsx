@@ -9,7 +9,12 @@ import {
   TooltipContent,
 } from '../../FormInput/styles';
 import { NamedKDASelect } from '../../KDASelect/Named';
-import { ButtonContainer, FormSection, SectionTitle } from '../../styles';
+import {
+  ButtonContainer,
+  FlatPicker,
+  FormSection,
+  SectionTitle,
+} from '../../styles';
 import { removeWrapper } from '../utils';
 import { smartContractTooltips as tooltip } from '../utils/tooltips';
 
@@ -55,10 +60,12 @@ export const CallValueSection: React.FC<PropsWithChildren<IAllowedAssets>> = ({
             Token {index + 1}
           </SectionTitle>
 
-          <NamedKDASelect
-            name={`callValue[${index}].label`}
-            allowedAssets={allowedAssets}
-          />
+          <FlatPicker>
+            <NamedKDASelect
+              name={`callValue[${index}].label`}
+              allowedAssets={allowedAssets}
+            />
+          </FlatPicker>
           <FormInput
             name={`callValue[${index}].amount`}
             title={`Amount`}

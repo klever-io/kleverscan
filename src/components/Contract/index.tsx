@@ -108,6 +108,7 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
     clearQuery,
     isModal,
     setCollection,
+    setSelectedRoyaltiesFees,
   } = useMulticontract();
   const { getKappFee } = useFees();
   const forceUpdate = useForceUpdate();
@@ -154,15 +155,16 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
     }
   };
 
-  // reset({}) falls back to the previous default values (a shared link's),
-  // so the asset is emptied by hand, in the form and in the picker.
+  // The queue item holds the asset and its royalty next to the form: no
+  // reset reaches those, and no form zeroes a royalty once its asset is gone.
   const clearAsset = () => {
     formMethods.setValue('collection', undefined);
     formMethods.setValue('collectionAssetId', undefined);
     setCollection(undefined);
+    setSelectedRoyaltiesFees(0);
   };
 
-  const handleClear = () => {
+  const emptyForm = () => {
     // reset() also empties the inputs, but restores the defaults (a shared
     // link's): the second reset drops those as well.
     formMethods.reset();
@@ -172,14 +174,17 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
       ),
     );
     clearAsset();
+  };
+
+  const handleClear = () => {
+    emptyForm();
     clearQuery();
     forceUpdate();
   };
 
   const changeHandler = (contractType: any) => {
     setSelectedContractAndQuery(contractType.value);
-    formMethods.reset({});
-    clearAsset();
+    emptyForm();
 
     isMultisig.current = false;
   };

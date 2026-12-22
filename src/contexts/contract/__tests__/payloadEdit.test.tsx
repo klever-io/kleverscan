@@ -4,6 +4,7 @@ import WarningModal from '@/components/Modals/Warning';
 import api from '@/services/api';
 import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
+import { toast } from 'react-toastify';
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -91,6 +92,7 @@ jest.mock('react-toastify', () => ({
 const mockedBuild = buildTransaction as jest.Mock;
 const mockedPrecisionParse = precisionParse as jest.Mock;
 const mockedGet = api.get as jest.Mock;
+const mockedToastError = toast.error as jest.Mock;
 
 let context: IContractContext;
 let root: Root;
@@ -156,6 +158,7 @@ beforeEach(async () => {
   mockSetWarningOpen.mockReset();
   mockedBuild.mockReset().mockResolvedValue({ txHash: 'h', result: {} });
   mockedPrecisionParse.mockReset();
+  mockedToastError.mockClear();
   mockedGet
     .mockReset()
     .mockImplementation(async ({ route }: { route: string }) =>
@@ -275,5 +278,45 @@ describe('a payload edited in the payload dialog', () => {
     await sendFromDialog(text);
 
     expect(builtAmounts()).toEqual([[500]]);
+  });
+});
+
+describe('an edited entry that lost its metadata', () => {
+  const withoutMetadata = (payloadText: string) =>
+    JSON.stringify(
+      JSON.parse(payloadText).map((entry: Record<string, unknown>) => ({
+        type: entry.type,
+        payload: entry.payload,
+      })),
+    );
+
+  it('reports the error, lifts the loading overlay and builds nothing', async () => {
+    const text = await openPayloadDialog(500);
+
+    await sendFromDialog(withoutMetadata(text));
+
+    expect(mockedToastError).toHaveBeenCalledWith('mapped error');
+    expect(context.txLoading).toBe(false);
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
+
+  it('still sends a valid payload afterwards, once', async () => {
+    const text = await openPayloadDialog(500);
+    await sendFromDialog(withoutMetadata(text));
+
+    await sendFromDialog(text);
+
+    expect(builtAmounts()).toEqual([[500]]);
+    expect(context.txLoading).toBe(false);
+  });
+
+  it('sends the metadata an entry does carry, base64 encoded', async () => {
+    const text = await openPayloadDialog(500);
+
+    await sendFromDialog(text.replace('"note"', '"hi"'));
+
+    expect(mockedToastError).not.toHaveBeenCalled();
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+    expect(mockedBuild.mock.calls[0][1]).toEqual(['aGk=']);
   });
 });

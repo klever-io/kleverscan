@@ -4,6 +4,7 @@ import WarningModal from '@/components/Modals/Warning';
 import api from '@/services/api';
 import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
+import { toast } from 'react-toastify';
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -13,6 +14,8 @@ const mockSetWarningOpen = jest.fn();
 const mockSetShowPayloadOpen = jest.fn();
 let mockQueue: { elementId: number }[] = [];
 let mockWalletMissing = false;
+const mockSign = jest.fn();
+const mockBroadcast = jest.fn();
 
 jest.mock('@/components/Contract/utils', () => ({
   buildTransaction: jest.fn(),
@@ -69,8 +72,8 @@ jest.mock('@/contexts/extension', () => ({
     wallet: mockWalletMissing
       ? null
       : {
-          signTransaction: jest.fn(async () => ({})),
-          broadcastTransactions: jest.fn(async () => ['hash']),
+          signTransaction: (...args: unknown[]) => mockSign(...args),
+          broadcastTransactions: (...args: unknown[]) => mockBroadcast(...args),
         },
   }),
 }));
@@ -96,6 +99,7 @@ jest.mock('react-toastify', () => ({
 const mockedBuild = buildTransaction as jest.Mock;
 const mockedPrecisionParse = precisionParse as jest.Mock;
 const mockedGet = api.get as jest.Mock;
+const mockedToastError = toast.error as jest.Mock;
 
 interface IQueuedForm {
   values: Record<string, unknown>;
@@ -202,6 +206,9 @@ beforeEach(() => {
   mockSetWarningOpen.mockReset();
   mockSetShowPayloadOpen.mockReset();
   mockWalletMissing = false;
+  mockSign.mockReset().mockResolvedValue({});
+  mockBroadcast.mockReset().mockResolvedValue(['hash']);
+  mockedToastError.mockClear();
   broadcastFlags = [];
   mockedBuild.mockReset().mockResolvedValue({ txHash: 'h', result: {} });
   mockedPrecisionParse.mockReset();
@@ -501,5 +508,93 @@ describe('the payload dialog of a queue', () => {
       { type: 0, payload: f2, metadata: '' },
     ]);
     expect(mockedBuild).not.toHaveBeenCalled();
+  });
+});
+
+describe('the send lock', () => {
+  it.each([
+    [
+      'the wallet rejects the signature',
+      () => mockSign.mockRejectedValueOnce(new Error('rejected by the user')),
+    ],
+    [
+      'the build throws',
+      () => mockedBuild.mockRejectedValueOnce(new Error('build failed')),
+    ],
+  ])('is released when %s: the next send goes out once', async (_, fail) => {
+    await mount([{ values: f1, delivers: true }]);
+    fail();
+
+    await enter(0);
+    expect(mockedToastError).toHaveBeenCalledWith('mapped error');
+    expect(mockBroadcast).not.toHaveBeenCalled();
+    expect(context.txLoading).toBe(false);
+
+    await enter(0);
+
+    expect(mockBroadcast).toHaveBeenCalledTimes(1);
+    expect(mockedBuild.mock.calls.at(-1)[0]).toEqual([built(f1)]);
+    expect(context.txLoading).toBe(false);
+  });
+
+  it('sends a queue once when it is broadcast twice before the forms deliver', async () => {
+    await mount([
+      { values: f1, delivers: true },
+      { values: f2, delivers: true },
+    ]);
+
+    await act(async () => {
+      context.submitForms();
+      context.submitForms();
+    });
+    await settle();
+
+    expect(broadcastFlags).toEqual([true, true, true, true]);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+    expect(mockedBuild.mock.calls[0][0]).toEqual([built(f1), built(f2)]);
+    expect(mockBroadcast).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a contract without a queue item once when it is submitted again during the send', async () => {
+    await mount([{ values: f1, delivers: false }]);
+    let finishBuild: (value: unknown) => void = () => undefined;
+    mockedBuild.mockImplementationOnce(
+      () => new Promise(resolve => (finishBuild = resolve)),
+    );
+    const submitAlone = async (values: Record<string, unknown>) => {
+      await act(async () => {
+        await context.handleSubmit(values, '', 'CreateAssetContract');
+      });
+      await settle();
+    };
+
+    await submitAlone(f2);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+    await submitAlone(f3);
+    await act(async () => finishBuild({ txHash: 'h', result: {} }));
+    await settle();
+
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+    expect(mockedBuild.mock.calls[0][0]).toEqual([built(f2)]);
+    expect(mockBroadcast).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a contract without a queue item again once the earlier send has finished', async () => {
+    await mount([{ values: f1, delivers: false }]);
+    const submitAlone = async (values: Record<string, unknown>) => {
+      await act(async () => {
+        await context.handleSubmit(values, '', 'CreateAssetContract');
+      });
+      await settle();
+    };
+
+    await submitAlone(f2);
+    await submitAlone(f3);
+
+    expect(mockedBuild.mock.calls.map(call => call[0])).toEqual([
+      [built(f2)],
+      [built(f3)],
+    ]);
+    expect(mockBroadcast).toHaveBeenCalledTimes(2);
   });
 });

@@ -123,6 +123,8 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
   const kdaFee = useRef<ICollectionList>({} as ICollectionList);
   // Balances of each account getAssets loaded, by address.
   const fetchedBalances = useRef(new Map<string, Map<string, number>>());
+  // Last list each account loaded: a failed load answers with it, not with [].
+  const loadedLists = useRef(new Map<string, ICollectionList[]>());
   const [permID, setPermID] = useState<number>(0);
 
   const { queue, totalFees, selectedContractType } = useMulticontract();
@@ -208,17 +210,16 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
       });
     }
 
+    const address = senderAccount !== '' ? senderAccount : walletAddress;
+
     if (
       !account?.data?.account?.assets &&
       account?.data?.account?.balance === (0 || undefined)
     ) {
-      return [] as ICollectionList[];
+      return loadedLists.current.get(address) ?? ([] as ICollectionList[]);
     }
 
-    fetchedBalances.current.set(
-      senderAccount !== '' ? senderAccount : walletAddress,
-      accountBalances(account.data.account),
-    );
+    fetchedBalances.current.set(address, accountBalances(account.data.account));
 
     const accountData: IAccount = account?.data?.account
       ? account.data.account
@@ -241,6 +242,8 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
         limit: 10000,
       },
     });
+    const loaded = loadedLists.current.get(address);
+    if (assetInfo?.error && loaded) return loaded;
 
     assetInfo.data?.assets?.forEach(item => {
       const minEpochsToWithdraw = item?.staking?.minEpochsToWithdraw;
@@ -294,6 +297,7 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     );
 
     const assetsList = [...KLV, ...KFI, ...list];
+    loadedLists.current.set(address, assetsList);
     return assetsList || ([] as ICollectionList[]);
   };
 
@@ -429,17 +433,17 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     }
 
     setTxLoading(true);
-    const parsedDataArray: string[] = [];
-    const parsedPayloads = formPayloads.map(formPayload => {
-      const { type, payload, metadata } = formPayload;
-      const parsedData = Buffer.from(metadata, 'utf-8').toString('base64');
-      parsedDataArray.push(parsedData);
-      return {
-        type,
-        payload,
-      };
-    });
     try {
+      const parsedDataArray: string[] = [];
+      const parsedPayloads = formPayloads.map(formPayload => {
+        const { type, payload, metadata } = formPayload;
+        const parsedData = Buffer.from(metadata, 'utf-8').toString('base64');
+        parsedDataArray.push(parsedData);
+        return {
+          type,
+          payload,
+        };
+      });
       let nonce;
       if (senderAccount !== walletAddress) {
         const senderData: INodeAccountResponse = await api.get({

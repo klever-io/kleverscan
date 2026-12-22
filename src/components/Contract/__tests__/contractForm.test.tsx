@@ -1,4 +1,6 @@
+import { sumAllRoyaltiesFees } from '@/components/Contract/MultiContract';
 import theme from '@/styles/theme';
+import { fireEvent } from '@testing-library/dom';
 import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { ThemeProvider } from 'styled-components';
@@ -10,7 +12,14 @@ import Contract from '..';
 
 const mockHandleSubmit = jest.fn();
 const mockBroadcasting = { current: false };
-let mockQueue: { elementId: number; contractType: string }[] = [];
+let mockQueue: {
+  elementId: number;
+  contractType: string;
+  collection?: unknown;
+  royaltiesFeeAmount?: number;
+}[] = [];
+let mockTypeChanges: string[] = [];
+let mockRoyaltyWrites: number[] = [];
 
 jest.mock(
   'next/dynamic',
@@ -59,7 +68,10 @@ jest.mock('@/contexts/contract', () => ({
     handleSubmit: mockHandleSubmit,
     isMultisig: { current: false },
     broadcasting: mockBroadcasting,
-    contractOptions: [{ label: 'Transfer', value: 'TransferContract' }],
+    contractOptions: [
+      { label: 'Transfer', value: 'TransferContract' },
+      { label: 'Freeze', value: 'FreezeContract' },
+    ],
     payload: null,
   }),
 }));
@@ -72,8 +84,17 @@ jest.mock('@/contexts/contract/multicontract', () => ({
     isMultiContract: mockQueue.length > 1,
     isModal: false,
     clearQuery: jest.fn(),
-    setCollection: jest.fn(),
-    setSelectedContractAndQuery: jest.fn(),
+    // Like the real setters: they write into the selected queue item.
+    setCollection: (collection?: unknown) => {
+      mockQueue[0].collection = collection;
+    },
+    setSelectedRoyaltiesFees: (amount: number) => {
+      mockRoyaltyWrites.push(amount);
+      mockQueue[0].royaltiesFeeAmount = amount;
+    },
+    setSelectedContractAndQuery: (contractType: string) => {
+      mockTypeChanges.push(contractType);
+    },
   }),
 }));
 // A real form on the page's react-hook-form context, with two required fields.
@@ -164,6 +185,39 @@ const clickClear = async () => {
   await settle();
 };
 
+// Picks another type in the "Transaction type" selector.
+const switchType = async (label: string) => {
+  const input = host.querySelector('.react-select__input') as HTMLInputElement;
+  await act(async () => {
+    fireEvent.focus(input);
+    fireEvent.keyDown(input, { key: 'ArrowDown', keyCode: 40 });
+  });
+  const option = Array.from(
+    host.querySelectorAll('.react-select__option'),
+  ).find(item => item.textContent === label) as HTMLElement;
+  await act(async () => {
+    fireEvent.click(option);
+  });
+  await settle();
+};
+
+const TKN = { value: 'TKN', label: 'TKN', precision: 2, isNFT: false };
+const LINK = {
+  amount: 10.5,
+  receiver: 'klv1link',
+  collection: 'TKN',
+  collectionAssetId: '3',
+};
+
+// A shared link with an asset that carries a royalty, as the picker left it.
+const mountLinkWithRoyalty = async () => {
+  await mount(1, LINK);
+  mockQueue[0].collection = TKN;
+  mockQueue[0].royaltiesFeeAmount = 1.5;
+};
+
+const submitted = () => mockHandleSubmit.mock.calls[0][0];
+
 const alerts = () =>
   Array.from(host.querySelectorAll('[role="alert"]'))
     .map(item => item.textContent)
@@ -172,6 +226,8 @@ const alerts = () =>
 beforeEach(() => {
   mockHandleSubmit.mockReset();
   mockBroadcasting.current = false;
+  mockTypeChanges = [];
+  mockRoyaltyWrites = [];
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -264,5 +320,100 @@ describe('Clear form', () => {
 
     expect(mockHandleSubmit).not.toHaveBeenCalled();
     expect(alerts()).toEqual(['amount', 'receiver']);
+  });
+});
+
+describe('the asset and its royalty in the queue item', () => {
+  it('Clear form empties the asset in the form and in the queue item', async () => {
+    await mountLinkWithRoyalty();
+
+    await clickClear();
+    await type('amount', '1');
+    await type('receiver', 'klv1new');
+    await submitForm();
+
+    expect(mockQueue[0].collection).toBeUndefined();
+    expect(submitted()).toEqual({ amount: 1, receiver: 'klv1new' });
+    expect(submitted().collection).toBeUndefined();
+    expect(submitted().collectionAssetId).toBeUndefined();
+  });
+
+  it('Clear form zeroes the royalty of the asset it removes', async () => {
+    await mountLinkWithRoyalty();
+    expect(sumAllRoyaltiesFees(mockQueue as any)).toEqual({
+      TKN: { totalFee: '1.50', precision: 2 },
+    });
+
+    await clickClear();
+
+    expect(sumAllRoyaltiesFees(mockQueue as any)).toEqual({});
+  });
+
+  it('a type switch empties the asset and zeroes its royalty', async () => {
+    await mountLinkWithRoyalty();
+
+    await switchType('Freeze');
+    await type('amount', '1');
+    await type('receiver', 'klv1new');
+    await submitForm();
+
+    expect(mockTypeChanges).toEqual(['FreezeContract']);
+    expect(mockQueue[0].collection).toBeUndefined();
+    expect(sumAllRoyaltiesFees(mockQueue as any)).toEqual({});
+    expect(submitted()).toEqual({ amount: 1, receiver: 'klv1new' });
+    expect(submitted().collection).toBeUndefined();
+    expect(submitted().collectionAssetId).toBeUndefined();
+  });
+
+  it('typing and submitting leave the asset and its royalty alone', async () => {
+    await mountLinkWithRoyalty();
+
+    await type('amount', '2');
+    await submitForm();
+
+    expect(mockRoyaltyWrites).toEqual([]);
+    expect(mockQueue[0].collection).toBe(TKN);
+    expect(sumAllRoyaltiesFees(mockQueue as any)).toEqual({
+      TKN: { totalFee: '1.50', precision: 2 },
+    });
+    expect(submitted()).toEqual({ ...LINK, amount: 2 });
+  });
+});
+
+describe('switching the transaction type', () => {
+  it('does not bring back the values of a shared link', async () => {
+    await mount(1, { amount: 10.5, receiver: 'klv1link' });
+    await type('amount', '7');
+
+    await switchType('Freeze');
+    expect(field('amount').value).toBe('');
+    expect(field('receiver').value).toBe('');
+    await submitForm();
+
+    expect(mockHandleSubmit).not.toHaveBeenCalled();
+    expect(alerts()).toEqual(['amount', 'receiver']);
+  });
+
+  it('empties typed values: the next submit fails on the required fields', async () => {
+    await mount(1);
+    await type('amount', '10.5');
+    await type('receiver', 'klv1receiver');
+
+    await switchType('Freeze');
+    expect(field('amount').value).toBe('');
+    expect(field('receiver').value).toBe('');
+    await submitForm();
+
+    expect(mockHandleSubmit).not.toHaveBeenCalled();
+    expect(alerts()).toEqual(['amount', 'receiver']);
+  });
+
+  it('sends the values of a shared link while the type is left alone', async () => {
+    await mount(1, { amount: 10.5, receiver: 'klv1link' });
+
+    await submitForm();
+
+    expect(mockTypeChanges).toEqual([]);
+    expect(submitted()).toEqual({ amount: 10.5, receiver: 'klv1link' });
   });
 });

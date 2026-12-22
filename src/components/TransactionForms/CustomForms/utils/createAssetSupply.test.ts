@@ -101,7 +101,7 @@ describe('create asset supply', () => {
       maxSupply: 123456789.12345678,
     });
     expect(Number.isInteger(out.maxSupply)).toBe(true);
-    expect(out.maxSupply).toBe(Math.round(123456789.12345678 * 10 ** 8));
+    expect(out.maxSupply).toBe(12345678912345678);
   });
 
   it('does not throw on a numeric maxAmount from a link', () => {

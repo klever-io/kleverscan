@@ -70,7 +70,7 @@ export const RolesSection: React.FC<PropsWithChildren> = () => {
             tooltip={tooltip.roles.hasRoleSetITOPrices}
           />
           <FormInput
-            name={`role.hasRoleDeposit`}
+            name={`roles[${index}].hasRoleDeposit`}
             title={`Has Role Deposit`}
             type="checkbox"
             toggleOptions={['No', 'Yes']}
@@ -78,7 +78,7 @@ export const RolesSection: React.FC<PropsWithChildren> = () => {
           />
           {isKVMAvailable(network) && (
             <FormInput
-              name={`role.hasRoleTransfer`}
+              name={`roles[${index}].hasRoleTransfer`}
               title={`Has Role Transfer`}
               type="checkbox"
               toggleOptions={['No', 'Yes']}

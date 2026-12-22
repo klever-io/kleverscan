@@ -3115,6 +3115,14 @@ const renderAssetTriggerTypeData: React.FC<
                 <RoleStrong>HasRoleSetITOPrices</RoleStrong>
                 <span>{statusWithIcon(par.role.hasRoleSetITOPrices, t)}</span>
               </RoleDiv>
+              <RoleDiv>
+                <RoleStrong>HasRoleDeposit</RoleStrong>
+                <span>{statusWithIcon(!!par.role.hasRoleDeposit, t)}</span>
+              </RoleDiv>
+              <RoleDiv>
+                <RoleStrong>HasRoleTransfer</RoleStrong>
+                <span>{statusWithIcon(!!par.role.hasRoleTransfer, t)}</span>
+              </RoleDiv>
             </RoleWrapper>
           </FrozenContainer>
         </BalanceContainer>

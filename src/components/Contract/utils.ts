@@ -58,15 +58,15 @@ const parseWhitelistInfoPrecision = async (payload: any) => {
   }
 };
 
-const parseSplitRoyaltiesPrecision = async (payload: any) => {
+const parseSplitRoyaltiesPrecision = (payload: any) => {
   if (payload.royalties?.splitRoyalties === undefined) {
     return;
   }
 
   Object.values(payload.royalties.splitRoyalties).forEach(
-    async (splitRoyaltiesInfo: any) => {
+    (splitRoyaltiesInfo: any) => {
       Object.keys(splitRoyaltiesInfo).forEach(key => {
-        splitRoyaltiesInfo[key] = splitRoyaltiesInfo[key] * 100; //precision 2
+        splitRoyaltiesInfo[key] = addPrecision(splitRoyaltiesInfo[key], 2);
       });
     },
   );

@@ -115,6 +115,59 @@ describe('precisionParse amounts', () => {
     );
   });
 
+  const splitOf = async (value: unknown, type: string) => {
+    const out = await precisionParse(
+      {
+        kda: 'KLV',
+        royalties: { splitRoyalties: { klv1a: { percentITOFixed: value } } },
+      },
+      type,
+    );
+    return out.royalties.splitRoyalties.klv1a.percentITOFixed;
+  };
+
+  it.each([
+    [4.35, 435], // 4.35 * 100 = 434.99999999999994
+    [1.15, 115],
+    [0.29, 29],
+    [1.005, 100], // 100.49999999999999; the form allows two decimals
+  ])('sends split royalty %s as the integer %s', async (value, expected) => {
+    expect(await splitOf(value, 'CreateAssetContract')).toBe(expected);
+    expect(await splitOf(value, 'AssetTriggerContract')).toBe(expected);
+  });
+
+  it.each([
+    [1.5, 150],
+    [100, 10000],
+    [0, 0],
+  ])(
+    'leaves an exact split royalty product alone: %s',
+    async (value, expected) => {
+      expect(await splitOf(value, 'CreateAssetContract')).toBe(expected);
+    },
+  );
+
+  it.each([
+    [undefined, NaN],
+    [NaN, NaN],
+    [null, 0],
+    ['', 0],
+  ])(
+    'keeps the outcome of an empty split royalty: %s',
+    async (value, expected) => {
+      expect(await splitOf(value, 'CreateAssetContract')).toBe(expected);
+    },
+  );
+
+  it('fails the parse on a broken split royalty entry', async () => {
+    await expect(
+      precisionParse(
+        { kda: 'KLV', royalties: { splitRoyalties: { klv1a: null } } },
+        'AssetTriggerContract',
+      ),
+    ).rejects.toThrow(TypeError);
+  });
+
   it('ignores an empty royalties object', async () => {
     const out = await precisionParse(
       { kda: 'KLV', royalties: {} },

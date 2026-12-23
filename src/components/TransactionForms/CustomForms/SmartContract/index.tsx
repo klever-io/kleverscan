@@ -2,7 +2,12 @@ import { useMulticontract } from '@/contexts/contract/multicontract';
 import { ABI, ABIType } from '@/types/contracts';
 import { useDidUpdateEffect } from '@/utils/hooks';
 import { getNetwork } from '@/utils/networkFunctions';
-import { encodeByType, bytesToHex, getJSType } from '@klever/connect-contracts';
+import {
+  encodeByType,
+  bytesToHex,
+  getJSType,
+  hexToBytes,
+} from '@klever/connect-contracts';
 import type { ContractABI } from '@klever/connect-contracts';
 import React, { PropsWithChildren, useMemo } from 'react';
 import { useFormContext } from 'react-hook-form';
@@ -12,6 +17,7 @@ import { FormBody, FormSection } from '../../styles';
 import { IContractProps } from '../index';
 import { smartContractTooltips as tooltip } from '../utils/tooltips';
 import { ArgumentsSection } from './ArgumentsSection';
+import { isBytesType, isHex, stripHexPrefix } from './bytesArgument';
 import { CallValueSection } from './CallValueSection';
 import { PropertiesSection } from './PropertiesSection';
 
@@ -355,7 +361,14 @@ export const parseArgument = (
     const valueType = required
       ? raw_type
       : (raw_type.match(/<(.*)>/) || [])[1] || raw_type;
-    parsedValue = encodeABIValue(value, valueType, !required);
+    // The encoder wants real bytes: a string comes out as garbage.
+    const isHexBytes =
+      isBytesType(valueType) && typeof value === 'string' && isHex(value);
+    parsedValue = encodeABIValue(
+      isHexBytes ? hexToBytes(stripHexPrefix(value)) : value,
+      valueType,
+      !required,
+    );
   }
 
   if (parsedValue === '') {

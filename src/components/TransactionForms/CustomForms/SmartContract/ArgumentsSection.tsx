@@ -19,6 +19,12 @@ import {
   SelectContainer,
 } from '../../styles';
 import { removeWrapper } from '../utils';
+import {
+  BYTES_HINT,
+  BYTES_PLACEHOLDER,
+  isBytesArgument,
+  validateBytes,
+} from './bytesArgument';
 import { smartContractTooltips as tooltip } from '../utils/tooltips';
 
 const ReactSelect = dynamic(() => import('react-select'), {
@@ -143,6 +149,10 @@ export const ArgumentsSection: React.FC<PropsWithChildren<IArguments>> = ({
             break;
         }
 
+        const name = `arguments[${index}].value`;
+        const isBytes = isBytesArgument(field.raw_type);
+        if (isBytes) placeholder = BYTES_PLACEHOLDER;
+
         const inputType = field.type === 'enum' ? 'dropdown' : field.type;
 
         const canDelete = !hasAbi || field.type === 'variadic';
@@ -160,7 +170,7 @@ export const ArgumentsSection: React.FC<PropsWithChildren<IArguments>> = ({
               Argument {index + 1}
             </SectionTitle>
             <FormInput
-              name={`arguments[${index}].value`}
+              name={name}
               title={
                 field.name
                   ? `${field.name} (${field.type})`
@@ -175,6 +185,10 @@ export const ArgumentsSection: React.FC<PropsWithChildren<IArguments>> = ({
               toggleOptions={['False', 'True']}
               options={field?.options}
               canBeNaN
+              helperText={isBytes ? BYTES_HINT : undefined}
+              propsValidate={
+                isBytes ? () => validateBytes(getValues(name)) : undefined
+              }
             />
           </FormSection>
         );

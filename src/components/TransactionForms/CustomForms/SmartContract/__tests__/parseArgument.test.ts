@@ -171,6 +171,83 @@ describe('parseArgument', () => {
     expect(parseArgument('', 'TokenIdentifier', null)).toBe('');
   });
 
+  describe('bytes arguments', () => {
+    const HELLO = new Uint8Array([0x68, 0x65, 0x6c, 0x6c, 0x6f]);
+    const BYTES_TYPES = ['bytes', 'BoxedBytes', '&[u8]', 'Vec<u8>'];
+
+    it.each(BYTES_TYPES)('sends the bytes of a hex value for %s', type => {
+      expect(encodeToHex(HELLO, type)).toBe('68656c6c6f');
+
+      expect(parseArgument('0x68656c6c6f', type, null)).toBe('68656c6c6f');
+      expect(parseArgument('68656c6c6f', type, null)).toBe('68656c6c6f');
+      expect(parseArgument('0X68656C6C6F', type, null)).toBe('68656c6c6f');
+      expect(parseArgument('68656C6C6F', type, null, 'string')).toBe(
+        '68656c6c6f',
+      );
+    });
+
+    it.each(BYTES_TYPES)(
+      'wraps the bytes of a hex value for Option<%s>',
+      type => {
+        const some = `01${encodeToHex(HELLO, type, emptyAbi, true)}`;
+        expect(some).toBe('010000000568656c6c6f');
+
+        expect(parseArgument('0x68656c6c6f', `Option<${type}>`, null)).toBe(
+          some,
+        );
+        expect(parseArgument('68656C6C6F', `Option<${type}>`, null)).toBe(some);
+      },
+    );
+
+    it('reads an empty value and a bare prefix as zero bytes', () => {
+      expect(parseArgument('', 'bytes', null)).toBe('');
+      expect(parseArgument('0x', 'bytes', null)).toBe('');
+      expect(parseArgument('', 'Option<bytes>', null)).toBe('0100000000');
+      expect(parseArgument('0x', 'Option<bytes>', null)).toBe('0100000000');
+    });
+
+    // What the encoder made of a string before: kept, so other callers of
+    // parseArgument see no change for input the form rule refuses.
+    it.each(['hello', '0x686', '686', '0xzz', ' 68', '68 65'])(
+      'keeps the old output for "%s", which is not hex',
+      value => {
+        expect(parseArgument(value, 'bytes', null)).toBe(
+          encodeToHex(value, 'bytes'),
+        );
+        expect(parseArgument(value, 'Option<bytes>', null)).toBe(
+          `01${encodeToHex(value, 'bytes', emptyAbi, true)}`,
+        );
+      },
+    );
+
+    it('pins the old output for plain text', () => {
+      expect(parseArgument('hello', 'bytes', null)).toBe('0h0e0l0l0o');
+    });
+
+    it.each(['String', 'ManagedBuffer', '&str', 'TokenIdentifier'])(
+      'keeps a hex-looking value of %s as text',
+      type => {
+        expect(parseArgument('68656c6c6f', type, null)).toBe(
+          encodeToHex('68656c6c6f', type),
+        );
+        expect(parseArgument('68656c6c6f', `Option<${type}>`, null)).toBe(
+          `01${encodeToHex('68656c6c6f', type, emptyAbi, true)}`,
+        );
+      },
+    );
+
+    it('leaves bytes inside a list unconverted', () => {
+      expect(
+        parseArgument(
+          JSON.stringify(['6869']),
+          'List<bytes>',
+          emptyAbi as ABIMap,
+          'array',
+        ),
+      ).toBe(encodeToHex(['6869'], 'List<bytes>'));
+    });
+  });
+
   it('keeps getJSType expectations aligned with the ABI helpers in use', () => {
     expect(getJSType('u64')).toBe('number');
     expect(getJSType('bool')).toBe('checkbox');

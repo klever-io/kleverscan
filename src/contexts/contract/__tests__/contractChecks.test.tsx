@@ -238,6 +238,18 @@ describe('parseKda (through handleSubmit)', () => {
   });
 });
 
+describe('a payload precisionParse refuses (through handleSubmit)', () => {
+  it('toasts the reason, builds nothing and lifts the loading overlay', async () => {
+    const refusal = new Error('Pack price 1.123 has too many decimals');
+    mockedPrecisionParse.mockRejectedValueOnce(refusal);
+    await submit({ collection: 'TKN' }, 'ConfigITOContract');
+    expect(mockedMapError.mock.calls[0][0]).toBe(refusal);
+    expect(mockedToastError).toHaveBeenCalledWith('mapped error');
+    expect(mockedBuild).not.toHaveBeenCalled();
+    expect(context.txLoading).toBe(false);
+  });
+});
+
 describe('amountAndFeesGreaterThanBalance (through formSend)', () => {
   it('sends when the KLV amount is within the balance', async () => {
     mockAssets = [{ assetId: 'KLV', balance: 1000000 }];

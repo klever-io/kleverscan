@@ -1,7 +1,11 @@
 import { useMulticontract } from '@/contexts/contract/multicontract';
 import { useExtension } from '@/contexts/extension';
 import { IAsset, ICollectionList } from '@/types';
-import { useDebounce, useFetchPartial } from '@/utils/hooks';
+import {
+  useDebounce,
+  useDidUpdateEffect,
+  useFetchPartial,
+} from '@/utils/hooks';
 import { useRouter } from 'next/router';
 import React, { PropsWithChildren, useEffect, useState } from 'react';
 import { useFieldArray, useFormContext } from 'react-hook-form';
@@ -242,7 +246,7 @@ export const WhitelistSection: React.FC<
 export const PackInfoSection: React.FC<
   PropsWithChildren<{ top?: number; collection?: ICollectionList }>
 > = ({ top, collection }) => {
-  const { control, watch, trigger } = useFormContext<any>();
+  const { control, watch } = useFormContext<any>();
   const {
     fields,
     append: appendPackInfo,
@@ -270,7 +274,8 @@ export const PackInfoSection: React.FC<
       type: 'Fungible',
     });
   const [assetInput, setAssetInput] = useState<string>('');
-  const [currency, setCurrency] = useState<IAsset>();
+  // Keyed by asset id, so a block keeps its currency when blocks move or go.
+  const [currencies, setCurrencies] = useState<Record<string, IAsset>>({});
   const debouncedAssetInput = useDebounce(assetInput, 500);
 
   useEffect(() => {
@@ -280,10 +285,6 @@ export const PackInfoSection: React.FC<
     }
   }, [debouncedAssetInput]);
 
-  useEffect(() => {
-    trigger('packInfo');
-  }, [currency]);
-
   return (
     <FormSection>
       <SectionTitle>
@@ -291,6 +292,7 @@ export const PackInfoSection: React.FC<
       </SectionTitle>
       {fields.map((field, index) => {
         const currencyId = watch(`packInfo[${index}].currencyId`);
+        const currency = currencies[currencyId];
 
         return (
           <FormSection key={field.id} inner top={top}>
@@ -314,7 +316,10 @@ export const PackInfoSection: React.FC<
                 setAssetInput(value);
               }}
               customOnChange={value => {
-                setCurrency(value.asset);
+                const asset: IAsset | undefined = value?.asset;
+                if (asset) {
+                  setCurrencies(prev => ({ ...prev, [asset.assetId]: asset }));
+                }
               }}
               loading={loading}
               required
@@ -345,12 +350,25 @@ const PackSection = ({
   asset?: ICollectionList;
   currency?: IAsset;
 }) => {
-  const { control, getValues, setValue, watch } = useFormContext<any>();
+  const { control, getValues, setValue, watch, trigger } =
+    useFormContext<any>();
 
   const fieldArray = useFieldArray({
     control,
     name: `packInfo[${packInfoIndex}].packs`,
   });
+
+  // Only the filled prices of this block: an empty field must not turn red
+  // because a currency was picked.
+  useDidUpdateEffect(() => {
+    const packs: Pack[] = getValues(`packInfo[${packInfoIndex}].packs`) || [];
+    const filled = packs
+      .map((pack, index) =>
+        pack?.price ? `packInfo[${packInfoIndex}].packs[${index}].price` : '',
+      )
+      .filter(Boolean);
+    if (filled.length) trigger(filled);
+  }, [currency?.assetId]);
 
   const { fields, replace, update, append: appendPack } = fieldArray;
 

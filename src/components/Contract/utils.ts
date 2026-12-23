@@ -33,8 +33,18 @@ const parsePackInfoPrecision = async (payload: any) => {
       const packPricePrecision = (await getPrecision(key)) as number;
       if (packPricePrecision !== undefined) {
         packs.forEach((pack: IPackItem) => {
-          pack.price = addPrecision(pack.price, packPricePrecision);
-          pack.amount = addPrecision(pack.amount, packAmountPrecision);
+          pack.price = addPackPrecision(
+            'price',
+            pack.price,
+            key,
+            packPricePrecision,
+          );
+          pack.amount = addPackPrecision(
+            'amount',
+            pack.amount,
+            payload.kda,
+            packAmountPrecision,
+          );
         });
       } else return;
     }
@@ -74,6 +84,30 @@ const parseSplitRoyaltiesPrecision = (payload: any) => {
 
 const addPrecision = (value: number, precision: number) => {
   return Math.round(value * 10 ** precision);
+};
+
+// Counted on the text: 1.1 * 10 ** 6 is not whole in floating point. Fifteen
+// digits drop the noise of a computed amount such as 0.36 + 1.
+const countDecimals = (value: number): number => {
+  const cleaned = Number(Number(value).toPrecision(15));
+  if (!Number.isFinite(cleaned)) return 0;
+  const [mantissa, exponent = '0'] = String(cleaned).split('e');
+  const fraction = mantissa.split('.')[1] || '';
+  return Math.max(0, fraction.length - Number(exponent));
+};
+
+const addPackPrecision = (
+  field: 'price' | 'amount',
+  value: number,
+  assetId: string,
+  precision: number,
+) => {
+  if (countDecimals(value) > precision) {
+    throw new Error(
+      `Pack ${field} ${value} has too many decimals, ${assetId} allows at most ${precision}`,
+    );
+  }
+  return addPrecision(value, precision);
 };
 
 const precisionParse = async (

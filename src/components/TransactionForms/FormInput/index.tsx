@@ -15,6 +15,7 @@ import {
 import {
   ChangeHandler,
   FieldValues,
+  get,
   useFormContext,
   UseFormGetValues,
 } from 'react-hook-form';
@@ -218,7 +219,8 @@ const FormInput: React.FC<
 
   const errors = formErrors as any;
 
-  const error = name && (errors[name] || (apiError && { message: apiError }));
+  const error =
+    name && (get(errors, name) || (apiError && { message: apiError }));
 
   useDidUpdateEffect(() => {
     if (type === 'dropdown') {

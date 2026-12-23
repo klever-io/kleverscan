@@ -1,3 +1,4 @@
+import { mapTransactionError } from '@/utils/transactionError';
 import { TXType } from '@klever/connect';
 import { buildTransaction, getType, precisionParse } from '../utils';
 
@@ -458,5 +459,124 @@ describe('buildTransaction', () => {
     await expect(buildTransaction(contracts, [], { nonce: 1 })).rejects.toBe(
       'failed to generate transaction',
     );
+  });
+});
+
+describe('precisionParse pack decimals', () => {
+  const ITO_TYPES = [['ConfigITOContract'], ['ITOTriggerContract']];
+
+  it.each(ITO_TYPES)(
+    '%s scales each block with the precision of its own currency',
+    async type => {
+      const out = await precisionParse(
+        {
+          kda: 'TKN',
+          packInfo: {
+            KLV: {
+              packs: [
+                { price: 1.1, amount: 1.1 },
+                { price: 1.123456, amount: 2 },
+              ],
+            },
+            TKN: { packs: [{ price: 1.1, amount: 0.07 }] },
+            OCT: { packs: [{ price: 1e-8, amount: 3 }] },
+          },
+        },
+        type,
+      );
+      expect(out.packInfo.KLV.packs).toEqual([
+        { price: 1100000, amount: 110 },
+        { price: 1123456, amount: 200 },
+      ]);
+      expect(out.packInfo.TKN.packs).toEqual([{ price: 110, amount: 7 }]);
+      expect(out.packInfo.OCT.packs).toEqual([{ price: 1, amount: 300 }]);
+    },
+  );
+
+  it.each(ITO_TYPES)(
+    '%s refuses a price with more decimals than its own currency has',
+    async type => {
+      const payload = {
+        kda: 'TKN',
+        packInfo: {
+          KLV: { packs: [{ price: 1.123456, amount: 1 }] },
+          TKN: { packs: [{ price: 1.123, amount: 1 }] },
+        },
+      };
+      await expect(precisionParse(payload, type)).rejects.toThrow(
+        'Pack price 1.123 has too many decimals, TKN allows at most 2',
+      );
+    },
+  );
+
+  it('hands the toast a refusal it shows word for word', async () => {
+    const refusal = await precisionParse(
+      {
+        kda: 'TKN',
+        packInfo: { TKN: { packs: [{ price: 1.123, amount: 1 }] } },
+      },
+      'ConfigITOContract',
+    ).catch(error => error);
+    expect(mapTransactionError(refusal)).toBe(
+      'Pack price 1.123 has too many decimals, TKN allows at most 2',
+    );
+  });
+
+  it('refuses a price written in exponent notation below the precision', async () => {
+    await expect(
+      precisionParse(
+        {
+          kda: 'TKN',
+          packInfo: { KLV: { packs: [{ price: 1e-7, amount: 1 }] } },
+        },
+        'ConfigITOContract',
+      ),
+    ).rejects.toThrow('KLV allows at most 6');
+  });
+
+  it.each(ITO_TYPES)(
+    '%s refuses an amount with more decimals than the asset has',
+    async type => {
+      const payload = {
+        kda: 'TKN',
+        packInfo: { KLV: { packs: [{ price: 1, amount: 1.123 }] } },
+      };
+      await expect(precisionParse(payload, type)).rejects.toThrow(
+        'Pack amount 1.123 has too many decimals, TKN allows at most 2',
+      );
+    },
+  );
+
+  it('refuses a fraction of an NFT', async () => {
+    await expect(
+      precisionParse(
+        {
+          kda: 'NFT',
+          packInfo: { KLV: { packs: [{ price: 1, amount: 1.5 }] } },
+        },
+        'ConfigITOContract',
+      ),
+    ).rejects.toThrow('NFT allows at most 0');
+  });
+
+  // The form derives the last amount as the one before plus one: 0.36 + 1.
+  it('accepts an amount that only carries floating point noise', async () => {
+    const out = await precisionParse(
+      {
+        kda: 'TKN',
+        packInfo: { KLV: { packs: [{ price: 1, amount: 0.36 + 1 }] } },
+      },
+      'ConfigITOContract',
+    );
+    expect(String(0.36 + 1)).toBe('1.3599999999999999');
+    expect(out.packInfo.KLV.packs[0].amount).toBe(136);
+  });
+
+  it('leaves the other contract types rounding as before', async () => {
+    const out = await precisionParse(
+      { kda: 'TKN', amount: 1.126 },
+      'TransferContract',
+    );
+    expect(out.amount).toBe(113);
   });
 });

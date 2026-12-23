@@ -1,7 +1,7 @@
 import theme from '@/styles/theme';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
-import { FormProvider, useForm } from 'react-hook-form';
+import { FormProvider, useForm, UseFormReturn } from 'react-hook-form';
 import { ThemeProvider } from 'styled-components';
 import { TextDecoder, TextEncoder } from 'util';
 import SmartContract from '../index';
@@ -70,6 +70,8 @@ jest.mock('react-toastify', () => ({
   toast: { error: jest.fn(), success: jest.fn() },
 }));
 jest.mock('../CallValueSection', () => ({ CallValueSection: () => null }));
+// As text the stand-in hands its value over the way the DOM does.
+const mockDropdown = { asText: false };
 // The real input, but a plain one where the real one renders a dropdown.
 jest.mock('../../../FormInput', () => {
   const { createElement } = jest.requireActual('react');
@@ -78,7 +80,7 @@ jest.mock('../../../FormInput', () => {
   const StandIn = ({ name }: { name: string }) => {
     const { register } = useFormContext();
     return createElement('input', {
-      ...register(name, { valueAsNumber: true }),
+      ...register(name, { valueAsNumber: !mockDropdown.asText }),
     });
   };
   return {
@@ -94,8 +96,10 @@ jest.mock('../../../FormInput', () => {
 // What the form around this one sends: the data of the item at that moment.
 const mockHandOver = jest.fn();
 
+let methods: UseFormReturn<Record<string, unknown>>;
+
 const Harness = ({ defaults }: { defaults: Record<string, unknown> }) => {
-  const methods = useForm({ mode: 'all', defaultValues: defaults });
+  methods = useForm({ mode: 'all', defaultValues: defaults });
   return (
     <ThemeProvider theme={theme}>
       <FormProvider {...methods}>
@@ -121,7 +125,7 @@ const settle = async () => {
   }
 };
 
-const mount = async (scType: number, more: Record<string, unknown> = {}) => {
+const mount = async (scType: unknown, more: Record<string, unknown> = {}) => {
   await act(async () => {
     root.render(
       <Harness defaults={{ scType, address: 'klv1contract', ...more }} />,
@@ -144,6 +148,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  mockDropdown.asText = false;
   mockHandOver.mockClear();
   mockStore.item.metadata = '';
   mockStore.ids = [];
@@ -215,6 +220,7 @@ const submit = async () => {
 
 const live = () => mockStore.item.metadata;
 const handedOver = () => mockHandOver.mock.calls.map(call => call[0]);
+const sentTypes = () => mockHandOver.mock.calls.map(call => call[1].scType);
 // The several-transactions switch resets the item and leaves the form mounted.
 const wipe = async () => {
   await act(async () => mockWrite('', FORM_KEY));
@@ -416,4 +422,89 @@ describe('the data of a Deploy and an Upgrade, from the file input', () => {
     expect(handedOver()).toEqual(['funcA@05', 'funcA@05']);
     expect(mockStore.ids.every(id => id === FORM_KEY)).toBe(true);
   });
+});
+
+describe('the operation, whatever the dropdown hands over', () => {
+  // An Upgrade goes out as scType 0: its data names the upgrade.
+  it.each([
+    ['Deploy', '1', 'aabb@0500@0506', 1],
+    ['Upgrade', '2', 'upgradeContract@aabb@0506', 0],
+  ])(
+    'builds a %s from the operation as text and sends a number',
+    async (_label, scType, data, sent) => {
+      mockDropdown.asText = true;
+      await mount(scType);
+      await chooseBinary();
+      expect(live()).toBe(data);
+      expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(4);
+      await submit();
+
+      expect(handedOver()).toEqual([data]);
+      expect(sentTypes()).toStrictEqual([sent]);
+    },
+  );
+
+  it('refuses a Deploy as text without a binary', async () => {
+    mockDropdown.asText = true;
+    await mount('1');
+    await submit();
+
+    expect(mockHandOver).not.toHaveBeenCalled();
+    expect(binaryError()).toBe(true);
+  });
+
+  it('builds a Deploy from the choice an emptied form reads back as text', async () => {
+    mockDropdown.asText = true;
+    await mount(DEPLOY);
+    await chooseBinary();
+    // The stand-in keeps its "1", as the dropdown kept its choice.
+    await act(async () =>
+      methods.reset({ scType: undefined, address: undefined }),
+    );
+    await mount(DEPLOY);
+    expect(methods.getValues('scType')).toBe('1');
+    await chooseBinary([0xcc]);
+    await submit();
+
+    expect(handedOver()).toEqual(['cc@0500@0506']);
+    expect(sentTypes()).toStrictEqual([1]);
+  });
+
+  it('forgets the binary when the operation as text becomes an Invoke', async () => {
+    mockDropdown.asText = true;
+    await mount('1');
+    await chooseBinary();
+    await type('scType', '0');
+    expect(live()).toBe('');
+    await type('scType', '1');
+    expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+    await submit();
+
+    expect(mockHandOver).not.toHaveBeenCalled();
+    expect(binaryError()).toBe(true);
+  });
+
+  it.each([[''], ['abc'], ['3'], [' 1'], ['1.0'], ['true']])(
+    'hands nothing over for the text %p',
+    async scType => {
+      mockDropdown.asText = true;
+      await mount(scType);
+      expect(fileInput('.wasm')).toBeNull();
+      await submit();
+
+      expect(mockHandOver).not.toHaveBeenCalled();
+      expect(live()).toBe('');
+    },
+  );
+
+  it.each([[3], [-1], [1.5], [NaN], [null]])(
+    'hands nothing over for the value %p',
+    async scType => {
+      await mount(scType);
+      expect(fileInput('.wasm')).toBeNull();
+      await submit();
+
+      expect(mockHandOver).not.toHaveBeenCalled();
+    },
+  );
 });

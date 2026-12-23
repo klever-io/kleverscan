@@ -97,17 +97,28 @@ export interface ABIFunctionArguments {
 
 const BINARY_ERROR = 'Choose the contract binary, a .wasm file';
 
+const INVOKE = 0;
+const DEPLOY = 1;
+const UPGRADE = 2;
+
+// The operation the form holds, which a link or the DOM can hand over as
+// text. Anything else than these three is no operation chosen.
+const operationOf = (scType: unknown): number | undefined =>
+  [INVOKE, DEPLOY, UPGRADE].find(
+    operation => operation === scType || String(operation) === scType,
+  );
+
 // The data of the form, for a live write and for the submit alike. A Deploy
 // is code@0500@properties, an Upgrade upgradeContract@code@properties.
 const buildData = (
   values: FormData,
   abi: ABIMap | null,
-  scType: number | string,
+  scType: number | undefined,
   binary: string,
   propertiesString: string,
 ): string | undefined => {
   const parsedArgs = getParsedArgumentsString(values.arguments, abi);
-  if (scType !== 1 && scType !== 2) {
+  if (scType !== DEPLOY && scType !== UPGRADE) {
     return parsedArgs ? `${values.function}@${parsedArgs}` : values.function;
   }
   if (!binary) return '';
@@ -115,7 +126,7 @@ const buildData = (
     .toString(16)
     .padStart(4, '0');
   const code =
-    scType === 1
+    scType === DEPLOY
       ? `${binary}@0500@${properties}`
       : `upgradeContract@${binary}@${properties}`;
   return parsedArgs ? `${code}@${parsedArgs}` : code;
@@ -365,7 +376,7 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
   );
   const network = getNetwork();
 
-  const scType: number | string = watch('scType') as number | string;
+  const scType = operationOf(watch('scType'));
 
   // The item can be emptied under a mounted form, so nothing is read back
   // from it: the data comes from what the form holds.
@@ -373,11 +384,12 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
     values: FormData,
     binary = fileData,
     properties = propertiesString,
-  ) => buildData(values, abi, scType, binary, properties);
+    operation = scType,
+  ) => buildData(values, abi, operation, binary, properties);
 
   useDidUpdateEffect(() => {
     // The file input leaves with an Invoke, so its binary goes as well.
-    const binary = scType === 1 || scType === 2 ? fileData : '';
+    const binary = scType === DEPLOY || scType === UPGRADE ? fileData : '';
     setFileData(binary);
     setBinaryError(false);
     setMetadata(binary ? dataOf(getValues(), binary) : '');
@@ -386,9 +398,9 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
   const functions = useMemo(() => abi?.functions || undefined, [abi]);
 
   const func: ABIFunction | undefined =
-    scType === 1
+    scType === DEPLOY
       ? abi?.construct || { arguments: {} }
-      : scType === 2
+      : scType === UPGRADE
         ? abi?.upgradeConstruct || { arguments: {} }
         : functions?.[watch('function') || ''];
 
@@ -397,16 +409,19 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
   const onSubmit = async (dataRef: FormData) => {
     const data = JSON.parse(JSON.stringify(dataRef));
 
-    if ((scType === 1 || scType === 2) && !fileData) {
+    // What is sent is read from what is submitted, not from the last render.
+    const operation = operationOf(dataRef.scType);
+    if (operation === undefined) return;
+
+    if ((operation === DEPLOY || operation === UPGRADE) && !fileData) {
       setBinaryError(true);
       return;
     }
 
-    if (data.scType === 2) {
-      data.scType = 0;
-    }
+    // An Upgrade goes out as an invoke: its data names the upgrade.
+    data.scType = operation === UPGRADE ? INVOKE : operation;
 
-    setMetadata(dataOf(data));
+    setMetadata(dataOf(data, fileData, propertiesString, operation));
     delete data.arguments;
     delete data.function;
     parseCallValue(data);
@@ -446,14 +461,14 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
     setMetadata(dataOf(getValues()));
   };
 
-  const showAddressCondition = scType !== 1;
+  const showAddressCondition = scType !== DEPLOY;
   const showAbiAndArgumentsCondition =
-    scType === 0 || (scType !== 0 && fileData?.length > 0);
+    scType === INVOKE || (scType !== INVOKE && fileData?.length > 0);
 
   const callValuesCondition =
-    (scType === 0 && hasFunctions && func?.allowedAssets) ||
+    (scType === INVOKE && hasFunctions && func?.allowedAssets) ||
     !hasFunctions ||
-    (scType !== 0 && fileData?.length > 0);
+    (scType !== INVOKE && fileData?.length > 0);
 
   const formInputProps: any = {
     name: 'function',
@@ -464,7 +479,7 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
     required: true,
   };
 
-  const hasSCType = scType !== undefined && scType !== '';
+  const hasSCType = scType !== undefined;
 
   if (hasFunctions)
     formInputProps['options'] =
@@ -482,9 +497,9 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
           type="dropdown"
           tooltip="Deploy a new contract or call an existing contract."
           options={[
-            { label: 'Deploy', value: 1 },
-            { label: 'Invoke', value: 0 },
-            { label: 'Upgrade', value: 2 },
+            { label: 'Deploy', value: DEPLOY },
+            { label: 'Invoke', value: INVOKE },
+            { label: 'Upgrade', value: UPGRADE },
           ]}
           required
           disableCustom
@@ -496,14 +511,18 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
                 name="address"
                 span={2}
                 title={
-                  scType !== 1 ? 'Contract Address' : 'Contract Owner Address'
+                  scType !== DEPLOY
+                    ? 'Contract Address'
+                    : 'Contract Owner Address'
                 }
-                tooltip={scType !== 1 ? tooltip.address : tooltip.deployAddress}
+                tooltip={
+                  scType !== DEPLOY ? tooltip.address : tooltip.deployAddress
+                }
                 required
               />
             )}
 
-            {scType !== 0 && (
+            {scType !== INVOKE && (
               <FormInput
                 title="Contract Binary"
                 type="file"
@@ -526,7 +545,7 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
                 apiError={binaryError && !fileData ? BINARY_ERROR : null}
               />
             )}
-            {scType !== 0 && fileData?.length > 0 && (
+            {scType !== INVOKE && fileData?.length > 0 && (
               <PropertiesSection
                 propertiesString={propertiesString}
                 setPropertiesString={properties => {
@@ -549,13 +568,13 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
                 }}
               />
             )}
-            {scType === 0 && <FormInput {...formInputProps} />}
+            {scType === INVOKE && <FormInput {...formInputProps} />}
             {showAbiAndArgumentsCondition && (
               <ArgumentsSection
                 arguments={
-                  scType === 1
+                  scType === DEPLOY
                     ? abi?.construct?.arguments || undefined
-                    : scType === 2
+                    : scType === UPGRADE
                       ? abi?.upgradeConstruct?.arguments || undefined
                       : func?.arguments || undefined
                 }
@@ -567,7 +586,7 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
             {callValuesCondition && (
               <CallValueSection
                 allowedAssets={
-                  scType === 1
+                  scType === DEPLOY
                     ? abi?.construct?.allowedAssets
                     : func?.allowedAssets
                 }

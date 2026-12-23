@@ -17,6 +17,30 @@ export interface IDropdownItem {
   value: any;
 }
 
+const isEmpty = (value: unknown) =>
+  value === undefined || value === null || value === '';
+
+// A link and the DOM hand a value over as text: 1 and "1" are one choice.
+const sameChoice = (a: unknown, b: unknown) =>
+  Object.is(a, b) ||
+  (!isEmpty(a) &&
+    !isEmpty(b) &&
+    typeof a !== 'object' &&
+    typeof b !== 'object' &&
+    String(a) === String(b));
+
+const findOption = (options: IDropdownItem[] | undefined, value: unknown) =>
+  options?.find(item => item.value === value) ??
+  options?.find(item => sameChoice(item.value, value));
+
+// The option on show and the form value it stands for. A selectFilter can
+// rewrite the option's own value, and a defaultValue stands for none.
+interface IShown {
+  option: IDropdownItem;
+  of?: unknown;
+  always?: boolean;
+}
+
 export interface IFilter extends React.InputHTMLAttributes<HTMLInputElement> {
   options?: IDropdownItem[];
   selectPlaceholder?: string;
@@ -48,21 +72,27 @@ const Filter: React.FC<PropsWithChildren<IFilter>> = ({
   defaultValue,
   ...rest
 }) => {
-  const { register, setValue, getValues } = useFormContext<any>();
+  const { register, setValue, getValues, watch } = useFormContext<any>();
 
   const { isMultiContract } = useMulticontract();
 
   const router = useRouter();
   const [isSelectOpen, setIsSelectOpen] = useState(false);
-  const [selected, setSelected] = useState<IDropdownItem | undefined>(
-    undefined,
-  );
+  const [shown, setShown] = useState<IShown | undefined>(undefined);
+
+  const held = name ? watch(name) : value;
+  // Read in the render: a reset empties the form before any effect runs, and
+  // the hidden input then hands back whatever it still shows.
+  const selected =
+    shown && (shown.always || (!isEmpty(held) && sameChoice(shown.of, held)))
+      ? shown.option
+      : undefined;
 
   const handleSelect = (selected: any) => {
     if (name === undefined) return;
 
     customOnChange && customOnChange(selected);
-    setSelected(selected);
+    setShown({ option: selected, of: selected.value });
     setValue(name, selected.value, { shouldValidate: true });
 
     const e = {
@@ -78,26 +108,37 @@ const Filter: React.FC<PropsWithChildren<IFilter>> = ({
   };
 
   useEffect(() => {
-    if (value !== undefined && options !== undefined && options.length > 0) {
-      let newSelected = options?.find(item => item.value === value);
-      if (selectFilter && newSelected) {
-        newSelected = selectFilter(newSelected);
-      }
-      if (newSelected) {
-        setSelected(prev =>
-          prev?.value === newSelected.value && prev?.label === newSelected.label
-            ? prev
-            : newSelected,
-        );
-      }
-    }
-  }, [value, options]);
+    if (isEmpty(held)) return;
+    const match = findOption(options, held);
+    if (!match) return;
+    const own = match.value;
+    const option: IDropdownItem = selectFilter ? selectFilter(match) : match;
+    if (!option) return;
+    setShown(prev =>
+      prev &&
+      prev.option.value === option.value &&
+      prev.option.label === option.label &&
+      Object.is(prev.of, own) &&
+      !prev.always
+        ? prev
+        : { option, of: own },
+    );
+    // Following the form is no pick: no link is written, nobody is told.
+    if (name && !Object.is(own, held)) setValue(name, own);
+  }, [held, options]);
+
+  // A removed row shifts this one to a new name with its value, and the
+  // unmount of the removed row drops what is under that name: it goes back.
+  useEffect(() => {
+    if (name && shown && selected && !shown.always && isEmpty(getValues(name)))
+      setValue(name, shown.of);
+  }, [name]);
 
   useEffect(() => {
     if (defaultValue && parseInt(defaultValue)) {
-      setSelected({
-        value: parseInt(defaultValue),
-        label: defaultValue,
+      setShown({
+        option: { value: parseInt(defaultValue), label: defaultValue },
+        always: true,
       });
     }
   }, [defaultValue]);
@@ -113,7 +154,8 @@ const Filter: React.FC<PropsWithChildren<IFilter>> = ({
         options={options}
         onChange={(e: any) => handleSelect(e)}
         onInputChange={onInputChange}
-        value={selected?.value !== undefined ? selected : undefined}
+        // null and not undefined, at which react-select shows its last pick.
+        value={selected?.value !== undefined ? selected : null}
         onMenuScrollToBottom={handleScrollBottom}
         creatable={creatable}
         isLoading={loading}
@@ -125,7 +167,11 @@ const Filter: React.FC<PropsWithChildren<IFilter>> = ({
           {...rest}
           type="text"
           value={selected?.value !== undefined ? selected.value : ''}
-          {...register(name)}
+          {...register(name, {
+            // The input holds text: the form takes the option's own value.
+            setValueAs: (incoming: unknown) =>
+              (findOption(options, incoming) ?? { value: incoming }).value,
+          })}
         />
       )}
     </Container>

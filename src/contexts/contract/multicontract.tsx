@@ -6,6 +6,7 @@ import { IAsset, IAssetPool, ICollectionList } from '@/types';
 import { ContractsIndex } from '@/types/contracts';
 import { setQueryAndRouter } from '@/utils';
 import { parseContractDetails } from '@/utils/contractDetails';
+import { pickFormKeys } from '@/utils/contractDetails/formKeys';
 import { capitalizeError } from '@/utils/errorMessage';
 import { BASE_TX_SIZE, KLV_PRECISION } from '@/utils/globalVariables';
 import { useRouter } from 'next/router';
@@ -270,13 +271,6 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
   };
 
   const resetForms = (defaultValues?: any, contractType?: string) => {
-    const contractPropsWithIndex: IContract = {
-      elementId: 0,
-      defaultValues: parseContractDetails(
-        router.query?.contractDetails || JSON.stringify(defaultValues || {}),
-      ),
-    };
-
     const selectedContractType =
       (router.query?.contract as string) || contractType || 'TransferContract';
 
@@ -289,14 +283,34 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
         : ContractsIndex[getType(selectedContractType)],
     };
 
+    // A link is outside input and keeps only the keys of its form; an
+    // opener's own defaults are code and pass as they are.
+    const linkDetails = router.query?.contractDetails;
+    const contractPropsWithIndex: IContract = {
+      elementId: 0,
+      defaultValues: linkDetails
+        ? pickFormKeys(
+            contractTypeProps.contractType,
+            parseContractDetails(linkDetails),
+          )
+        : parseContractDetails(JSON.stringify(defaultValues || {})),
+    };
+
+    // Only the page calls without arguments, and it keeps its asset. A popup
+    // names its type and must not start with the asset of an earlier one.
+    const kept =
+      defaultValues === undefined && contractType === undefined
+        ? queue[0]
+        : undefined;
+
     setQueue([
       {
         elementId: 0,
         ref: <Contract {...contractPropsWithIndex} />,
         metadata: '',
-        collection: queue[0]?.collection,
-        royaltiesFeeAmount: queue[0]?.royaltiesFeeAmount,
-        collectionAssetId: queue[0]?.collectionAssetId,
+        collection: kept?.collection,
+        royaltiesFeeAmount: kept?.royaltiesFeeAmount,
+        collectionAssetId: kept?.collectionAssetId,
         ...contractTypeProps,
       },
     ]);

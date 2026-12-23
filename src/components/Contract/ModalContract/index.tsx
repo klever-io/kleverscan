@@ -3,7 +3,9 @@ import WarningModal from '@/components/Modals/Warning';
 import { useMulticontract } from '@/contexts/contract/multicontract';
 import { useContractModal } from '@/contexts/contractModal';
 import { warningMessage } from '@/pages/create-transaction';
+import { clearContractQuery } from '@/utils/contractDetails/clearContractQuery';
 import { QueueItemContainer } from '@/views/create-transaction';
+import { useRouter } from 'next/router';
 import { PropsWithChildren, useEffect } from 'react';
 import { AiOutlineClose } from 'react-icons/ai';
 import { Container, Content, TitleContent } from './styles';
@@ -31,8 +33,12 @@ const ModalContract: React.FC<PropsWithChildren<IModalContract>> = ({
   } = useMulticontract();
 
   const { setOpenModal } = useContractModal();
+  const router = useRouter();
 
   const closeModal = () => {
+    // Left in the URL, the link of this popup would win over the defaults
+    // and the type of the next opener.
+    clearContractQuery(router);
     setOpenModal(false);
     closeQuickAccessModal && closeQuickAccessModal(false);
   };

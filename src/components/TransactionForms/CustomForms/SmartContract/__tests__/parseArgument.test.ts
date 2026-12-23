@@ -3,6 +3,7 @@ import {
   bytesToHex,
   encodeByType,
   getJSType,
+  hexToBytes,
 } from '@klever/connect-contracts';
 import type { ContractABI } from '@klever/connect-contracts';
 
@@ -59,6 +60,7 @@ jest.mock('@/utils/networkFunctions', () => ({
 }));
 import { parseArgument } from '../index';
 import type { ABIMap } from '../index';
+import { nestedBytesType } from '../bytesArgument';
 
 describe('parseArgument', () => {
   it('encodes primitive values', () => {
@@ -109,11 +111,7 @@ describe('parseArgument', () => {
         'object',
       ),
     ).toBe(
-      encodeToHex(
-        { amount: 100, flag: true },
-        'MyStruct',
-        abi as ContractABI,
-      ),
+      encodeToHex({ amount: 100, flag: true }, 'MyStruct', abi as ContractABI),
     );
   });
 
@@ -132,9 +130,14 @@ describe('parseArgument', () => {
   });
 
   it('encodes list arguments from JSON input', () => {
-    expect(parseArgument(JSON.stringify([1, 2, 3]), 'List<u64>', emptyAbi as ABIMap, 'array')).toBe(
-      encodeToHex([1, 2, 3], 'List<u64>'),
-    );
+    expect(
+      parseArgument(
+        JSON.stringify([1, 2, 3]),
+        'List<u64>',
+        emptyAbi as ABIMap,
+        'array',
+      ),
+    ).toBe(encodeToHex([1, 2, 3], 'List<u64>'));
     expect(
       parseArgument(
         JSON.stringify([1, 2]),
@@ -146,8 +149,12 @@ describe('parseArgument', () => {
   });
 
   it('returns empty string for invalid or empty list input', () => {
-    expect(parseArgument('not an array', 'List<u64>', emptyAbi as ABIMap, 'array')).toBe('');
-    expect(parseArgument('[]', 'List<u64>', emptyAbi as ABIMap, 'array')).toBe('');
+    expect(
+      parseArgument('not an array', 'List<u64>', emptyAbi as ABIMap, 'array'),
+    ).toBe('');
+    expect(parseArgument('[]', 'List<u64>', emptyAbi as ABIMap, 'array')).toBe(
+      '',
+    );
     expect(
       parseArgument('{"amount":1}', 'List<u64>', emptyAbi as ABIMap, 'array'),
     ).toBe('');
@@ -236,7 +243,7 @@ describe('parseArgument', () => {
       },
     );
 
-    it('leaves bytes inside a list unconverted', () => {
+    it('sends the bytes of hex inside a list', () => {
       expect(
         parseArgument(
           JSON.stringify(['6869']),
@@ -244,7 +251,230 @@ describe('parseArgument', () => {
           emptyAbi as ABIMap,
           'array',
         ),
-      ).toBe(encodeToHex(['6869'], 'List<bytes>'));
+      ).toBe(encodeToHex([hexToBytes('6869')], 'List<bytes>'));
+    });
+  });
+
+  describe('bytes inside a list, a struct or a second Option', () => {
+    const types = {
+      S: {
+        type: 'struct',
+        fields: [
+          { name: 'b', type: 'bytes' },
+          { name: 'n', type: 'u32' },
+        ],
+      },
+      Deep: {
+        type: 'struct',
+        fields: [
+          { name: 'inner', type: 'S' },
+          { name: 'list', type: 'List<bytes>' },
+          { name: 'vec', type: 'Vec<BoxedBytes>' },
+          { name: 'maybe', type: 'Option<bytes>' },
+          { name: 'll', type: 'List<List<bytes>>' },
+          { name: 'lo', type: 'List<Option<bytes>>' },
+        ],
+      },
+      Plain: {
+        type: 'struct',
+        fields: [
+          { name: 'n', type: 'u32' },
+          { name: 's', type: 'ManagedBuffer' },
+        ],
+      },
+    };
+    const abi = { types } as ABIMap;
+    const lib = abi as ContractABI;
+    const HI = hexToBytes('6869');
+    const J = JSON.stringify;
+    const deep = (leaf: unknown) => ({
+      inner: { b: leaf, n: 1 },
+      list: [leaf],
+      vec: [leaf],
+      maybe: leaf,
+      ll: [[leaf]],
+      lo: [leaf, null],
+    });
+    // What the encoder made of text: a length, then one byte per character.
+    const OLD_DEEP_HELLO =
+      '00000005000000000000000001000000010000000500000000000000000100000005000000000001000000050000000000000000010000000100000005000000000000000002010000000500000000' +
+      '0000';
+
+    it.each(['6869', '0x6869', '0X6869'])(
+      'sends the bytes of %s in a list of any bytes type',
+      hex => {
+        ['bytes', 'BoxedBytes', '&[u8]'].forEach(inner => {
+          const type = `List<${inner}>`;
+          const sent = encodeToHex([HI, HI], type, lib, true);
+          expect(sent).toBe('000000020000000268690000000268' + '69');
+
+          expect(parseArgument(J([hex, hex]), type, abi, 'array')).toBe(sent);
+          expect(parseArgument(J([hex, hex]), type, abi)).toBe(sent);
+          expect(
+            parseArgument(J([hex, hex]), `Option<${type}>`, abi, 'array'),
+          ).toBe(`01${sent}`);
+          expect(nestedBytesType(type, types, 'array')).toBe(type);
+        });
+      },
+    );
+
+    // The list path reads the item type itself, whatever the case of "List".
+    it('sends the bytes of a list spelled in lower case', () => {
+      expect(parseArgument('["6869"]', 'list<bytes>', abi)).toBe(
+        '00000001000000026869',
+      );
+      expect(nestedBytesType('list<bytes>', types)).toBe('List<bytes>');
+    });
+
+    it('sends an empty text in a list as zero bytes', () => {
+      expect(parseArgument('["", "0x"]', 'List<bytes>', abi, 'array')).toBe(
+        encodeToHex([new Uint8Array(), new Uint8Array()], 'List<bytes>', lib),
+      );
+    });
+
+    it.each(['struct', 'object'])(
+      'sends the bytes of a field of a %s',
+      jsType => {
+        const sent = encodeToHex({ b: HI, n: 1 }, 'S', lib, true);
+        expect(sent).toBe('00000002686900000001');
+
+        expect(parseArgument('{"b":"0x6869","n":1}', 'S', abi, jsType)).toBe(
+          sent,
+        );
+        expect(parseArgument('{"b":"6869","n":1}', 'S', abi, jsType)).toBe(
+          sent,
+        );
+      },
+    );
+
+    it('sends the bytes of a struct in a list', () => {
+      expect(
+        parseArgument('[{"b":"6869","n":1}]', 'List<S>', abi, 'array'),
+      ).toBe(encodeToHex([{ b: HI, n: 1 }], 'List<S>', lib, true));
+    });
+
+    it('sends the bytes at every depth of a struct', () => {
+      const sent = encodeToHex(deep(HI), 'Deep', lib, true);
+      expect(sent).not.toBe(encodeToHex(deep('6869'), 'Deep', lib, true));
+
+      expect(parseArgument(J(deep('6869')), 'Deep', abi, 'struct')).toBe(sent);
+      expect(parseArgument(J(deep('0x6869')), 'Deep', abi, 'struct')).toBe(
+        sent,
+      );
+      expect(
+        parseArgument(
+          J({ ...deep('6869'), maybe: null }),
+          'Deep',
+          abi,
+          'struct',
+        ),
+      ).toBe(encodeToHex({ ...deep(HI), maybe: null }, 'Deep', lib, true));
+    });
+
+    it.each(['Option<Option<bytes>>', 'Option<Option<Vec<u8>>>'])(
+      'sends the bytes under %s',
+      type => {
+        const sent = `01${encodeToHex(HI, 'Option<bytes>', emptyAbi, true)}`;
+        expect(sent).toBe('0101000000026869');
+
+        expect(parseArgument('0x6869', type, abi)).toBe(sent);
+        expect(parseArgument('6869', type, null, 'Option')).toBe(sent);
+      },
+    );
+
+    it('sends the bytes under three options', () => {
+      expect(parseArgument('6869', 'Option<Option<Option<bytes>>>', null)).toBe(
+        '010101000000026869',
+      );
+    });
+
+    it('sends the bytes of a real list handed in without an ABI', () => {
+      const list = ['6869'];
+      expect(parseArgument(list, 'List<bytes>', null)).toBe(
+        encodeToHex([HI], 'List<bytes>'),
+      );
+      expect(list).toEqual(['6869']);
+    });
+
+    // Refused by the form and the write tab; the encoder keeps what it made.
+    it.each([
+      ['List<bytes>', 'array', '["hello"]', '00000001000000050000000000'],
+      [
+        'List<bytes>',
+        'array',
+        '["6869","hello"]',
+        '000000020000000406080609000000050000000000',
+      ],
+      ['List<bytes>', 'array', '["0x686"]', '00000001000000050000060806'],
+      ['List<bytes>', 'array', '[5]', '00000001'],
+      ['List<bytes>', 'array', '[null]', '00000001'],
+      ['List<bytes>', 'array', '["6869"', ''],
+      ['List<bytes>', 'array', '{"0":"6869"}', ''],
+      [
+        'Option<List<bytes>>',
+        'array',
+        '["hello"]',
+        '0100000001000000050000000000',
+      ],
+      ['S', 'struct', '{"b":"hello","n":1}', '00000005000000000000000001'],
+      ['S', 'struct', '{"n":1}', '00000001'],
+      ['S', 'struct', '{"b":5,"n":1}', '00000001'],
+      ['S', 'struct', '{"b":null,"n":1}', '00000001'],
+      ['S', 'struct', '5', ''],
+      ['S', 'struct', 'null', ''],
+      ['S', 'struct', 'not json', ''],
+      [
+        'List<S>',
+        'array',
+        '[{"b":"hello","n":1}]',
+        '0000000100000005000000000000000001',
+      ],
+      ['Deep', 'struct', J(deep('hello')), OLD_DEEP_HELLO],
+      ['Option<Option<bytes>>', 'Option', 'hello', '0101000000050000000000'],
+    ])('keeps the old output of %s (%s) for %s', (type, jsType, text, old) => {
+      expect(parseArgument(text, type, abi, jsType)).toBe(old);
+    });
+
+    it('keeps the old output of a struct with one field that is not hex', () => {
+      const value = { ...deep('6869'), maybe: 'zz' };
+      expect(parseArgument(J(value), 'Deep', abi, 'struct')).toBe(
+        encodeToHex(value, 'Deep', lib, true),
+      );
+    });
+
+    // Not encodable from the form for any inner type: left as they were.
+    it.each([
+      ['variadic<bytes>', 'variadic', '["6869"]', '00000001d5'],
+      ['variadic<bytes>', 'variadic', '["hello"]', '0000000100'],
+      ['multi<bytes,u32>', 'variadic', '["6869",1]', ''],
+      ['tuple<bytes,u32>', 'array', '["6869",1]', '00000002'],
+      ['array2<bytes>', undefined, '["6869","6869"]', ''],
+      ['List<List<bytes>>', 'array', '[["6869"]]', '00000001'],
+      ['List<Option<bytes>>', 'array', '["6869"]', '00000001'],
+      ['List<Vec<u8>>', 'array', '["6869"]', '00000001'],
+      ['Vec<bytes>', 'Vec', '["6869"]', ''],
+      ['Vec<bytes>', undefined, '["6869"]', ''],
+      ['S', undefined, '{"b":"6869","n":1}', ''],
+      ['Option<S>', 'S', '{"b":"6869","n":1}', ''],
+    ])('leaves %s (%s) holding %s as it was', (type, jsType, text, old) => {
+      expect(parseArgument(text, type, abi, jsType)).toBe(old);
+      expect(nestedBytesType(type, types, jsType)).toBeUndefined();
+    });
+
+    it('leaves a list read without an ABI as it was', () => {
+      expect(parseArgument('["6869"]', 'List<bytes>', null, 'array')).toBe('');
+    });
+
+    it('leaves a list and a struct without bytes as they were', () => {
+      expect(parseArgument('[1,2]', 'List<u32>', abi, 'array')).toBe(
+        '000000020000000100000002',
+      );
+      expect(parseArgument('["6869"]', 'List<String>', abi, 'array')).toBe(
+        encodeToHex(['6869'], 'List<String>', lib, true),
+      );
+      expect(parseArgument('{"n":7,"s":"6869"}', 'Plain', abi, 'struct')).toBe(
+        '000000070000000436383639',
+      );
     });
   });
 

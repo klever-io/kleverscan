@@ -145,6 +145,10 @@ import {
   BYTES_PLACEHOLDER,
 } from '@/components/TransactionForms/CustomForms/SmartContract/bytesArgument';
 
+const NESTED_BYTES_ERROR =
+  'Every bytes value must be hex, for example 0x68656c6c6f';
+const NESTED_BYTES_HINT = 'Bytes values as hex, with or without 0x';
+
 const mockBuildTransaction = buildTransaction as jest.Mock;
 const mockGetPrecision = getPrecision as jest.Mock;
 let consoleErrorSpy: jest.SpyInstance;
@@ -247,14 +251,17 @@ describe('ContractWriteTab', () => {
 });
 
 describe('ContractWriteTab bytes arguments', () => {
-  const openEndpoint = (inputs: { name: string; type: string }[]) => {
+  const openEndpoint = (
+    inputs: { name: string; type: string }[],
+    types: Record<string, unknown> = {},
+  ) => {
     const contractInfo = buildContractInfo({
       name: 'TestContract',
       constructor: { inputs: [], outputs: [] },
       endpoints: [
         { name: 'setData', mutability: 'mutable', inputs, outputs: [] },
       ],
-      types: {},
+      types,
     });
     renderWithTheme(
       <ContractWriteTab
@@ -386,5 +393,119 @@ describe('ContractWriteTab bytes arguments', () => {
         screen.getByPlaceholderText(placeholder).parentElement?.textContent,
       ).not.toContain(BYTES_HINT),
     );
+  });
+
+  const STRUCT = {
+    S: {
+      type: 'struct',
+      fields: [
+        { name: 'b', type: 'bytes' },
+        { name: 'n', type: 'u32' },
+      ],
+    },
+  };
+
+  it.each([
+    ['List<bytes>', '["hello"]'],
+    ['List<bytes>', '["0x686"]'],
+    ['List<bytes>', '[5]'],
+    ['List<bytes>', '0x6869'],
+    ['Option<List<bytes>>', '["hello"]'],
+    ['List<S>', '[{"b":"hello","n":1}]'],
+  ])('refuses %s holding %s', async (type, value) => {
+    openEndpoint([{ name: 'data', type }], STRUCT);
+    const input = screen.getByPlaceholderText(type);
+    expect(input.parentElement?.textContent).toContain(NESTED_BYTES_HINT);
+
+    fireEvent.change(input, { target: { value } });
+    expect(input.parentElement?.textContent).toContain(NESTED_BYTES_ERROR);
+    expect(input.parentElement?.textContent).not.toContain(NESTED_BYTES_HINT);
+
+    write();
+    await flush();
+
+    expect(mockBuildTransaction).not.toHaveBeenCalled();
+    expect(mockWallet.signTransaction).not.toHaveBeenCalled();
+    expect(mockWallet.broadcastTransactions).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(`${NESTED_BYTES_ERROR} (data)`);
+    expect(screen.getByRole('button', { name: 'Write' })).toBeEnabled();
+  });
+
+  it.each([
+    ['List<bytes>', '["0x6869"]', '00000001000000026869'],
+    ['List<bytes>', '["6869", "6869"]', '00000002000000026869000000026869'],
+    ['Option<List<bytes>>', '["0x6869"]', '0100000001000000026869'],
+    ['List<S>', '[{"b":"0x6869","n":1}]', '0000000100000002686900000001'],
+  ])('sends the real bytes of %s holding %s', async (type, value, data) => {
+    openEndpoint([{ name: 'data', type }], STRUCT);
+    const input = screen.getByPlaceholderText(type);
+    fireEvent.change(input, { target: { value } });
+    expect(input.parentElement?.textContent).not.toContain(NESTED_BYTES_ERROR);
+    expect(input.parentElement?.textContent).toContain(NESTED_BYTES_HINT);
+
+    write();
+
+    expect(await sentMetadata()).toBe(`setData@${data}`);
+    expect(mockWallet.signTransaction).toHaveBeenCalled();
+  });
+
+  it('refuses the whole send when one of several lists holds plain text', async () => {
+    openEndpoint([
+      { name: 'good', type: 'List<bytes>' },
+      { name: 'bad', type: 'Option<List<bytes>>' },
+    ]);
+    fireEvent.change(screen.getByPlaceholderText('List<bytes>'), {
+      target: { value: '["6869"]' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Option<List<bytes>>'), {
+      target: { value: '["hello"]' },
+    });
+
+    write();
+    await flush();
+
+    expect(mockBuildTransaction).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(`${NESTED_BYTES_ERROR} (bad)`);
+  });
+
+  it.each([
+    ['List<u32>', '[1,2]', '000000020000000100000002'],
+    ['List<ManagedBuffer>', '["hello"]', '000000010000000568656c6c6f'],
+    ['List<List<bytes>>', '[["hello"]]', '00000001'],
+    ['S', '{"b":"hello","n":1}', ''],
+  ])(
+    'has no hint and no rule for %s, sent as before',
+    async (type, value, data) => {
+      openEndpoint([{ name: 'data', type }], STRUCT);
+      const input = screen.getByPlaceholderText(type);
+      expect(input.parentElement?.textContent).not.toContain(NESTED_BYTES_HINT);
+
+      fireEvent.change(input, { target: { value } });
+      expect(input.parentElement?.textContent).not.toContain(
+        NESTED_BYTES_ERROR,
+      );
+      expect(input.parentElement?.textContent).not.toContain(NESTED_BYTES_HINT);
+
+      write();
+
+      expect(await sentMetadata()).toBe(`setData@${data}`);
+    },
+  );
+
+  it('treats bytes under two options as one hex value', async () => {
+    openEndpoint([{ name: 'data', type: 'Option<Option<bytes>>' }]);
+    const input = screen.getByPlaceholderText(BYTES_PLACEHOLDER);
+    expect(input.parentElement?.textContent).toContain(BYTES_HINT);
+
+    fireEvent.change(input, { target: { value: 'hello' } });
+    expect(input.parentElement?.textContent).toContain(BYTES_ERROR);
+    write();
+    await flush();
+    expect(mockBuildTransaction).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: '0x6869' } });
+    write();
+
+    expect(await sentMetadata()).toBe('setData@0101000000026869');
   });
 });

@@ -2,12 +2,7 @@ import { useMulticontract } from '@/contexts/contract/multicontract';
 import { ABI, ABIType } from '@/types/contracts';
 import { useDidUpdateEffect } from '@/utils/hooks';
 import { getNetwork } from '@/utils/networkFunctions';
-import {
-  encodeByType,
-  bytesToHex,
-  getJSType,
-  hexToBytes,
-} from '@klever/connect-contracts';
+import { encodeByType, bytesToHex, getJSType } from '@klever/connect-contracts';
 import type { ContractABI } from '@klever/connect-contracts';
 import React, { PropsWithChildren, useMemo } from 'react';
 import { useFormContext } from 'react-hook-form';
@@ -17,7 +12,7 @@ import { FormBody, FormSection } from '../../styles';
 import { IContractProps } from '../index';
 import { smartContractTooltips as tooltip } from '../utils/tooltips';
 import { ArgumentsSection } from './ArgumentsSection';
-import { isBytesType, isHex, stripHexPrefix } from './bytesArgument';
+import { convertNestedBytes, hasValidNestedBytes } from './bytesArgument';
 import { CallValueSection } from './CallValueSection';
 import { PropertiesSection } from './PropertiesSection';
 
@@ -57,6 +52,17 @@ const encodeLengthPlusData = (
     return length + dataHex;
   }
 };
+
+// The encoder wants real bytes: a string comes out as garbage. A value
+// with a bytes text that is not hex goes on as it is, the form refuses it.
+const withBytes = <T,>(
+  value: T,
+  type: string,
+  types?: Record<string, ABIType>,
+): T =>
+  hasValidNestedBytes(value, type, types)
+    ? (convertNestedBytes(value, type, types) as T)
+    : value;
 
 interface Argument {
   value: string | number | any[] | Record<string, any>;
@@ -307,6 +313,7 @@ export const parseArgument = (
     }
     const struct = abi.types?.[raw_type];
     if (struct && argument !== null) {
+      argument = withBytes(argument, raw_type, abi.types);
       const structFields: string[] = Object.entries(struct?.fields || []).map(
         ([key, v]) => {
           const objectValue = argument[v.name];
@@ -340,7 +347,7 @@ export const parseArgument = (
     const innerType = nonOptionalType.split('<')[1].split('>')[0];
 
     parsedValue = encodeLengthPlusData(
-      argument,
+      withBytes(argument, `List<${innerType}>`, abi.types),
       innerType,
       true,
       contractABI,
@@ -361,11 +368,8 @@ export const parseArgument = (
     const valueType = required
       ? raw_type
       : (raw_type.match(/<(.*)>/) || [])[1] || raw_type;
-    // The encoder wants real bytes: a string comes out as garbage.
-    const isHexBytes =
-      isBytesType(valueType) && typeof value === 'string' && isHex(value);
     parsedValue = encodeABIValue(
-      isHexBytes ? hexToBytes(stripHexPrefix(value)) : value,
+      withBytes(value, valueType),
       valueType,
       !required,
     );

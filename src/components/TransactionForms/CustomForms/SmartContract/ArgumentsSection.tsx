@@ -23,7 +23,10 @@ import {
   BYTES_HINT,
   BYTES_PLACEHOLDER,
   isBytesArgument,
+  NESTED_BYTES_HINT,
+  nestedBytesType,
   validateBytes,
+  validateNestedBytes,
 } from './bytesArgument';
 import { smartContractTooltips as tooltip } from '../utils/tooltips';
 
@@ -152,6 +155,10 @@ export const ArgumentsSection: React.FC<PropsWithChildren<IArguments>> = ({
         const name = `arguments[${index}].value`;
         const isBytes = isBytesArgument(field.raw_type);
         if (isBytes) placeholder = BYTES_PLACEHOLDER;
+        // Without an ABI the encoder reads no list or struct, so no rule.
+        const nestedType = hasAbi
+          ? nestedBytesType(field.raw_type, types, field.type)
+          : undefined;
 
         const inputType = field.type === 'enum' ? 'dropdown' : field.type;
 
@@ -185,9 +192,16 @@ export const ArgumentsSection: React.FC<PropsWithChildren<IArguments>> = ({
               toggleOptions={['False', 'True']}
               options={field?.options}
               canBeNaN
-              helperText={isBytes ? BYTES_HINT : undefined}
+              helperText={
+                isBytes ? BYTES_HINT : nestedType && NESTED_BYTES_HINT
+              }
               propsValidate={
-                isBytes ? () => validateBytes(getValues(name)) : undefined
+                isBytes
+                  ? () => validateBytes(getValues(name))
+                  : nestedType
+                    ? () =>
+                        validateNestedBytes(getValues(name), nestedType, types)
+                    : undefined
               }
             />
           </FormSection>

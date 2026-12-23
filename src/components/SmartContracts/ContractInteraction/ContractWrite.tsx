@@ -4,7 +4,11 @@ import {
   BYTES_HINT,
   BYTES_PLACEHOLDER,
   isBytesArgument,
+  NESTED_BYTES_ERROR,
+  NESTED_BYTES_HINT,
+  nestedBytesType,
   validateBytes,
+  validateNestedBytes,
 } from '@/components/TransactionForms/CustomForms/SmartContract/bytesArgument';
 import { useExtension } from '@/contexts/extension';
 import { ABI, ABIType } from '@/types/contracts';
@@ -164,6 +168,12 @@ function WriteEndpointCard({
   const hasBytesError = (input: EndpointInput): boolean =>
     isBytesArgument(input.type) && validateBytes(args[input.name]) !== true;
 
+  const nestedType = (input: EndpointInput) =>
+    nestedBytesType(input.type, abiTypes);
+
+  const hasNestedBytesError = (input: EndpointInput): boolean =>
+    validateNestedBytes(args[input.name], nestedType(input), abiTypes) !== true;
+
   const handleWrite = async () => {
     setLoading(true);
     setTxHash(null);
@@ -193,6 +203,13 @@ function WriteEndpointCard({
         // Names last: the error mapper capitalises the first letter.
         throw new Error(
           `${BYTES_ERROR} (${badBytes.map(i => i.name).join(', ')})`,
+        );
+      }
+
+      const badNested = endpoint.inputs.filter(hasNestedBytesError);
+      if (badNested.length > 0) {
+        throw new Error(
+          `${NESTED_BYTES_ERROR} (${badNested.map(i => i.name).join(', ')})`,
         );
       }
 
@@ -300,6 +317,12 @@ function WriteEndpointCard({
                 )}
                 {hasBytesError(input) && (
                   <ResultBox isError>{BYTES_ERROR}</ResultBox>
+                )}
+                {nestedType(input) && !hasNestedBytesError(input) && (
+                  <ResultLabel>{NESTED_BYTES_HINT}</ResultLabel>
+                )}
+                {hasNestedBytesError(input) && (
+                  <ResultBox isError>{NESTED_BYTES_ERROR}</ResultBox>
                 )}
               </InputGroup>
             );

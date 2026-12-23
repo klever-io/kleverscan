@@ -86,7 +86,10 @@ export const joinItoAssets = (
 ): IParsedITO[] =>
   itos.reduce<IParsedITO[]>((parsed, ito) => {
     const asset = assets[ito.assetId];
-    if (!asset) return parsed;
+    if (!asset) {
+      console.warn('ito/list: no asset found for', ito.assetId);
+      return parsed;
+    }
     const divisor = 10 ** asset.precision;
 
     const packData = (ito.packData ?? []).reduce<IPackInfo[]>((infos, info) => {
@@ -143,6 +146,21 @@ export const itoRequestKey = (
     refreshKey,
   ]);
 
+export const addFailedKey = (
+  keys: ReadonlySet<string>,
+  key: string,
+): ReadonlySet<string> => (keys.has(key) ? keys : new Set(keys).add(key));
+
+export const removeFailedKey = (
+  keys: ReadonlySet<string>,
+  key: string,
+): ReadonlySet<string> => {
+  if (!keys.has(key)) return keys;
+  const next = new Set(keys);
+  next.delete(key);
+  return next;
+};
+
 export const itoTableRequest = async (
   page: number,
   limit: number,
@@ -159,6 +177,7 @@ export const itoTableRequest = async (
   return { ...response, data: { itos: joinItoAssets(itos, assets) } };
 };
 
+// The breakdown covers at most the first 500 active offerings; the headline uses totalRecords.
 const SUMMARY_PAGE_SIZE = 100;
 const SUMMARY_MAX_PAGES = 5;
 

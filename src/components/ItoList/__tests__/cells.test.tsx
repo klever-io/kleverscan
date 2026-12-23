@@ -108,6 +108,13 @@ describe('assetHref and formatPrice', () => {
     [{ amount: 1.5, currency: 'USDX-9ZZZ' }, '1.5 USDX'],
     [{ amount: 1500, currency: 'KFI' }, '1.5 K KFI'],
     [{ amount: 2_500_000, currency: 'KLV' }, '2.5 M KLV'],
+    [
+      { amount: 150 / 1e8, currency: 'USDX-9ZZZ', precision: 8 },
+      '0.0000015 USDX',
+    ],
+    [{ amount: 4e-9, currency: 'KLV', precision: 8 }, '<0.00000001 KLV'],
+    [{ amount: 4e-7, currency: 'KLV' }, '<0.000001 KLV'],
+    [{ amount: 1.5, currency: 'KLV', precision: 2.5 }, '1.5 KLV'],
   ])('writes %j as "%s"', (price, expected) => {
     expect(formatPrice(price)).toBe(expected);
   });
@@ -132,6 +139,7 @@ describe('AvailabilityBadge', () => {
     ['soldOut', 'Sold out', 'The full offered amount has been sold.'],
     ['notOnSale', 'Not on sale', 'This offering has no packs to buy.'],
     ['ended', 'Ended', 'This offering has closed.'],
+    ['upcoming', 'Not open yet', 'This offering has not started yet.'],
   ] as const)('labels %s and explains it', (availability, label, hint) => {
     render(
       <ThemeProvider theme={theme}>
@@ -265,11 +273,57 @@ describe('ItoAction', () => {
     expect(screen.queryByTestId('ito-participate')).toBeNull();
   });
 
-  it('lets a visitor without a wallet participate when there is no whitelist list', () => {
+  it('sends a visitor to the asset page when the whitelist is in force with an empty list', () => {
+    mockWallet = WALLET;
+    renderAction(ito({ isWhitelistActive: true, whitelistInfo: [] }));
+    expect(screen.getByTestId('ito-view-asset').textContent).toBe('View Asset');
+    expect(screen.queryByTestId('ito-participate')).toBeNull();
+  });
+
+  it('sends a visitor without a wallet to the asset page when the whitelist is in force with no list at all', () => {
     renderAction(ito({ isWhitelistActive: true }));
+    expect(screen.getByTestId('ito-view-asset').textContent).toBe('View Asset');
+    expect(screen.queryByTestId('ito-participate')).toBeNull();
+  });
+
+  it('lets a wallet that is not on a leftover list participate in a public offering', () => {
+    mockWallet = WALLET;
+    renderAction(
+      ito({ isWhitelistActive: false, whitelistInfo: listed(OTHER) }),
+    );
     expect(screen.getByTestId('ito-participate').textContent).toBe(
       'Participate',
     );
+    expect(screen.queryByTestId('ito-view-asset')).toBeNull();
+  });
+
+  it('lets a wallet that is not on the list participate once the whitelist window has ended', () => {
+    mockWallet = WALLET;
+    renderAction(
+      ito({
+        isWhitelistActive: true,
+        whitelistEndTime: 1,
+        whitelistInfo: listed(OTHER),
+      }),
+    );
+    expect(screen.getByTestId('ito-participate').textContent).toBe(
+      'Participate',
+    );
+  });
+
+  it('offers no Participate before the offering has started', () => {
+    mockWallet = WALLET;
+    const open = ito();
+    const { unmount } = render(
+      <ThemeProvider theme={theme}>
+        <ItoAction ito={open} onParticipate={jest.fn()} />
+      </ThemeProvider>,
+    );
+    expect(screen.getByTestId('ito-participate')).toBeTruthy();
+    unmount();
+    renderAction(ito({ startTime: nowInSeconds() + 3600 }));
+    expect(screen.getByTestId('ito-view-asset').textContent).toBe('View Asset');
+    expect(screen.queryByTestId('ito-participate')).toBeNull();
   });
 
   it.each([

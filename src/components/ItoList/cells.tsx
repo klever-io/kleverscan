@@ -18,7 +18,7 @@ export const assetHref = (assetId: string): string =>
   `/asset/${assetId}?reference=ito`;
 
 export const formatPrice = (price: IItoPrice): string =>
-  `${exactSmallPrice(price.amount) ?? formatAmount(price.amount)} ${currencyTicker(price.currency)}`;
+  `${exactSmallPrice(price.amount, price.precision) ?? formatAmount(price.amount)} ${currencyTicker(price.currency)}`;
 
 export const nowInSeconds = (): number => Math.floor(Date.now() / 1000);
 
@@ -51,6 +51,12 @@ const AVAILABILITY: Record<
     label: 'itos:List.WhitelistOnly',
     fallback: 'Whitelist only',
     hint: 'Only wallets on the whitelist can buy right now.',
+  },
+  upcoming: {
+    variant: 'neutral',
+    label: 'itos:List.Upcoming',
+    fallback: 'Not open yet',
+    hint: 'This offering has not started yet.',
   },
   soldOut: {
     variant: 'neutral',
@@ -109,11 +115,11 @@ export const ItoAction: React.FC<IItoActionProps> = ({
   const { walletAddress } = useExtension();
   const availability = itoAvailability(ito, nowInSeconds());
   const buyable = availability === 'public' || availability === 'whitelist';
-  // Unchanged from the old page: a listed whitelist admits only its wallets.
+  // The chain checks the list only while the whitelist is in force.
   const admitted =
-    !ito.whitelistInfo ||
+    availability !== 'whitelist' ||
     (!!walletAddress &&
-      ito.whitelistInfo.some(info => info.address === walletAddress));
+      !!ito.whitelistInfo?.some(info => info.address === walletAddress));
 
   if (buyable && admitted) {
     return (

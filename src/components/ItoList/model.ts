@@ -3,6 +3,7 @@ import { IPackInfo } from '@/types/contracts';
 export type ItoAvailability =
   | 'public'
   | 'whitelist'
+  | 'upcoming'
   | 'soldOut'
   | 'notOnSale'
   | 'ended';
@@ -10,6 +11,7 @@ export type ItoAvailability =
 /** The fields the availability rules read; raw and parsed ITOs both fit. */
 export interface IItoSaleState {
   isActive?: boolean;
+  startTime?: number;
   endTime?: number;
   maxAmount?: number;
   mintedAmount?: number;
@@ -30,18 +32,18 @@ export const isSoldOut = (ito: IItoSaleState): boolean => {
 };
 
 /**
- * The chain reports whitelist times in seconds. With an end time the window
- * decides; without one the flag does.
+ * Times are in seconds. The chain needs the flag on, the start reached and
+ * the end not passed (the end second included).
  */
 export const isWhitelistInForce = (
   ito: IItoSaleState,
   nowSeconds: number,
 ): boolean => {
+  if (ito.isWhitelistActive !== true) return false;
   const start = ito.whitelistStartTime ?? 0;
   const end = ito.whitelistEndTime ?? 0;
   if (start > 0 && nowSeconds < start) return false;
-  if (end > 0) return nowSeconds < end;
-  return ito.isWhitelistActive === true;
+  return end <= 0 || nowSeconds <= end;
 };
 
 /** Closed by its owner or past its end time: how `ito/list` splits ended from active (measured on mainnet and testnet). */
@@ -58,6 +60,7 @@ export const itoAvailability = (
   if (isEnded(ito, nowSeconds)) return 'ended';
   if (isSoldOut(ito)) return 'soldOut';
   if (!hasPacks(ito.packData)) return 'notOnSale';
+  if (nowSeconds < (ito.startTime ?? 0)) return 'upcoming';
   if (isWhitelistInForce(ito, nowSeconds)) return 'whitelist';
   return 'public';
 };
@@ -68,6 +71,8 @@ export const currencyTicker = (key: string): string => key.split('-')[0];
 export interface IItoPrice {
   amount: number;
   currency: string;
+  /** Decimals of the currency, when known. */
+  precision?: number;
 }
 
 /** The lowest pack price per currency, on packs already divided by precision. */
@@ -78,7 +83,14 @@ export const pricesByCurrency = (packData?: IPackInfo[]): IItoPrice[] => {
       .map(pack => pack.price)
       .filter(price => Number.isFinite(price) && price >= 0);
     if (amounts.length === 0) return prices;
-    return [...prices, { amount: Math.min(...amounts), currency: info.key }];
+    return [
+      ...prices,
+      {
+        amount: Math.min(...amounts),
+        currency: info.key,
+        precision: info.precision,
+      },
+    ];
   }, []);
 };
 
@@ -120,6 +132,7 @@ export const summarizeItos = (
   const counts: Record<ItoAvailability, number> = {
     public: 0,
     whitelist: 0,
+    upcoming: 0,
     soldOut: 0,
     notOnSale: 0,
     ended: 0,
@@ -141,16 +154,28 @@ export const summarizeItos = (
 
 const PRICE_DIGITS = 6;
 
-const TINY_PRICE = '<0.000001';
+const MAX_PRICE_DIGITS = 20;
 
 /**
  * A price below 1,000 written out: the compact formatter turns 0.001 KLV
  * into "0 KLV". Null from 1,000 up, where the compact form reads better.
  */
-export const exactSmallPrice = (amount: number): string | null => {
+export const exactSmallPrice = (
+  amount: number,
+  precision: number = PRICE_DIGITS,
+): string | null => {
   if (!Number.isFinite(amount) || amount < 0 || amount >= 1000) return null;
+  // The precision comes from the API; toLocaleString throws outside 0..100.
+  const digits =
+    Number.isInteger(precision) &&
+    precision >= 0 &&
+    precision <= MAX_PRICE_DIGITS
+      ? precision
+      : PRICE_DIGITS;
   const written = amount.toLocaleString('en-US', {
-    maximumFractionDigits: PRICE_DIGITS,
+    maximumFractionDigits: digits,
   });
-  return amount > 0 && Number(written) === 0 ? TINY_PRICE : written;
+  return amount > 0 && Number(written) === 0
+    ? `<${(10 ** -digits).toFixed(digits)}`
+    : written;
 };

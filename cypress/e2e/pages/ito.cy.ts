@@ -28,6 +28,7 @@ const assets = [
   asset('FULL-3CCC', 0, 'NonFungible'),
   asset('LIST-4DDD', 0),
   asset('DONE-5EEE', 0),
+  asset('SOON-6FFF', 0),
   asset('KLV', 6),
   asset('USDX-9ZZZ', 7),
 ];
@@ -71,6 +72,14 @@ const activeItos = [
     whitelistEndTime: now + 86_400,
     whitelistInfo: [{ address: 'klv1notthiswallet', limit: 1 }],
     packData: [klvPack(3_000_000)],
+  },
+  {
+    assetId: 'SOON-6FFF',
+    isActive: true,
+    startTime: now + 86_400,
+    maxAmount: 500,
+    mintedAmount: 0,
+    packData: [klvPack(1_000_000)],
   },
 ];
 
@@ -193,6 +202,23 @@ describe('ITO list', () => {
         inRow('OPEN-1AAA', '[data-testid="ito-participate"]').should(
           'be.visible',
         );
+      });
+
+      it('marks an offering that has not started and offers no way to buy', () => {
+        stubAssets();
+        stubLists();
+        cy.visit('/ito');
+        cy.wait('@activeList');
+
+        inRow('SOON-6FFF', AVAILABILITY).should(
+          'have.attr',
+          'data-availability',
+          'upcoming',
+        );
+        inRow('SOON-6FFF', '[data-testid="ito-view-asset"]').should(
+          'be.visible',
+        );
+        missingInRow('SOON-6FFF', '[data-testid="ito-participate"]');
       });
 
       it('shows an open whitelist as whitelist only', () => {

@@ -1,5 +1,6 @@
 import api from '@/services/api';
 import {
+  addFailedKey,
   assetsByIdCall,
   itoAssetIds,
   itoListCall,
@@ -8,6 +9,7 @@ import {
   itoTableRequest,
   joinItoAssets,
   readItoStatus,
+  removeFailedKey,
 } from '../ito/list';
 
 jest.mock('@/services/api', () => ({
@@ -197,6 +199,24 @@ describe('joinItoAssets', () => {
   it('leaves out an offering whose asset is unknown, and keeps the rest', () => {
     const parsed = joinItoAssets([ito('ZZZ-9'), ito('AAA-1')], assets);
     expect(parsed.map(item => item.assetId)).toEqual(['AAA-1']);
+  });
+
+  it('warns with the asset id when it leaves an offering out, and only then', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      joinItoAssets([ito('AAA-1')], assets);
+      expect(warn).not.toHaveBeenCalled();
+      joinItoAssets([ito('ZZZ-9')], assets);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]).toContain('ZZZ-9');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('carries startTime through to the row', () => {
+    const [row] = joinItoAssets([ito('AAA-1', { startTime: 1234 })], assets);
+    expect(row.startTime).toBe(1234);
   });
 
   it('leaves out a currency whose precision is unknown', () => {
@@ -394,6 +414,24 @@ describe('itoSummaryCall', () => {
     expect(summary.endedTotal).toBe(37);
   });
 
+  it('asks for 100 active offerings per page and one ended record', async () => {
+    apiGet.mockImplementation(({ query }) =>
+      Promise.resolve(
+        listResponse(query.active === false ? [] : [ito('P1')], {
+          totalPages: 3,
+        }),
+      ),
+    );
+    await itoSummaryCall();
+    const calls = apiGet.mock.calls.map(([call]) => call.query);
+    const active = calls.filter(query => query.active === true);
+    expect(active).toHaveLength(3);
+    active.forEach(query => expect(query.limit).toBe(100));
+    expect(calls.filter(query => query.active === false)).toEqual([
+      { page: 1, limit: 1, active: false },
+    ]);
+  });
+
   it('stops after five pages however many the API reports', async () => {
     apiGet.mockImplementation(({ query }) =>
       Promise.resolve(
@@ -433,5 +471,37 @@ describe('itoSummaryCall', () => {
     expect(apiGet).toHaveBeenCalledTimes(2);
     expect(summary.activeTotal).toBe(1);
     expect(summary.endedTotal).toBe(0);
+  });
+});
+
+describe('failed request keys', () => {
+  const empty: ReadonlySet<string> = new Set();
+
+  it('adds a key and returns the same set when it is already there', () => {
+    const withB = addFailedKey(empty, 'B');
+    expect(Array.from(withB)).toEqual(['B']);
+    expect(addFailedKey(withB, 'B')).toBe(withB);
+  });
+
+  it('removes a key and returns the same set when it is not there', () => {
+    const both = addFailedKey(addFailedKey(empty, 'A'), 'B');
+    expect(Array.from(removeFailedKey(both, 'A'))).toEqual(['B']);
+    expect(removeFailedKey(both, 'C')).toBe(both);
+  });
+
+  it('keeps the newer failure marked when an older request fails later, or succeeds later', () => {
+    const afterB = addFailedKey(empty, 'B');
+    const afterA = addFailedKey(afterB, 'A');
+    expect(afterA.has('B')).toBe(true);
+    const afterAOk = removeFailedKey(afterA, 'A');
+    expect(afterAOk.has('B')).toBe(true);
+    expect(afterAOk.has('A')).toBe(false);
+  });
+
+  it('does not change the set it was given', () => {
+    const base = addFailedKey(empty, 'A');
+    addFailedKey(base, 'B');
+    removeFailedKey(base, 'A');
+    expect(Array.from(base)).toEqual(['A']);
   });
 });

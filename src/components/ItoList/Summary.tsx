@@ -73,6 +73,11 @@ const ItoSummary: React.FC = () => {
       color: theme.purple,
     },
     {
+      kind: 'upcoming',
+      label: t('itos:List.Upcoming', { defaultValue: 'Not open yet' }),
+      color: theme.gray700,
+    },
+    {
       kind: 'soldOut',
       label: t('itos:List.SoldOut', { defaultValue: 'Sold out' }),
       color: theme.lightPurple,

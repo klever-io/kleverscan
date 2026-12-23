@@ -153,6 +153,18 @@ describe('ItoSummary', () => {
     expect(tile('Currencies')).toMatchObject({ value: '1', sub: 'KLV' });
   });
 
+  it('counts an offering that has not started in the breakdown but not in Open to buy', () => {
+    answer([
+      raw('AAA-1'),
+      raw('BBB-2', { startTime: Math.floor(Date.now() / 1000) + 3600 }),
+    ]);
+    drawSummary();
+    expect(screen.getByRole('img').getAttribute('aria-label')).toBe(
+      'Public 1, Not open yet 1',
+    );
+    expect(tile('Open to buy')).toMatchObject({ value: '1' });
+  });
+
   it('says all public when no open offering is whitelist only', () => {
     answer([raw('AAA-1'), raw('BBB-2')]);
     drawSummary();

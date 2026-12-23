@@ -39,6 +39,8 @@
     "PublicHint": "Qualquer pessoa pode comprar desta oferta.",
     "WhitelistOnly": "Somente whitelist",
     "WhitelistOnlyHint": "Somente carteiras na whitelist podem comprar no momento.",
+    "Upcoming": "Ainda não aberta",
+    "UpcomingHint": "Esta oferta ainda não começou.",
     "SoldOut": "Esgotada",
     "SoldOutHint": "Todo o montante ofertado foi vendido.",
     "NotOnSale": "Fora de venda",

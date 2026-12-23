@@ -39,6 +39,8 @@
     "PublicHint": "Anyone can buy from this offering.",
     "WhitelistOnly": "Whitelist only",
     "WhitelistOnlyHint": "Only wallets on the whitelist can buy right now.",
+    "Upcoming": "Not open yet",
+    "UpcomingHint": "This offering has not started yet.",
     "SoldOut": "Sold out",
     "SoldOutHint": "The full offered amount has been sold.",
     "NotOnSale": "Not on sale",

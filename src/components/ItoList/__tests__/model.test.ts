@@ -32,43 +32,75 @@ describe('isSoldOut', () => {
 });
 
 describe('isWhitelistInForce', () => {
+  const on = { isWhitelistActive: true };
+
   it('holds inside the window, in seconds', () => {
     expect(
       isWhitelistInForce(
-        { whitelistStartTime: NOW - 10, whitelistEndTime: NOW + 10 },
+        { ...on, whitelistStartTime: NOW - 10, whitelistEndTime: NOW + 10 },
         NOW,
       ),
     ).toBe(true);
   });
 
   it('holds before the end time, in seconds, when there is no start time', () => {
-    expect(isWhitelistInForce({ whitelistEndTime: NOW + 10 }, NOW)).toBe(true);
+    expect(isWhitelistInForce({ ...on, whitelistEndTime: NOW + 10 }, NOW)).toBe(
+      true,
+    );
   });
 
-  it('ends at the end time and has not begun before the start time', () => {
-    expect(isWhitelistInForce({ whitelistEndTime: NOW }, NOW)).toBe(false);
-    expect(isWhitelistInForce({ whitelistEndTime: NOW - 1 }, NOW)).toBe(false);
+  it('includes the end second and is over one second later', () => {
+    expect(isWhitelistInForce({ ...on, whitelistEndTime: NOW }, NOW)).toBe(
+      true,
+    );
+    expect(isWhitelistInForce({ ...on, whitelistEndTime: NOW - 1 }, NOW)).toBe(
+      false,
+    );
+  });
+
+  it('has not begun before the start time, and begins at it', () => {
     expect(
       isWhitelistInForce(
-        { whitelistStartTime: NOW + 1, whitelistEndTime: NOW + 10 },
+        { ...on, whitelistStartTime: NOW, whitelistEndTime: NOW + 10 },
+        NOW,
+      ),
+    ).toBe(true);
+    expect(
+      isWhitelistInForce(
+        { ...on, whitelistStartTime: NOW + 1, whitelistEndTime: NOW + 10 },
         NOW,
       ),
     ).toBe(false);
   });
 
-  it('follows the flag when there is no end time', () => {
+  it('is not in force before a future start with the flag on and no end time', () => {
+    expect(isWhitelistInForce({ ...on, whitelistStartTime: NOW }, NOW)).toBe(
+      true,
+    );
+    expect(
+      isWhitelistInForce({ ...on, whitelistStartTime: NOW + 1 }, NOW),
+    ).toBe(false);
+  });
+
+  it('follows the flag when there is no window', () => {
     expect(isWhitelistInForce({ isWhitelistActive: true }, NOW)).toBe(true);
     expect(isWhitelistInForce({ isWhitelistActive: false }, NOW)).toBe(false);
     expect(isWhitelistInForce({}, NOW)).toBe(false);
   });
 
-  it('lets a passed end time close a list the flag still calls active', () => {
+  it('is off when the owner switched the flag off, whatever the window says', () => {
+    const window = { whitelistStartTime: NOW - 10, whitelistEndTime: NOW + 10 };
+    expect(isWhitelistInForce({ ...on, ...window }, NOW)).toBe(true);
     expect(
-      isWhitelistInForce(
-        { isWhitelistActive: true, whitelistEndTime: NOW - 1 },
-        NOW,
-      ),
+      isWhitelistInForce({ ...window, isWhitelistActive: false }, NOW),
     ).toBe(false);
+    expect(isWhitelistInForce(window, NOW)).toBe(false);
+  });
+
+  it('lets a passed end time close a list the flag still calls active', () => {
+    expect(isWhitelistInForce({ ...on, whitelistEndTime: NOW - 1 }, NOW)).toBe(
+      false,
+    );
   });
 });
 
@@ -80,9 +112,54 @@ describe('itoAvailability', () => {
   });
 
   it('is whitelist while the window is open', () => {
+    expect(
+      itoAvailability(
+        { ...onSale, isWhitelistActive: true, whitelistEndTime: NOW + 1 },
+        NOW,
+      ),
+    ).toBe('whitelist');
+  });
+
+  it('is public when the whitelist window is open but the flag is off', () => {
     expect(itoAvailability({ ...onSale, whitelistEndTime: NOW + 1 }, NOW)).toBe(
-      'whitelist',
+      'public',
     );
+  });
+
+  it('is upcoming one second before startTime and public at it', () => {
+    expect(itoAvailability({ ...onSale, startTime: NOW + 1 }, NOW)).toBe(
+      'upcoming',
+    );
+    expect(itoAvailability({ ...onSale, startTime: NOW }, NOW)).toBe('public');
+    expect(itoAvailability({ ...onSale, startTime: 0 }, NOW)).toBe('public');
+  });
+
+  it('is upcoming before a whitelist that has not started either', () => {
+    expect(
+      itoAvailability(
+        {
+          ...onSale,
+          startTime: NOW + 5,
+          isWhitelistActive: true,
+          whitelistEndTime: NOW + 9,
+        },
+        NOW,
+      ),
+    ).toBe('upcoming');
+  });
+
+  it('lets ended, sold out and not on sale win over upcoming', () => {
+    const future = { startTime: NOW + 5 };
+    expect(
+      itoAvailability({ ...onSale, ...future, isActive: false }, NOW),
+    ).toBe('ended');
+    expect(
+      itoAvailability(
+        { ...onSale, ...future, maxAmount: 5, mintedAmount: 5 },
+        NOW,
+      ),
+    ).toBe('soldOut');
+    expect(itoAvailability({ ...future }, NOW)).toBe('notOnSale');
   });
 
   it('is not on sale without packs, also when the list is empty', () => {
@@ -119,6 +196,20 @@ describe('prices', () => {
         { amount: 2, currency: 'KFI' },
       ],
     );
+  });
+
+  it('carries the currency precision through pricesByCurrency and priceFrom', () => {
+    const data = [{ ...packs('KLV', 4), precision: 8 }];
+    expect(pricesByCurrency(data)).toEqual([
+      { amount: 4, currency: 'KLV', precision: 8 },
+    ]);
+    expect(priceFrom(data)).toEqual({
+      amount: 4,
+      currency: 'KLV',
+      precision: 8,
+      more: 0,
+    });
+    expect(pricesByCurrency([packs('KLV', 4)])[0].precision).toBeUndefined();
   });
 
   it('skips a currency without packs and a price that is not a number', () => {
@@ -199,8 +290,13 @@ describe('summarizeItos', () => {
     const summary = summarizeItos(
       [
         { packData: [packs('USDX-9ZZZ', 1), packs('KLV', 1)] },
-        { packData: [packs('KFI', 1)], whitelistEndTime: NOW + 5 },
+        {
+          packData: [packs('KFI', 1)],
+          isWhitelistActive: true,
+          whitelistEndTime: NOW + 5,
+        },
         { packData: [packs('KLV', 1)], maxAmount: 1, mintedAmount: 1 },
+        { packData: [packs('KLV', 1)], startTime: NOW + 1 },
         {},
       ],
       NOW,
@@ -208,6 +304,7 @@ describe('summarizeItos', () => {
     expect(summary.counts).toEqual({
       public: 1,
       whitelist: 1,
+      upcoming: 1,
       soldOut: 1,
       notOnSale: 1,
       ended: 0,
@@ -217,10 +314,51 @@ describe('summarizeItos', () => {
 
   it('is all zeroes for an empty list', () => {
     expect(summarizeItos([], NOW)).toEqual({
-      counts: { public: 0, whitelist: 0, soldOut: 0, notOnSale: 0, ended: 0 },
+      counts: {
+        public: 0,
+        whitelist: 0,
+        upcoming: 0,
+        soldOut: 0,
+        notOnSale: 0,
+        ended: 0,
+      },
       currencies: [],
     });
   });
+});
+
+describe('exactSmallPrice with a currency precision', () => {
+  it('writes 150 raw units of an 8-decimal currency as 0.0000015', () => {
+    expect(exactSmallPrice(150 / 1e8, 8)).toBe('0.0000015');
+    expect(exactSmallPrice(150 / 1e8)).toBe('0.000002');
+  });
+
+  it('names the smallest shown price after the precision', () => {
+    expect(exactSmallPrice(4e-9, 8)).toBe('<0.00000001');
+    expect(exactSmallPrice(4e-7)).toBe('<0.000001');
+    expect(exactSmallPrice(4e-7, 8)).toBe('0.0000004');
+  });
+
+  it('leaves 0.001, 0 and 1,000 up as they were', () => {
+    expect(exactSmallPrice(0.001, 8)).toBe('0.001');
+    expect(exactSmallPrice(0, 8)).toBe('0');
+    expect(exactSmallPrice(1000, 8)).toBeNull();
+  });
+
+  it('uses the precision it is given when it is a whole number from 0 to 20', () => {
+    expect(exactSmallPrice(1.23456789, 8)).toBe('1.23456789');
+    expect(exactSmallPrice(1.5, 0)).toBe('2');
+    expect(exactSmallPrice(1e-20, 20)).toBe('0.00000000000000000001');
+  });
+
+  it.each([2.5, -1, NaN, 500, 21, Infinity])(
+    'falls back to six digits instead of throwing for precision %s',
+    precision => {
+      expect(() => exactSmallPrice(1.23456789, precision)).not.toThrow();
+      expect(exactSmallPrice(1.23456789, precision)).toBe('1.234568');
+      expect(exactSmallPrice(4e-7, precision)).toBe('<0.000001');
+    },
+  );
 });
 
 describe('exactSmallPrice', () => {

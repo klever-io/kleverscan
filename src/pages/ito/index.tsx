@@ -25,7 +25,12 @@ import ItoSummary, {
 import Title from '@/components/Layout/Title';
 import Table, { ITable } from '@/components/Table';
 import { useParticipate } from '@/contexts/participate';
-import { itoRequestKey, itoTableRequest } from '@/services/requests/ito/list';
+import {
+  addFailedKey,
+  itoRequestKey,
+  itoTableRequest,
+  removeFailedKey,
+} from '@/services/requests/ito/list';
 import { Container, Header } from '@/styles/common';
 import { IParsedITO } from '@/types';
 import { useQueryClient } from '@tanstack/react-query';
@@ -49,7 +54,7 @@ export {
 
 const ITOsPage: React.FC<PropsWithChildren> = () => {
   const [ITO, setITO] = useState<IParsedITO | null>(null);
-  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const [failedKeys, setFailedKeys] = useState<ReadonlySet<string>>(new Set());
   const [refreshKey, setRefreshKey] = useState(0);
   const {
     openParticipateModal,
@@ -84,10 +89,10 @@ const ITOsPage: React.FC<PropsWithChildren> = () => {
       const key = itoRequestKey(router.query, refreshKey);
       try {
         const response = await itoTableRequest(page, limit, router.query);
-        setFailedKey(current => (current === key ? null : current));
+        setFailedKeys(current => removeFailedKey(current, key));
         return response;
       } catch (error) {
-        setFailedKey(key);
+        setFailedKeys(current => addFailedKey(current, key));
         throw error;
       }
     },
@@ -100,7 +105,7 @@ const ITOsPage: React.FC<PropsWithChildren> = () => {
     refreshKey,
   };
 
-  const failed = failedKey === itoRequestKey(router.query, refreshKey);
+  const failed = failedKeys.has(itoRequestKey(router.query, refreshKey));
 
   const retry = () => {
     setRefreshKey(key => key + 1);

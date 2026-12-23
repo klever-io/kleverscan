@@ -15,6 +15,8 @@ export interface IModalContract {
   contractType: string;
   defaultValues?: any;
   closeQuickAccessModal?: React.Dispatch<React.SetStateAction<boolean>>;
+  // Set for the popup a `?contract=` link opens: there the URL decides.
+  fromLink?: boolean;
 }
 
 const ModalContract: React.FC<PropsWithChildren<IModalContract>> = ({
@@ -22,6 +24,7 @@ const ModalContract: React.FC<PropsWithChildren<IModalContract>> = ({
   contractType,
   defaultValues,
   closeQuickAccessModal,
+  fromLink,
 }) => {
   const {
     queue,
@@ -44,6 +47,9 @@ const ModalContract: React.FC<PropsWithChildren<IModalContract>> = ({
   };
 
   useEffect(() => {
+    // A link a reload or Back left in the URL is not this opener's: it goes
+    // before the form, the asset picker or a later reset can read it.
+    if (!fromLink) clearContractQuery(router);
     setSelectedContractType(contractType);
     setSelectedContractAndQuery(contractType);
     setIsModal(true);

@@ -121,7 +121,14 @@ const TRANSFER: IModalContract = {
 const DEEP_LINK: IModalContract = {
   title: '',
   contractType: 'TransferContract',
+  fromLink: true,
 };
+
+const STALE_DETAILS = JSON.stringify({
+  collection: 'X-1234',
+  amount: 12,
+  receiver: 'klv1other',
+});
 
 const freezeOf = (defaultValues: unknown): IModalContract => ({
   title: 'Freeze',
@@ -241,6 +248,85 @@ describe('a popup after an earlier popup', () => {
 
     expect(context.queue[0].contractType).toBe(contractType);
     expect(defaultsOf(context.queue[0])).toEqual(defaultValues);
+  });
+});
+
+// A reload with a popup open, or browser Back, leaves a link nobody closed.
+describe('a popup opened by a click over a link left in the URL', () => {
+  it.each([
+    ['details', { contractDetails: STALE_DETAILS }],
+    [
+      'a type and details',
+      { contract: 'TransferContract', contractDetails: STALE_DETAILS },
+    ],
+  ])(
+    'takes the type and every default of its opener over %s',
+    (_label, link) => {
+      mockRouter.query = { account: 'klv1abc', ...link };
+
+      openPopup(freezeOf({ collection: 'KLV' }));
+
+      expect(context.queue[0].contractType).toBe('FreezeContract');
+      expect(defaultsOf(context.queue[0])).toStrictEqual({ collection: 'KLV' });
+    },
+  );
+
+  it('starts empty for an opener that names a type and no defaults', () => {
+    mockRouter.query = {
+      account: 'klv1abc',
+      contract: 'TransferContract',
+      contractDetails: STALE_DETAILS,
+    };
+
+    // The shape of the home page shortcuts.
+    openPopup({
+      title: 'Freeze Contract',
+      contractType: 'FreezeContract',
+      closeQuickAccessModal: jest.fn(),
+    });
+
+    expect(context.queue[0].contractType).toBe('FreezeContract');
+    expect(defaultsOf(context.queue[0])).toStrictEqual({});
+  });
+
+  it('takes that link out of the URL and leaves the page its own keys', () => {
+    mockRouter.query = {
+      account: 'klv1abc',
+      tab: 'Assets',
+      contract: 'TransferContract',
+      contractDetails: STALE_DETAILS,
+    };
+    const pageQuery = { account: 'klv1abc', tab: 'Assets' };
+
+    openPopup(freezeOf({ collection: 'KLV' }));
+
+    expect(mockRouter.query).toEqual(pageQuery);
+    expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+    expect(mockRouter.replace).toHaveBeenCalledWith(
+      { pathname: '/account/[account]', query: pageQuery },
+      undefined,
+      { shallow: true, scroll: false },
+    );
+    expect(mockRouter.push).not.toHaveBeenCalled();
+  });
+
+  it('leaves alone what its own form writes into the URL afterwards', () => {
+    mockRouter.query = { account: 'klv1abc', contractDetails: STALE_DETAILS };
+    const modal = freezeOf({ collection: 'KLV' });
+    openPopup(modal);
+    mockRouter.replace.mockClear();
+    const typed = JSON.stringify({ collection: 'KLV', amount: 4 });
+    mockRouter.query = { ...mockRouter.query, contractDetails: typed };
+
+    render(modal);
+
+    expect(mockRouter.query).toEqual({
+      account: 'klv1abc',
+      contractDetails: typed,
+    });
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(context.queue[0].contractType).toBe('FreezeContract');
+    expect(defaultsOf(context.queue[0])).toStrictEqual({ collection: 'KLV' });
   });
 });
 
@@ -383,6 +469,27 @@ describe('the create-transaction page', () => {
       collection: 'KID-36W3',
       packInfo: [{ currencyId: 'KLV', packs: [{ amount: 1, price: 2 }] }],
     });
+  });
+
+  it('reads the type and the values of the link on a reset without arguments', () => {
+    mockRouter.query = {
+      contract: 'FreezeContract',
+      contractDetails: JSON.stringify({
+        collection: 'KLV',
+        amount: 3,
+        receiver: 'klv1x',
+      }),
+    };
+    render();
+
+    act(() => context.resetForms());
+
+    expect(context.queue[0].contractType).toBe('FreezeContract');
+    expect(defaultsOf(context.queue[0])).toEqual({
+      collection: 'KLV',
+      amount: 3,
+    });
+    expect(mockRouter.replace).not.toHaveBeenCalled();
   });
 
   it('lets nothing of a link through for a type that has no form', () => {

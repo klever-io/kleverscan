@@ -55,6 +55,7 @@ export const ContractModalProvider: React.FC<PropsWithChildren> = ({
       router.query.contract &&
       router.pathname !== '/create-transaction'
     ) {
+      setModalOptions(options => ({ ...options, fromLink: true }));
       setOpenModal(true);
     }
   };

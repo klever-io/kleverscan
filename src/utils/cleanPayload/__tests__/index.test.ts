@@ -4,6 +4,8 @@ const empties: [string, unknown][] = [
   ['null', null],
   ['undefined', undefined],
   ['NaN', NaN],
+  ['Infinity', Infinity],
+  ['-Infinity', -Infinity],
 ];
 
 describe('cleanPayload', () => {
@@ -54,10 +56,19 @@ describe('cleanPayload', () => {
 
   it('never removes or moves an array element', () => {
     const out = cleanPayload({
-      list: [null, 1, undefined, NaN, { a: null }, 0],
+      list: [null, 1, undefined, NaN, { a: null }, 0, Infinity, -Infinity],
     });
-    expect(out.list).toHaveLength(6);
-    expect(out.list).toStrictEqual([null, 1, undefined, NaN, {}, 0]);
+    expect(out.list).toHaveLength(8);
+    expect(out.list).toStrictEqual([
+      null,
+      1,
+      undefined,
+      NaN,
+      {},
+      0,
+      Infinity,
+      -Infinity,
+    ]);
   });
 
   it('does not change its input', () => {

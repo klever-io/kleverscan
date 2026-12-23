@@ -39,6 +39,22 @@ describe('fetchProposal', () => {
     expect(await fetchProposal(29)).toEqual({ status: 'error' });
   });
 
+  it('returns error, not missing, when an error comes with an empty proposal', async () => {
+    get.mockResolvedValue({
+      data: { proposal: { votersPage: null } },
+      error: 'x',
+    });
+    expect(await fetchProposal(29)).toEqual({ status: 'error' });
+  });
+
+  it('returns missing for a proposalId of null', async () => {
+    get.mockResolvedValue({
+      data: { proposal: { proposalId: null, votersPage: null } },
+      error: '',
+    });
+    expect(await fetchProposal(29)).toEqual({ status: 'missing' });
+  });
+
   it('returns error when the call throws', async () => {
     get.mockRejectedValue(new Error('network'));
     expect(await fetchProposal(29)).toEqual({ status: 'error' });

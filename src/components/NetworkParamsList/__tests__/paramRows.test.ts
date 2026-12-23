@@ -1,5 +1,4 @@
 import { proposalsMap } from '@/components/Tabs/NetworkParams/proposalsMap';
-import { formatAmount } from '@/utils/formatFunctions';
 import { paramRows } from '../paramRows';
 
 const keys = Object.keys(proposalsMap);
@@ -27,8 +26,15 @@ describe('paramRows', () => {
     const entry = proposalsMap[keys[0]];
     const rows = paramRows(payload({ [keys[0]]: { value: '1234567' } }));
     expect(rows[0].currentValue).toBe(
-      `${(1234567 / 10 ** entry.precision).toLocaleString('en-US')} ${entry.unit}`,
+      `${(1234567 / 10 ** entry.precision).toLocaleString('en-US', {
+        maximumFractionDigits: entry.precision,
+      })} ${entry.unit}`,
     );
+  });
+
+  it('keeps every decimal of a precision 6 value', () => {
+    const rows = paramRows(payload({ FeePerDataByte: { value: '8400' } }));
+    expect(rows[0].currentValue).toBe('0.0084 KLV/Byte');
   });
 
   it('formats big numbers with en-US grouping', () => {
@@ -40,13 +46,11 @@ describe('paramRows', () => {
     expect(rows[0].currentValue.startsWith('1,234,567 ')).toBe(true);
   });
 
-  it('runs Gas units through formatAmount', () => {
-    const key = keys.find(k => proposalsMap[k].unit === 'Gas');
-    if (!key) return;
-    const rows = paramRows(payload({ [key]: { value: '2000000' } }));
-    expect(rows[0].currentValue).toBe(
-      `${formatAmount(2000000 / 10 ** proposalsMap[key].precision)} Gas`,
+  it('prints a Gas value in full, never shortened', () => {
+    const rows = paramRows(
+      payload({ MaxGasPerBlock: { value: '1504000000' } }),
     );
+    expect(rows[0].currentValue).toBe('1,504,000,000 Gas');
   });
 
   it.each([undefined, null, '', 0])('drops a row whose value is %p', bad => {

@@ -1,6 +1,5 @@
 import { NUMBER_LOCALE } from '@/components/DataList/format';
 import { proposalsMap } from '@/components/Tabs/NetworkParams/proposalsMap';
-import { formatAmount } from '@/utils/formatFunctions';
 
 export interface INetworkParamRow {
   number: number;
@@ -21,10 +20,9 @@ export const paramRows = (data: Payload | undefined): INetworkParamRow[] => {
       let currentValue = '';
       if (raw) {
         const value = Number(raw) / 10 ** entry.precision;
-        const formatted =
-          entry.unit === 'Gas'
-            ? formatAmount(value)
-            : value.toLocaleString(NUMBER_LOCALE);
+        const formatted = value.toLocaleString(NUMBER_LOCALE, {
+          maximumFractionDigits: entry.precision,
+        });
         currentValue = `${formatted} ${entry.unit}`;
       }
       return {

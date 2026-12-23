@@ -1,7 +1,6 @@
 import { NUMBER_LOCALE, exactAmount } from '@/components/DataList/format';
 import { proposalsMap } from '@/components/Tabs/NetworkParams/proposalsMap';
 import { NetworkParamsIndexer } from '@/types/proposals';
-import { formatAmount } from '@/utils/formatFunctions';
 import { format, fromUnixTime } from 'date-fns';
 
 const PRECISION = 6;
@@ -108,10 +107,9 @@ const formatParameter = (raw: unknown, index: string): string | null => {
   const number = Number(raw);
   if (!entry || !Number.isFinite(number)) return String(raw);
   const value = number / 10 ** entry.precision;
-  const text =
-    entry.unit === 'Gas'
-      ? formatAmount(value)
-      : value.toLocaleString(NUMBER_LOCALE);
+  const text = value.toLocaleString(NUMBER_LOCALE, {
+    maximumFractionDigits: entry.precision,
+  });
   return `${text} ${entry.unit}`;
 };
 

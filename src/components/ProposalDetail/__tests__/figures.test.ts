@@ -209,10 +209,21 @@ describe('parameterChanges', () => {
     );
   });
 
-  it('formats a Gas parameter through formatAmount', () => {
+  it('prints a Gas parameter in full, never shortened', () => {
     expect(
-      parameterChanges({ parameters: { '39': '1500000' } })[0].proposed,
-    ).toBe('1.5 M Gas');
+      parameterChanges({ parameters: { '39': '1504000000' } })[0].proposed,
+    ).toBe('1,504,000,000 Gas');
+  });
+
+  it.each([
+    ['8000', '0.008 KLV/Byte'],
+    ['8400', '0.0084 KLV/Byte'],
+    ['400', '0.0004 KLV/Byte'],
+    ['1', '0.000001 KLV/Byte'],
+  ])('keeps every decimal of the precision for %s', (raw, shown) => {
+    expect(parameterChanges({ parameters: { '0': raw } })[0].proposed).toBe(
+      shown,
+    );
   });
 
   it.each([null, undefined, 5, 'x', []])(

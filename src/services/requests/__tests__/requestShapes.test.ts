@@ -8,7 +8,6 @@
  * segment that quietly stopped being escaped would ship green.
  */
 const mockGet = jest.fn();
-const mockParseAllProposals = jest.fn((x: unknown) => x);
 
 jest.mock('@/services/api', () => ({
   __esModule: true,
@@ -19,8 +18,6 @@ jest.mock('@/services/api', () => ({
 // under test here: only the request that goes out is.
 jest.mock('@/utils/parseValues', () => ({
   __esModule: true,
-  parseAllProposals: (x: unknown) => mockParseAllProposals(x),
-  parseProposal: (x: unknown) => x,
   parseHardCodedInfo: (x: unknown) => x,
   parseITOs: (x: unknown) => x,
 }));
@@ -159,7 +156,6 @@ describe('converted query shapes', () => {
       expect(
         (res.data as any).proposals.some((p: any) => 'parsedParameters' in p),
       ).toBe(false);
-      expect(mockParseAllProposals).not.toHaveBeenCalled();
     });
 
     it('logs nothing for an unknown parameter index', async () => {

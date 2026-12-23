@@ -61,7 +61,10 @@ export const proposalSummary = (counts: IProposalCounts): IProposalSummary => {
       const count = parts[key];
       if (count) segments.push({ key, count });
     });
-    if (base - sum > 0) segments.push({ key: 'other', count: base - sum });
+    // Without all three counts the rest is unknown, not "other".
+    const known = [active, approved, denied].every(n => n !== undefined);
+    if (known && base - sum > 0)
+      segments.push({ key: 'other', count: base - sum });
   }
 
   return {

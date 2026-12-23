@@ -27,8 +27,19 @@ describe('proposalSummary', () => {
   });
 
   it('adds an other segment when the statuses fall short of the total', () => {
-    const out = proposalSummary({ total: 100, active: 10, approved: 20 });
+    const out = proposalSummary({
+      total: 100,
+      active: 10,
+      approved: 20,
+      denied: 0,
+    });
     expect(out.segments.at(-1)).toEqual({ key: 'other', count: 70 });
+  });
+
+  it('does not call the rest "other" while a count is still missing', () => {
+    const out = proposalSummary({ total: 40, active: 1, denied: 5 });
+    expect(out.tiles.approved).toBeUndefined();
+    expect(out.segments.map(s => s.key)).toEqual(['active', 'denied']);
   });
 
   it('never draws a negative other and clamps shares at the sum', () => {
@@ -55,11 +66,7 @@ describe('proposalSummary', () => {
       expect(out.tiles.active).toBeUndefined();
       expect(out.shares.active).toBe('--');
       expect(out.shares.approved).toBe('40%');
-      expect(out.segments.map(s => s.key)).toEqual([
-        'approved',
-        'denied',
-        'other',
-      ]);
+      expect(out.segments.map(s => s.key)).toEqual(['approved', 'denied']);
     },
   );
 

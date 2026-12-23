@@ -90,6 +90,16 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
   const [isModal, setIsModal] = useState<boolean>(false);
 
   const indexRef = useRef<number>(0);
+  // The newest queue, ahead of the render: a setter can run from an older
+  // render (the unmount cleanup of a form) or several times in one tick.
+  const liveQueue = useRef(queue);
+  liveQueue.current = queue;
+
+  // React runs the update again on its own state: it has to add up once.
+  const updateQueue = (update: (items: IQueue[]) => IQueue[]) => {
+    liveQueue.current = update(liveQueue.current);
+    setQueue(update);
+  };
 
   const { getKappFee, bandwidthFeeMultiplier } = useFees();
   const { isTablet } = useMobile();
@@ -159,29 +169,32 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
 
   const selectedContractType = queue[parsedIndex]?.contractType;
 
-  const setSelectedContractType = (contractType: string) => {
-    if (queue.length === 0) return;
+  // A removed item gets nothing. The write is in place: the form around a
+  // submit reads its item back before the next render.
+  const writeItem = (elementId: number, write: (item: IQueue) => void) =>
+    updateQueue(items => {
+      const item = items.find(entry => entry.elementId === elementId);
+      if (!item) return items;
 
+      write(item);
+      return [...items];
+    });
+
+  const setSelectedContractType = (contractType: string) => {
     if (contractType === undefined) return;
 
-    const newQueue = [...queue];
-    if (!newQueue[parsedIndex]) return;
-
-    newQueue[parsedIndex].contractType = contractType;
-    newQueue[parsedIndex].contractName = ContractsIndex[getType(contractType)];
-
-    setQueue(newQueue);
+    const contractName = ContractsIndex[getType(contractType)];
+    writeItem(selectedId, item => {
+      item.contractType = contractType;
+      item.contractName = contractName;
+    });
   };
   const setSelectedRoyaltiesFees = (amount: number) => {
-    if (queue.length === 0) return;
-
     if (amount === undefined) return;
 
-    const newQueue = [...queue];
-    if (newQueue[parsedIndex]) {
-      newQueue[parsedIndex]['royaltiesFeeAmount'] = amount;
-    }
-    setQueue(newQueue);
+    writeItem(selectedId, item => {
+      item.royaltiesFeeAmount = amount;
+    });
   };
 
   const setSelectedContractAndQuery = (contract: string) => {
@@ -210,48 +223,37 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
 
   const metadata = queue[parsedIndex]?.metadata;
 
+  // The item selected when the caller rendered, not the live selection: the
+  // cleanup of a removed form would empty the item that is selected next.
   const setMetadata = (metadata: string) => {
-    const newQueue = [...queue];
-    if (!newQueue[parsedIndex]) return;
-
-    newQueue[parsedIndex].metadata = metadata;
-
-    setQueue(newQueue);
+    writeItem(selectedId, item => {
+      item.metadata = metadata;
+    });
   };
 
   // An asset picker names the item of its own form: every queue form stays
   // mounted. Any other caller gets the selected item.
-  const itemOf = (items: IQueue[], elementId?: number): IQueue | undefined =>
-    elementId === undefined
-      ? items[parsedIndex]
-      : items.find(item => item.elementId === elementId);
-
-  const setCollection = (collection?: ICollectionList, elementId?: number) => {
-    const newQueue = [...queue];
-    const item = itemOf(newQueue, elementId);
-    if (!item) return;
-
-    item.collection = collection;
-    setQueue(newQueue);
+  const setCollection = (
+    collection?: ICollectionList,
+    elementId = selectedId,
+  ) => {
+    writeItem(elementId, item => {
+      item.collection = collection;
+    });
   };
 
-  const setCollectionAssetId = (id: number, elementId?: number) => {
-    if (queue.length === 0) return;
-
+  const setCollectionAssetId = (id: number, elementId = selectedId) => {
     if (id === undefined) return;
 
-    const newQueue = [...queue];
-    const item = itemOf(newQueue, elementId);
-    if (item) {
+    writeItem(elementId, item => {
       item.collectionAssetId = id;
-    }
-    setQueue(newQueue);
+    });
   };
 
   const addToQueue = () => {
     try {
       const componentIndex = ++indexRef.current;
-      const lastContract = queue[queue.length - 1];
+      const lastContract = liveQueue.current[liveQueue.current.length - 1];
       const contractPropsWithIndex = {
         elementId: componentIndex,
       };
@@ -264,7 +266,7 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
         metadata: '',
       };
 
-      setQueue([...queue, newItem]);
+      updateQueue(items => [...items, newItem]);
       setSelectedId(componentIndex);
     } catch (e: any) {
       toast.error(capitalizeError(e));
@@ -282,14 +284,20 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
   const removeContractQueue = (contractIndex: number, e: any) => {
     e.stopPropagation();
 
-    if (queue.length > 1) {
-      const newItems = queue.filter(item => item.elementId !== contractIndex);
+    if (liveQueue.current.length <= 1) return;
 
-      setQueue(newItems);
-      if (contractIndex === selectedId) {
-        setSelectedId(newItems[newItems.length - 1].elementId);
-      }
-    }
+    // The last item of a queue stays.
+    updateQueue(items =>
+      items.length > 1
+        ? items.filter(item => item.elementId !== contractIndex)
+        : items,
+    );
+    const newItems = liveQueue.current;
+    setSelectedId(current =>
+      current === contractIndex
+        ? newItems[newItems.length - 1].elementId
+        : current,
+    );
   };
 
   const resetForms = (defaultValues?: any, contractType?: string) => {
@@ -344,17 +352,16 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
       defaultValues: { ...formDefaults, ...keptAsset },
     };
 
-    setQueue([
-      {
-        elementId: 0,
-        ref: <Contract {...contractPropsWithIndex} />,
-        metadata: '',
-        collection: kept?.collection,
-        royaltiesFeeAmount: kept?.royaltiesFeeAmount,
-        collectionAssetId: kept?.collectionAssetId,
-        ...contractTypeProps,
-      },
-    ]);
+    const item = {
+      elementId: 0,
+      ref: <Contract {...contractPropsWithIndex} />,
+      metadata: '',
+      collection: kept?.collection,
+      royaltiesFeeAmount: kept?.royaltiesFeeAmount,
+      collectionAssetId: kept?.collectionAssetId,
+      ...contractTypeProps,
+    };
+    updateQueue(() => [item]);
     setSelectedId(0);
   };
 

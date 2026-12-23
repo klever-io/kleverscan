@@ -44,6 +44,8 @@ const collectionContracts = [
   'WithdrawContract',
 ];
 
+const assetKinds = ['Fungible', 'NonFungible', 'SemiFungible'];
+
 interface IKDASelect {
   assetTriggerType?: number | null;
   withdrawType?: number | null;
@@ -259,9 +261,17 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
 
   const showAssetIdInputConditional = showsAssetId(selectedCollection);
 
+  // The type alone rules the input out: there is no asset to wait for.
+  const neverShowsAssetId =
+    collectionContracts.includes(contractType) ||
+    !assetKinds.some(kind =>
+      showAssetIdInput(contractType, assetTriggerType, kind),
+    );
+
   // An asset the list still has to resolve has shown no input so far: its id
   // waits. Any other id without an input would reach the payload unseen.
   const assetPending =
+    !neverShowsAssetId &&
     !!watchCollection &&
     selectedCollection?.value !== watchCollection &&
     selectedCollection?.assetId !== watchCollection &&

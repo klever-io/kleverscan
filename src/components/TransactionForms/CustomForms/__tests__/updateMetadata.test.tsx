@@ -137,7 +137,7 @@ describe('Asset Trigger: Update Metadata', () => {
     await open(8, NFT, { mime: 'text/plain', receiver: 'klv1holder' });
     await type('metadata', 'hello');
 
-    expect(mockSetMetadata).toHaveBeenLastCalledWith('hello');
+    expect(mockSetMetadata).toHaveBeenLastCalledWith('hello', 0);
     expect(await submit()).toStrictEqual({
       triggerType: 8,
       mime: 'text/plain',
@@ -153,6 +153,7 @@ describe('Asset Trigger: Update Metadata', () => {
 
     expect(mockSetMetadata).toHaveBeenLastCalledWith(
       `${hex('Sub')}@${hex('hello')}`,
+      0,
     );
     expect(await submit()).toStrictEqual({
       triggerType: 8,

@@ -134,7 +134,9 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
   const { walletAddress } = useExtension();
   const triggerType = watch('triggerType');
 
-  const { metadata, setMetadata, queue } = useMulticontract();
+  const { metadata, setMetadata: setItemMetadata, queue } = useMulticontract();
+  // Every queue form stays mounted: a hidden one writes to its own item.
+  const setMetadata = (value: string) => setItemMetadata(value, formKey);
 
   const collection = queue.find(item => item.elementId === formKey)?.collection;
 

@@ -406,7 +406,11 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
   handleFormSubmit,
 }) => {
   const { handleSubmit, watch, getValues } = useFormContext<FormData>();
-  const { metadata, setMetadata } = useMulticontract();
+  const { queue, setMetadata: setItemMetadata } = useMulticontract();
+  // Every queue form stays mounted: a hidden one works on its own item.
+  const metadata =
+    queue.find(item => item.elementId === formKey)?.metadata ?? '';
+  const setMetadata = (value: string) => setItemMetadata(value, formKey);
 
   const [fileData, setFileData] = React.useState<string>('');
   const [abi, setAbi] = React.useState<ABIMap | null>(null);

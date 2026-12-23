@@ -66,7 +66,7 @@ interface IMulticontract {
   setIsMultiContract: React.Dispatch<React.SetStateAction<boolean>>;
   setShowMultiContracts: React.Dispatch<React.SetStateAction<boolean>>;
   setSelectedContractAndQuery: (contractType: string) => void;
-  setMetadata: (metadata: string) => void;
+  setMetadata: (metadata: string, elementId?: number) => void;
   setCollection: (collection?: ICollectionList, elementId?: number) => void;
   setSelectedRoyaltiesFees: (amount: number) => void;
   setCollectionAssetId: (id: number, elementId?: number) => void;
@@ -223,10 +223,10 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
 
   const metadata = queue[parsedIndex]?.metadata;
 
-  // The item selected when the caller rendered, not the live selection: the
-  // cleanup of a removed form would empty the item that is selected next.
-  const setMetadata = (metadata: string) => {
-    writeItem(selectedId, item => {
+  // A form that builds its own data names its item: every queue form stays
+  // mounted. Any other caller gets the item selected when it rendered.
+  const setMetadata = (metadata: string, elementId = selectedId) => {
+    writeItem(elementId, item => {
       item.metadata = metadata;
     });
   };

@@ -27,7 +27,7 @@ const ItoFilters: React.FC = () => {
     hideAllOption: true,
     renderLabel: (value: string) => labels[value as ItoStatus] ?? value,
     onClick: (selected: string) => {
-      const { status, page, ...rest } = router.query;
+      const { status, active, page, ...rest } = router.query;
       setQueryAndRouter(
         selected === 'ended' ? { ...rest, status: 'ended' } : rest,
         router,

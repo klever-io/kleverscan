@@ -149,4 +149,15 @@ describe('ItoFilters', () => {
       Object.keys((setQueryAndRouter as jest.Mock).mock.calls[0][0]),
     ).not.toContain('status');
   });
+
+  it('shows the old ended link as Ended and drops it when Active is picked', () => {
+    mockRouter.query = { active: 'false', asset: 'TST-AB12' };
+    drawFilters();
+    expect(status().current).toBe('ended');
+    status().onClick('active');
+    expect(setQueryAndRouter).toHaveBeenCalledWith(
+      { asset: 'TST-AB12' },
+      mockRouter,
+    );
+  });
 });

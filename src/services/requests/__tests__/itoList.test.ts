@@ -62,6 +62,17 @@ describe('readItoStatus', () => {
     expect(readItoStatus({ status: ['ended', 'active'] })).toBe('active');
     expect(readItoStatus({ status: '' })).toBe('active');
   });
+
+  it('still reads the old page link for the ended list', () => {
+    expect(readItoStatus({ active: 'false' })).toBe('ended');
+  });
+
+  it('lets the status filter win over the old link, and ignores other old values', () => {
+    expect(readItoStatus({ active: 'false', status: 'active' })).toBe('active');
+    expect(readItoStatus({ active: 'true' })).toBe('active');
+    expect(readItoStatus({ active: ['false', 'true'] })).toBe('active');
+    expect(readItoStatus({ active: 'False' })).toBe('active');
+  });
 });
 
 describe('itoListCall', () => {

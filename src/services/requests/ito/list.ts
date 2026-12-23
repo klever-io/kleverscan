@@ -9,9 +9,12 @@ export type ItoStatus = 'active' | 'ended';
 
 export const ITO_STATUSES: ItoStatus[] = ['active', 'ended'];
 
-/** Anything but exactly `ended` is the default list, a hand-edited URL included. */
+/** Anything but exactly `ended` is the default list; `active=false` is the old page's link for the ended one. */
 export const readItoStatus = (query: ParsedUrlQuery | undefined): ItoStatus =>
-  query?.status === 'ended' ? 'ended' : 'active';
+  query?.status === 'ended' ||
+  (query?.status === undefined && query?.active === 'false')
+    ? 'ended'
+    : 'active';
 
 const singleParam = (
   value: string | string[] | undefined,

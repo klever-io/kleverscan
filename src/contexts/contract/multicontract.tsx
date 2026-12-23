@@ -34,6 +34,14 @@ export interface IFeesMsgs {
   totalBandwidthFeesMsg: string;
 }
 
+export interface IEstimatedFees {
+  totalFees: number;
+  totalKappFees: number;
+  totalBandwidthFees: number;
+  kda: string;
+  precision: number;
+}
+
 interface IMulticontract {
   queue: IQueue[];
   selectedId: number;
@@ -64,6 +72,7 @@ interface IMulticontract {
   setCollectionAssetId: (id: number) => void;
   setKdaFeeAsset: React.Dispatch<React.SetStateAction<ICollectionList | null>>;
   processFeesMsgs: () => IFeesMsgs;
+  getEstimatedFees: () => IEstimatedFees;
   setIsModal: React.Dispatch<React.SetStateAction<boolean>>;
   clearQuery: () => void;
 }
@@ -113,7 +122,7 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
     return feesWithKDAPrecision;
   };
 
-  const getEstimatedFees = () => {
+  const getEstimatedFees = (): IEstimatedFees => {
     if (kdaFeeAsset && kdaFeePool) {
       return {
         totalFees: getFeesInKDA(totalFees, kdaFeePool),
@@ -286,22 +295,41 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
     // A link is outside input and keeps only the keys of its form; an
     // opener's own defaults are code and pass as they are.
     const linkDetails = router.query?.contractDetails;
-    const contractPropsWithIndex: IContract = {
-      elementId: 0,
-      defaultValues: linkDetails
-        ? pickFormKeys(
-            contractTypeProps.contractType,
-            parseContractDetails(linkDetails),
-          )
-        : parseContractDetails(JSON.stringify(defaultValues || {})),
-    };
+    const formDefaults = linkDetails
+      ? pickFormKeys(
+          contractTypeProps.contractType,
+          parseContractDetails(linkDetails),
+        )
+      : parseContractDetails(JSON.stringify(defaultValues || {}));
 
     // Only the page calls without arguments, and it keeps its asset. A popup
     // names its type and must not start with the asset of an earlier one.
-    const kept =
+    const previous =
       defaultValues === undefined && contractType === undefined
         ? queue[0]
         : undefined;
+    const picked = previous?.collection;
+    const linked = formDefaults.collection;
+    // A link that names another asset wins: nothing of the picked one stays.
+    const kept =
+      !picked || !linked || linked === picked.value || linked === picked.assetId
+        ? previous
+        : undefined;
+
+    // The picker shows the kept asset, so the form has to hold it as well,
+    // in the shape a pick writes; a form without an asset field gets none.
+    const keptAsset = kept?.collection?.value
+      ? pickFormKeys(contractTypeProps.contractType, {
+          collection: linked || kept.collection.value,
+          collectionAssetId:
+            formDefaults.collectionAssetId ?? kept.collectionAssetId ?? '',
+        })
+      : {};
+
+    const contractPropsWithIndex: IContract = {
+      elementId: 0,
+      defaultValues: { ...formDefaults, ...keptAsset },
+    };
 
     setQueue([
       {
@@ -355,6 +383,7 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
     setCollectionAssetId,
     setKdaFeeAsset,
     processFeesMsgs,
+    getEstimatedFees,
     setIsModal,
     clearQuery,
   };

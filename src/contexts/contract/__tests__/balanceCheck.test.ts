@@ -179,6 +179,66 @@ describe('sumCosts', () => {
     expect(costsOf([trigger(1, 'COLL/5')])).toEqual({});
   });
 
+  const itoBuy = (currencyAmount: unknown, currencyId: unknown = 'CUR') => ({
+    type: TXType.Buy,
+    payload: { buyType: 0, currencyId, amount: 500, currencyAmount },
+  });
+
+  it('counts what an ITO Buy pays under its currency, not what it buys', () => {
+    expect(costsOf([itoBuy(40), itoBuy(2), transfer(1, 'CUR')])).toEqual({
+      CUR: 43,
+    });
+  });
+
+  it.each([undefined, null, 0, -5, NaN, Infinity, -Infinity, '40'])(
+    'does not guess the price of an ITO Buy with currency amount %p',
+    currencyAmount => {
+      expect(costsOf([itoBuy(currencyAmount)])).toEqual({});
+    },
+  );
+
+  it('leaves an ITO Buy paid in a single NFT or without a currency out', () => {
+    expect(costsOf([itoBuy(40, 'COLL/5'), itoBuy(40, null)])).toEqual({});
+  });
+
+  it('reads a currency amount of an ITO Buy only', () => {
+    const withCurrencyAmount = (type: number, buyType: unknown) => ({
+      type,
+      payload: { buyType, currencyId: 'CUR', amount: 500, currencyAmount: 40 },
+    });
+    expect(
+      costsOf([
+        withCurrencyAmount(TXType.Buy, 1),
+        withCurrencyAmount(TXType.Buy, undefined),
+        withCurrencyAmount(TXType.Buy, false),
+        withCurrencyAmount(TXType.Sell, 0),
+      ]),
+    ).toEqual({ CUR: 500 });
+  });
+
+  const feeIn = (amount: number, precision: number, assetId = 'TKN') =>
+    Object.fromEntries(
+      sumCosts([transfer(5, 'TKN')], 0, {}, { assetId, amount, precision }),
+    );
+
+  it('rounds a fee in another asset to whole units and adds it to the amount', () => {
+    expect(0.07 * 10 ** 2).toBeGreaterThan(7);
+    expect(feeIn(0.07, 2)).toEqual({ TKN: 12 });
+    expect(feeIn(1.5, 0, 'FEE')).toEqual({ TKN: 5, FEE: 2 });
+  });
+
+  it.each([
+    ['a negative amount', -1, 2, 'TKN'],
+    ['an infinite amount', Infinity, 2, 'TKN'],
+    ['a precision that is not a number', 1, NaN, 'TKN'],
+    ['a single NFT', 1, 2, 'COLL/5'],
+  ])(
+    'ignores a fee in another asset with %s',
+    (_label, amount, precision, id) => {
+      expect(feeIn(amount, precision, id)).toEqual({ TKN: 5 });
+    },
+  );
+
   it('skips an asset id that is not a string', () => {
     expect(costsOf([transfer(5, 7 as any), invoke({ TKN: 1 })])).toEqual({
       TKN: 1,

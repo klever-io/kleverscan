@@ -452,6 +452,104 @@ describe('the create-transaction page', () => {
     });
   });
 
+  it('adds no asset to the defaults on the first load', () => {
+    render();
+
+    expect(defaultsOf(context.queue[0])).toStrictEqual({});
+  });
+
+  it('puts the kept asset and NFT id into the defaults of the new form', () => {
+    render();
+    pickAsset();
+
+    act(() => context.setIsMultiContract(true));
+
+    expect(defaultsOf(context.queue[0])).toStrictEqual({
+      collection: 'X-1234',
+      collectionAssetId: 7,
+    });
+  });
+
+  it('gives a kept asset without an NFT id the empty id of a fresh pick', () => {
+    render();
+    act(() => context.setCollection(ASSET_X));
+
+    act(() => context.resetForms());
+
+    expect(defaultsOf(context.queue[0])).toStrictEqual({
+      collection: 'X-1234',
+      collectionAssetId: '',
+    });
+  });
+
+  it('adds the kept asset to a link that names none', () => {
+    render();
+    pickAsset();
+    mockRouter.query = {
+      contract: 'TransferContract',
+      contractDetails: JSON.stringify({ amount: 3, collection: '' }),
+    };
+
+    act(() => context.resetForms());
+
+    expect(defaultsOf(context.queue[0])).toStrictEqual({
+      amount: 3,
+      collection: 'X-1234',
+      collectionAssetId: 7,
+    });
+    expect(context.queue[0].collection).toBe(ASSET_X);
+  });
+
+  it('lets a link with another asset win and keeps nothing of the picked one', () => {
+    render();
+    pickAsset();
+    mockRouter.query = {
+      contract: 'TransferContract',
+      contractDetails: JSON.stringify({ collection: 'Y-5678', amount: 3 }),
+    };
+
+    act(() => context.resetForms());
+
+    expect(defaultsOf(context.queue[0])).toStrictEqual({
+      collection: 'Y-5678',
+      amount: 3,
+    });
+    expect(context.queue[0].collection).toBeUndefined();
+    expect(context.queue[0].collectionAssetId).toBeUndefined();
+    expect(context.queue[0].royaltiesFeeAmount).toBeUndefined();
+  });
+
+  it('keeps the picked asset under a link that names it, and the NFT id of the link', () => {
+    render();
+    pickAsset();
+    mockRouter.query = {
+      contract: 'TransferContract',
+      contractDetails: JSON.stringify({
+        collection: 'X-1234',
+        collectionAssetId: 3,
+      }),
+    };
+
+    act(() => context.resetForms());
+
+    expect(defaultsOf(context.queue[0])).toStrictEqual({
+      collection: 'X-1234',
+      collectionAssetId: 3,
+    });
+    expect(context.queue[0].collection).toBe(ASSET_X);
+  });
+
+  it('does not put the kept asset into a form that has no asset field', () => {
+    render();
+    pickAsset();
+    mockRouter.query = { contract: 'CancelMarketOrderContract' };
+
+    act(() => context.resetForms());
+
+    expect(context.queue[0].contractType).toBe('CancelMarketOrderContract');
+    expect(defaultsOf(context.queue[0])).toStrictEqual({});
+  });
+
   it('drops the keys of a link that its form has no field for', () => {
     mockRouter.query = {
       contract: 'ConfigITOContract',

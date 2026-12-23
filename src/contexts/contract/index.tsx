@@ -128,7 +128,8 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
   const loadedLists = useRef(new Map<string, ICollectionList[]>());
   const [permID, setPermID] = useState<number>(0);
 
-  const { queue, totalFees, selectedContractType } = useMulticontract();
+  const { queue, totalFees, selectedContractType, getEstimatedFees } =
+    useMulticontract();
   const currentQueue = useRef(queue);
   currentQueue.current = queue;
 
@@ -380,23 +381,36 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
   ): Promise<boolean> => {
     const sender = senderAccount !== '' ? senderAccount : walletAddress;
     // With another fee asset selected the fee does not come out of KLV.
-    const feeInKlv = !kdaFee.current?.value || kdaFee.current.value === 'KLV';
+    const feeAsset = kdaFee.current?.value;
+    const feeInKlv = !feeAsset || feeAsset === 'KLV';
+    // Until the pool of the fee asset is loaded the estimate is still in KLV,
+    // and that figure is no amount of the fee asset.
+    const estimated = feeInKlv ? null : getEstimatedFees();
     const costs = sumCosts(
       formPayloads,
       feeInKlv ? totalFees : 0,
       sumAllRoyaltiesFees(queue),
+      estimated && estimated.kda === feeAsset
+        ? {
+            assetId: feeAsset,
+            amount: estimated.totalFees,
+            precision: estimated.precision,
+          }
+        : undefined,
     );
     const exceeds = (
       listed: ICollectionList[] | undefined,
       fetched: Map<string, number> | null,
     ): boolean => {
       if (exceedsBalance(costs, listed, fetched)) return true;
-      if (formPayloads[0]?.type !== 14) return false;
-      // A Vote that leads the queue spends frozen KFI, held in buckets.
+      // A Vote spends frozen KFI, held in buckets. Each one is judged on its
+      // own: whether one frozen amount may back several votes is not known.
       const frozen = listed
         ?.find(item => item.assetId === 'KFI')
         ?.buckets?.reduce((acc, current) => acc + current.balance, 0);
-      return (frozen || 0) < formPayloads[0].payload?.amount;
+      return formPayloads.some(
+        item => item.type === 14 && (frozen || 0) < item.payload?.amount,
+      );
     };
 
     const known = fetchedBalances.current.get(sender) ?? null;

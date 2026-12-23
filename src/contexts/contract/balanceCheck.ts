@@ -9,6 +9,13 @@ export interface IRoyaltyTotals {
   [assetId: string]: { totalFee: string; precision: number };
 }
 
+// A fee paid in another asset than KLV, in whole units of that asset.
+export interface IAssetFee {
+  assetId: string;
+  amount: number;
+  precision: number;
+}
+
 interface IAccountBalances {
   balance?: number;
   assets?: { [assetId: string]: { balance?: number } } | null;
@@ -24,6 +31,7 @@ export const SPENDING_TYPES = {
   SmartContract: 63,
 };
 
+const ITO_BUY = 0;
 const MARKET_BUY = 1;
 const BURN = 1;
 
@@ -70,6 +78,7 @@ export const sumCosts = (
   items: IBalanceCheckItem[],
   feeKlv: number,
   royalties: IRoyaltyTotals,
+  assetFee?: IAssetFee,
 ): Map<string, number> => {
   const costs = new Map<string, number>();
   const add = (assetId: string, units: number) => {
@@ -83,9 +92,17 @@ export const sumCosts = (
     const assetId = amount ? spentAsset(item) : null;
     if (assetId) add(assetId, amount);
     callValues(item).forEach(([id, units]) => add(id, positive(units)));
+    // An ITO buy pays its currency amount; without one the price is unknown.
+    if (item.type === SPENDING_TYPES.Buy && item.payload?.buyType === ITO_BUY) {
+      add(item.payload.currencyId, positive(item.payload.currencyAmount));
+    }
   });
 
   add('KLV', Math.round(positive(feeKlv) * 10 ** KLV_PRECISION));
+  if (assetFee) {
+    const { assetId, amount, precision } = assetFee;
+    add(assetId, Math.round(positive(amount) * 10 ** precision));
+  }
 
   Object.entries(royalties).forEach(([assetId, { totalFee, precision }]) => {
     add(assetId, Math.round(positive(Number(totalFee)) * 10 ** precision));

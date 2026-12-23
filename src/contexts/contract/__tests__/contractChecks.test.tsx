@@ -17,6 +17,9 @@ import { toast } from 'react-toastify';
 let mockAssets: any[] = [];
 let mockTotalFees = 0;
 let mockRoyalties: Record<string, any> = {};
+// The fee in the fee asset once its pool is loaded; null while it is not.
+let mockPoolFees: { totalFees: number; kda: string; precision: number } | null =
+  null;
 const mockSetWarningOpen = jest.fn();
 
 jest.mock('@/components/Contract/utils', () => ({
@@ -71,6 +74,9 @@ jest.mock('@/contexts/contract/multicontract', () => ({
     queue: mockQueue,
     totalFees: mockTotalFees,
     selectedContractType: 'TransferContract',
+    // Without a pool the real one answers with the KLV figures.
+    getEstimatedFees: () =>
+      mockPoolFees ?? { totalFees: mockTotalFees, kda: 'KLV', precision: 6 },
   }),
 }));
 jest.mock('react-toastify', () => ({
@@ -169,6 +175,7 @@ beforeEach(() => {
   mockAssets = [];
   mockTotalFees = 0;
   mockRoyalties = {};
+  mockPoolFees = null;
   mockSetWarningOpen.mockReset();
   mockedBuild.mockReset().mockResolvedValue({ txHash: 'h', result: {} });
   mockedGetType.mockReset().mockReturnValue(0);
@@ -351,14 +358,59 @@ describe('amountAndFeesGreaterThanBalance (through formSend)', () => {
     expect(mockedBuild).not.toHaveBeenCalled();
   });
 
-  it('does not charge the fee to KLV when another asset pays it', async () => {
-    await fetchAccount({ balance: 0, assets: {} });
+  const payFeeIn = async (assetId: string, balance: number) => {
+    await fetchAccount({ balance: 0, assets: { [assetId]: { balance } } });
     mockAssets = [];
     mockTotalFees = 0.2;
-    context.kdaFee.current = { value: 'TKN' } as any;
+    context.kdaFee.current = { value: assetId, precision: 2 } as any;
+  };
+
+  it('does not charge the fee to KLV when another asset pays it', async () => {
+    // 0.07 * 10 ** 2 is 7.000000000000001 as a float
+    await payFeeIn('TKN', 7);
+    mockPoolFees = { totalFees: 0.07, kda: 'TKN', precision: 2 };
     await submit({ receiver: 'klv1other' });
     expect(warned()).toBe(false);
     expect(mockedBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('warns when the fee is one unit above the balance of the asset that pays it', async () => {
+    await payFeeIn('TKN', 6);
+    mockPoolFees = { totalFees: 0.07, kda: 'TKN', precision: 2 };
+    await submit({ receiver: 'klv1other' });
+    expect(warned()).toBe(true);
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
+
+  it('adds the fee to an amount of the asset that pays it', async () => {
+    await payFeeIn('TKN', 51);
+    mockPoolFees = { totalFees: 0.07, kda: 'TKN', precision: 2 };
+    await submit({ collection: 'TKN', amount: 45 });
+    expect(warned()).toBe(true);
+  });
+
+  it.each([
+    ['is not loaded yet', null],
+    [
+      'is the pool of another asset',
+      { totalFees: 9, kda: 'OTHER', precision: 2 },
+    ],
+  ])(
+    'counts no fee for the fee asset while its pool %s',
+    async (_label, poolFees) => {
+      await payFeeIn('TKN', 1);
+      mockPoolFees = poolFees;
+      await submit({ receiver: 'klv1other' });
+      expect(warned()).toBe(false);
+      expect(mockedBuild).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('leaves a fee asset that is a single NFT unchecked', async () => {
+    await payFeeIn('COLL/5', 1);
+    mockPoolFees = { totalFees: 9, kda: 'COLL/5', precision: 2 };
+    await submit({ receiver: 'klv1other' });
+    expect(warned()).toBe(false);
   });
 
   it('does not let a rounding hair in the fee exceed an equal balance', async () => {
@@ -389,7 +441,10 @@ describe('amountAndFeesGreaterThanBalance (through formSend)', () => {
   });
 
   it('does not count a later Vote in the queue as KLV', async () => {
-    mockAssets = [{ assetId: 'KLV', balance: 1000 }];
+    mockAssets = [
+      { assetId: 'KLV', balance: 1000 },
+      { assetId: 'KFI', buckets: [{ balance: 5000 }] },
+    ];
     await submit({ amount: 1 }, 'TransferContract', 2);
     mockedGetType.mockReturnValue(VOTE);
     await submit({ amount: 5000 }, 'VoteContract', 2);
@@ -461,11 +516,39 @@ describe('amountAndFeesGreaterThanBalance (through formSend)', () => {
     expect(warned()).toBe(true);
   });
 
-  it('does not count the amount of an ITO Buy, which is what is bought', async () => {
+  const itoBuy = async (currencyAmount: unknown, currencyId = 'TKN') => {
     mockedGetType.mockReturnValue(BUY);
-    await fetchAccount({ balance: 100, assets: {} });
+    await fetchAccount({ balance: 100, assets: { TKN: { balance: 40 } } });
     mockAssets = [{ assetId: 'KLV', balance: 100 }];
-    await submit({ buyType: 0, currencyId: 'TKN', amount: 500 }, 'BuyContract');
+    await submit(
+      { buyType: 0, currencyId, amount: 500, currencyAmount },
+      'BuyContract',
+    );
+  };
+
+  it('does not count the amount of an ITO Buy, which is what is bought', async () => {
+    await itoBuy(40);
+    expect(warned()).toBe(false);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('warns when an ITO Buy pays more than the balance of its currency', async () => {
+    await itoBuy(41);
+    expect(warned()).toBe(true);
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
+
+  it.each([[undefined], [0], [-5], [NaN], [Infinity], ['41']])(
+    'does not guess the price of an ITO Buy with currency amount %p',
+    async currencyAmount => {
+      await itoBuy(currencyAmount);
+      expect(warned()).toBe(false);
+      expect(mockedBuild).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('leaves an ITO Buy paid in a single NFT unchecked', async () => {
+    await itoBuy(41, 'COLL/5');
     expect(warned()).toBe(false);
   });
 
@@ -796,7 +879,7 @@ describe('amounts a smart contract call or a burn takes from the sender', () => 
   });
 });
 
-describe('a queue that starts with a Vote', () => {
+describe('a queue with a Vote', () => {
   const queueOf = async (vote: number, transfer: number, voteFirst = true) => {
     const sendVote = async () => {
       mockedGetType.mockReturnValue(VOTE);
@@ -835,6 +918,39 @@ describe('a queue that starts with a Vote', () => {
   it('still warns for a Vote above its buckets when the rest is affordable', async () => {
     await queueOf(61, 1);
     expect(warned()).toBe(true);
+  });
+
+  it('warns for a Vote second in the queue that is above its buckets', async () => {
+    await queueOf(61, 1, false);
+    expect(warned()).toBe(true);
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
+
+  it('sends a Vote second in the queue that its buckets cover exactly', async () => {
+    await queueOf(60, 1, false);
+    expect(warned()).toBe(false);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+  });
+
+  const twoVotes = async (first: number, second: number) => {
+    mockedGetType.mockReturnValue(VOTE);
+    mockAssets = [
+      { assetId: 'KLV', balance: 1000 },
+      { assetId: 'KFI', buckets: [{ balance: 60 }] },
+    ];
+    await submit({ amount: first }, 'VoteContract', 2);
+    await submit({ amount: second }, 'VoteContract', 2);
+  };
+
+  it('warns when the second of two Votes is above the buckets', async () => {
+    await twoVotes(10, 61);
+    expect(warned()).toBe(true);
+  });
+
+  it('judges each Vote on its own and does not add the votes up', async () => {
+    await twoVotes(40, 40);
+    expect(warned()).toBe(false);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
   });
 
   it('counts the fee for a Vote alone', async () => {

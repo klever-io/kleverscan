@@ -27,7 +27,7 @@ const Freeze: React.FC<PropsWithChildren<IContractProps>> = ({
 
   return (
     <FormBody onSubmit={handleSubmit(onSubmit)} key={formKey}>
-      <KDASelect validateFields={['amount']} />
+      <KDASelect validateFields={['amount']} required />
       <FormSection>
         <FormInput
           name="amount"

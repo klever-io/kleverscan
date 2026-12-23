@@ -34,6 +34,7 @@ const Withdraw: React.FC<PropsWithChildren<IContractProps>> = ({
           type="dropdown"
           options={withdrawTypes}
           zIndex={3}
+          required
         />
       </FormSection>
       {(withdrawType === 0 || withdrawType === 1) && (

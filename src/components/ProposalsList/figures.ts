@@ -28,6 +28,14 @@ export const approvalShare = (
   return (yesVotes(proposal) / staked) * 100;
 };
 
+export const totalStakedLabel = (
+  proposal: Votable | null | undefined,
+): string | null => {
+  const staked = proposal?.totalStaked;
+  if (!isAmount(staked) || staked <= 0) return null;
+  return Math.round(staked / 10 ** PRECISION).toLocaleString(NUMBER_LOCALE);
+};
+
 export const yesVotesLabel = (proposal: Votable | null | undefined): string => {
   const kfi = yesVotes(proposal) / 10 ** PRECISION;
   if (kfi < 0.000001) return (0).toLocaleString(NUMBER_LOCALE);

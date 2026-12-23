@@ -162,7 +162,10 @@ export const ApprovalRowLink: React.FC<{
   );
 };
 
-export const ApprovalCell: React.FC<{ share: number | null }> = ({ share }) => {
+export const ApprovalCell: React.FC<{
+  share: number | null;
+  staked?: string | null;
+}> = ({ share, staked }) => {
   const { t } = useTranslation(['proposals']);
 
   if (share === null) {
@@ -187,6 +190,13 @@ export const ApprovalCell: React.FC<{ share: number | null }> = ({ share }) => {
     share: text,
   });
 
+  const stakedTip = staked
+    ? t('proposals:List.TotalStakedTip', {
+        defaultValue: 'Total staked: {{amount}} KFI',
+        amount: staked,
+      })
+    : '';
+
   return (
     <ApprovalCellRow>
       <ApprovalBar>
@@ -201,7 +211,18 @@ export const ApprovalCell: React.FC<{ share: number | null }> = ({ share }) => {
         </ApprovalTrack>
         <ThresholdMark aria-hidden="true" />
       </ApprovalBar>
-      <ApprovalValue>{`${text}%`}</ApprovalValue>
+      {stakedTip ? (
+        <Raised>
+          <Tooltip msg={stakedTip} focusable>
+            <ApprovalValue>
+              {`${text}%`}
+              <VisuallyHidden>{`, ${stakedTip}`}</VisuallyHidden>
+            </ApprovalValue>
+          </Tooltip>
+        </Raised>
+      ) : (
+        <ApprovalValue>{`${text}%`}</ApprovalValue>
+      )}
     </ApprovalCellRow>
   );
 };

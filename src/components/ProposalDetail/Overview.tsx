@@ -10,6 +10,7 @@ import {
   IEpochs,
   IParameterChange,
   parameterChanges,
+  showsRecordedValues,
 } from './figures';
 import {
   DescriptionColumn,
@@ -73,7 +74,10 @@ const Description: React.FC<{ text: string }> = ({ text }) => {
   );
 };
 
-const Parameters: React.FC<{ changes: IParameterChange[] }> = ({ changes }) => {
+const Parameters: React.FC<{
+  changes: IParameterChange[];
+  recorded: boolean;
+}> = ({ changes, recorded }) => {
   const { t } = useTranslation(['proposals']);
   if (changes.length === 0) {
     return <FactValue>{t('proposals:Detail.NoParameters')}</FactValue>;
@@ -85,7 +89,11 @@ const Parameters: React.FC<{ changes: IParameterChange[] }> = ({ changes }) => {
           {t('proposals:Detail.ParameterName')}
         </ParamHead>
         <ParamHead role="columnheader">
-          {t('proposals:Detail.ParameterCurrent')}
+          {t(
+            recorded
+              ? 'proposals:Detail.ParameterBefore'
+              : 'proposals:Detail.ParameterCurrent',
+          )}
         </ParamHead>
         <ParamHead role="columnheader">
           {t('proposals:Detail.ParameterProposed')}
@@ -238,7 +246,10 @@ const Overview: React.FC<IOverviewProps> = ({
       <WideFactRow $start>
         {label('Detail.Parameters')}
         <FactValueRow>
-          <Parameters changes={changes} />
+          <Parameters
+            changes={changes}
+            recorded={showsRecordedValues(proposal)}
+          />
         </FactValueRow>
       </WideFactRow>
 

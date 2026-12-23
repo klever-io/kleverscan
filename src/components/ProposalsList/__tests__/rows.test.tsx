@@ -244,6 +244,20 @@ describe('proposal cells', () => {
     ).toBe('No staking data for this proposal');
   });
 
+  it('offers the total staked on the approval percentage, as a focusable tooltip', () => {
+    renderCells(proposal());
+    const trigger = cell('approval').querySelector('.button-tooltip');
+    expect(trigger?.textContent).toContain('9.53%');
+    expect(trigger?.textContent).toContain('100,000,000 KFI');
+    expect(trigger?.getAttribute('tabindex')).toBe('0');
+  });
+
+  it('adds no total staked tooltip when the total is unknown', () => {
+    renderCells(proposal({ totalStaked: undefined }));
+    expect(cell('approval').querySelector('.button-tooltip')).toBeNull();
+    expect(cell('approval').textContent).not.toContain('KFI');
+  });
+
   it('leaves the approval overlay untitled when the share is known', () => {
     renderCells(proposal());
     expect(cell('approval').textContent).toContain('9.53%');
@@ -335,7 +349,7 @@ describe('proposal cells', () => {
   it('shows the percentage after the track, in the normal text colour', () => {
     renderCells(proposal());
     const row = cell('approval').lastElementChild as HTMLElement;
-    expect(row.lastElementChild?.textContent).toBe('9.53%');
+    expect(row.lastElementChild?.textContent).toMatch(/^9\.53%/);
     expect(row.firstElementChild?.querySelector('[role="img"]')).not.toBeNull();
   });
 

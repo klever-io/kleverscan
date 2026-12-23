@@ -2,6 +2,7 @@ import {
   detailStatus,
   epochs,
   parameterChanges,
+  showsRecordedValues,
   parseProposalNumber,
   voteFigures,
   voterRow,
@@ -158,17 +159,56 @@ describe('parameterChanges', () => {
     ]);
   });
 
-  it('uses the live payload only when oldParameters is missing', () => {
+  describe('current column', () => {
     const live = { StakingRewards: { value: '9000000' } };
-    expect(
-      parameterChanges({ parameters: { '7': '1' } }, live)[0].current,
-    ).toBe('9 KLV');
-    expect(
-      parameterChanges(
-        { parameters: { '7': '1' }, oldParameters: { '7': '15000000' } },
-        live,
-      )[0].current,
-    ).toBe('15 KLV');
+    const recorded = {
+      parameters: { '7': '1' },
+      oldParameters: { '7': '15000000' },
+    };
+
+    it('shows the live value for an active proposal', () => {
+      const proposal = { ...recorded, proposalStatus: 'ActiveProposal' };
+      expect(showsRecordedValues(proposal)).toBe(false);
+      expect(parameterChanges(proposal, live)[0].current).toBe('9 KLV');
+    });
+
+    it('falls back to the recorded value while the live one is not loaded', () => {
+      const proposal = { ...recorded, proposalStatus: 'ActiveProposal' };
+      expect(parameterChanges(proposal)[0].current).toBe('15 KLV');
+    });
+
+    it.each(['ApprovedProposal', 'DeniedProposal', 'SomethingNew', undefined])(
+      'shows the recorded value for a proposal with status %p',
+      proposalStatus => {
+        const proposal = { ...recorded, proposalStatus };
+        expect(showsRecordedValues(proposal)).toBe(true);
+        expect(parameterChanges(proposal, live)[0].current).toBe('15 KLV');
+      },
+    );
+
+    it('leaves a parameter without a recorded value empty on a closed proposal', () => {
+      const proposal = {
+        parameters: { '7': '1', '3': '2' },
+        oldParameters: { '3': '5' },
+        proposalStatus: 'ApprovedProposal',
+      };
+      const rows = parameterChanges(proposal, live);
+      expect(rows.find(row => row.index === '7')?.current).toBeNull();
+      expect(rows.find(row => row.index === '3')?.current).toBe('5 Epochs');
+    });
+
+    it.each([undefined, null, {}, 'x'])(
+      'shows the live value on a closed proposal with oldParameters %p',
+      oldParameters => {
+        const proposal = {
+          parameters: { '7': '1' },
+          oldParameters,
+          proposalStatus: 'ApprovedProposal',
+        };
+        expect(showsRecordedValues(proposal)).toBe(false);
+        expect(parameterChanges(proposal, live)[0].current).toBe('9 KLV');
+      },
+    );
   });
 
   it('has null current without oldParameters and without a live payload', () => {

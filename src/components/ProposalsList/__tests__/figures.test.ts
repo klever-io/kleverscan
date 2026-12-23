@@ -5,6 +5,7 @@ import {
   endEpoch,
   parameterNames,
   proposalStatus,
+  totalStakedLabel,
   yesVotes,
   yesVotesLabel,
 } from '../figures';
@@ -64,6 +65,26 @@ describe('approvalShare', () => {
     );
     expect(approvalShare({ votes: { '0': NaN }, totalStaked: 1e30 })).toBe(0);
     expect(approvalShare(null)).toBeNull();
+  });
+});
+
+describe('totalStakedLabel', () => {
+  it('prints whole KFI with en-US grouping', () => {
+    expect(totalStakedLabel({ totalStaked: 100000000000000 })).toBe(
+      '100,000,000',
+    );
+  });
+
+  it.each([undefined, null, 0, -1, NaN, Infinity, '5', {}])(
+    'is null for a total of %p',
+    bad => {
+      expect(totalStakedLabel({ totalStaked: bad })).toBeNull();
+    },
+  );
+
+  it('is null without a proposal', () => {
+    expect(totalStakedLabel(null)).toBeNull();
+    expect(totalStakedLabel(undefined)).toBeNull();
   });
 });
 

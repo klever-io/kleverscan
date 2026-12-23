@@ -13,6 +13,7 @@ import {
 import { PROPOSAL_COLUMNS, ProposalColumnKey } from './columns';
 import {
   approvalShare,
+  totalStakedLabel,
   descriptionLine,
   endEpoch,
   parameterNames,
@@ -87,7 +88,10 @@ const ProposalsMobileCard: React.FC<IProposalsMobileCardProps> = ({
       </MobileDescription>
 
       <MobileBarRow>
-        <ApprovalCell share={approvalShare(item)} />
+        <ApprovalCell
+          share={approvalShare(item)}
+          staked={totalStakedLabel(item)}
+        />
       </MobileBarRow>
 
       <MobileMetaGrid>

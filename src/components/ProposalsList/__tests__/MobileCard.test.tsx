@@ -148,6 +148,16 @@ describe('ProposalsMobileCard', () => {
     expect(trigger?.getAttribute('tabindex')).toBe('0');
   });
 
+  it('offers the total staked on the approval percentage of the card', () => {
+    draw({ ...base, totalStaked: 2500000000 });
+    const card = screen.getByTestId('table-row-3');
+    const trigger = [...card.querySelectorAll('.button-tooltip')].find(el =>
+      el.textContent?.includes('%'),
+    );
+    expect(trigger?.textContent).toContain('2,500 KFI');
+    expect(trigger?.getAttribute('tabindex')).toBe('0');
+  });
+
   it('shows no +N for a single parameter and -- for none', () => {
     draw({ ...base, parameters: { '0': 1 } });
     expect(screen.getByTestId('table-row-3').textContent).not.toMatch(/\+\d/);

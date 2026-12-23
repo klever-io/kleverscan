@@ -124,6 +124,16 @@ const parameterName = (index: string): string => {
   return message || `Parameter ${index}`;
 };
 
+// A closed proposal shows the values recorded with it: after an approval the
+// live value equals the proposed one, so the row would read as no change.
+export const showsRecordedValues = (proposal: unknown): boolean => {
+  const source = asRec(proposal);
+  return (
+    detailStatus(source.proposalStatus).key !== 'active' &&
+    Object.keys(asRec(source.oldParameters)).length > 0
+  );
+};
+
 export const parameterChanges = (
   proposal: unknown,
   currentParams?: unknown,
@@ -132,14 +142,16 @@ export const parameterChanges = (
   const proposed = asRec(source.parameters);
   const old = asRec(source.oldParameters);
   const live = asRec(currentParams);
+  const recordedOnly = showsRecordedValues(proposal);
   return Object.keys(proposed).map(index => {
     const key = /^\d+$/.test(index)
       ? NetworkParamsIndexer[Number(index) as number]
       : undefined;
     const liveValue = key ? asRec(live[key]).value : undefined;
-    const currentRaw = Object.prototype.hasOwnProperty.call(old, index)
+    const recorded = Object.prototype.hasOwnProperty.call(old, index)
       ? old[index]
-      : liveValue;
+      : undefined;
+    const currentRaw = recordedOnly ? recorded : (liveValue ?? recorded);
     return {
       index,
       name: parameterName(index),

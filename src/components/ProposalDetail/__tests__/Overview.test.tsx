@@ -281,6 +281,35 @@ describe('Overview parameters', () => {
     expect(cells[1].textContent).not.toBe(cells[2].textContent);
   });
 
+  const heads = () =>
+    screen.getAllByRole('columnheader').map(node => node.textContent);
+  const changed = {
+    parameters: { '0': '1000000' },
+    oldParameters: { '0': '2000000' },
+  };
+
+  it('heads the middle column Current for an active proposal', () => {
+    renderOverview({ proposal: base(changed) });
+    expect(heads()).toEqual(['Parameter', 'Current', 'Proposed']);
+  });
+
+  it('heads it Before for a closed proposal with recorded values', () => {
+    renderOverview({
+      proposal: base({ ...changed, proposalStatus: 'ApprovedProposal' }),
+    });
+    expect(heads()).toEqual(['Parameter', 'Before', 'Proposed']);
+  });
+
+  it('keeps Current for a closed proposal without recorded values', () => {
+    renderOverview({
+      proposal: base({
+        parameters: { '0': '1000000' },
+        proposalStatus: 'ApprovedProposal',
+      }),
+    });
+    expect(heads()).toEqual(['Parameter', 'Current', 'Proposed']);
+  });
+
   it('shows -- for a null proposed or current value', () => {
     renderOverview({ proposal: base({ parameters: { '0': '' } }) });
     const cells = screen.getAllByRole('cell');

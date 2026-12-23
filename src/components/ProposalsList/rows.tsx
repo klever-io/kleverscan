@@ -16,6 +16,7 @@ import { fullFirstLine } from './firstLine';
 import { PROPOSAL_COLUMNS, ProposalColumnKey } from './columns';
 import {
   approvalShare,
+  totalStakedLabel,
   descriptionLine,
   endEpoch,
   parameterNames,
@@ -77,7 +78,9 @@ export const proposalRowSections = (
         <NumericCell>{`${yesVotesLabel(proposal)} KFI`}</NumericCell>
       </AmountPrimary>
     ),
-    approval: () => <ApprovalCell share={share} />,
+    approval: () => (
+      <ApprovalCell share={share} staked={totalStakedLabel(proposal)} />
+    ),
     parameters: () => <ParametersCell names={names} />,
   };
 

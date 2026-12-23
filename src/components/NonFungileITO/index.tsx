@@ -1,5 +1,6 @@
 import { PropsWithChildren } from 'react';
 import { mapTransactionError } from '@/utils/transactionError';
+import { toastIfMultisigPending } from '@/utils/multisign/toast';
 
 import { useExtension } from '@/contexts/extension';
 import { Transaction } from '@klever/connect';
@@ -68,6 +69,7 @@ const NonFungibleITO: React.FC<PropsWithChildren<INonFungible>> = ({
       if (setTxHash && txHashes?.[0]) setTxHash(txHashes[0]);
       toast.success(t('successBroadcastTxToast'));
     } catch (e: any) {
+      if (toastIfMultisigPending(e)) return;
       console.warn(`%c ${e}`, 'color: red');
       toast.error(mapTransactionError(e));
     } finally {

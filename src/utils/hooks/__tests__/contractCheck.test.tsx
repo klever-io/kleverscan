@@ -6,6 +6,7 @@ import {
   CheckSubmitError,
   submitCheck,
 } from '@/services/requests/contractValidator';
+import { MULTISIGN_PENDING_PAYMENT_MESSAGE } from '@/utils/multisign';
 import { broadcastTXandCheckStatus } from '@/utils/transaction';
 import {
   checkSubmitErrorMessage,
@@ -88,7 +89,7 @@ jest.mock('@tanstack/react-query', () => ({
 }));
 
 jest.mock('react-toastify', () => ({
-  toast: { error: jest.fn(), success: jest.fn() },
+  toast: { error: jest.fn(), success: jest.fn(), warning: jest.fn() },
 }));
 
 const mockSubmitCheck = submitCheck as jest.MockedFunction<typeof submitCheck>;
@@ -187,6 +188,25 @@ afterEach(() => {
 });
 
 describe('useContractCheck', () => {
+  it('warns that the check was not submitted when the payment goes to Multisign', async () => {
+    wallet.signTransaction.mockRejectedValueOnce(
+      new Error('Failed to sign transaction: MULTISIG_PENDING'),
+    );
+
+    await submit();
+
+    expect(toast.warning).toHaveBeenCalledWith(
+      MULTISIGN_PENDING_PAYMENT_MESSAGE,
+      { autoClose: false },
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(mockBroadcast).not.toHaveBeenCalled();
+    expect(mockSubmitCheck).not.toHaveBeenCalled();
+    expect(hook.current!.submitting).toBe(false);
+    expect(hook.current!.statusText).toBeNull();
+  });
+
   it('submits exactly the trimmed values it signed, in the current window', async () => {
     nowSpy = jest.spyOn(Date, 'now').mockReturnValue(NOW);
     await fillForm({ ksc: ' 0.45.0 ', rust: ' 1.80.0 ', wasmOpt: ' 119 ' });

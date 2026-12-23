@@ -5,6 +5,7 @@ import getAccount from '@/services/requests/searchBar/account';
 import { ButtonVote } from '@/styles/common';
 import { toLocaleFixed } from '@/utils/formatFunctions';
 import { KLV_PRECISION } from '@/utils/globalVariables';
+import { toastIfMultisigPending } from '@/utils/multisign/toast';
 import { mapTransactionError } from '@/utils/transactionError';
 import { Transaction } from '@klever/connect';
 import { useTranslation } from 'next-i18next';
@@ -159,6 +160,7 @@ const VotePanel: React.FC<IVotePanelProps> = ({
 
       toast.success('Transaction broadcast successfully');
     } catch (e) {
+      if (toastIfMultisigPending(e)) return;
       console.warn('%c %s', 'color: red', String(e));
 
       toast.error(mapTransactionError(e));

@@ -3,6 +3,10 @@ import api from '@/services/api';
 import { Service } from '@/types';
 import {
   hasSignatures,
+  isAlreadySignedError,
+  isMultisigPendingError,
+  MULTISIGN_PENDING_JSON_MESSAGE,
+  MULTISIGN_PENDING_MESSAGE,
   MULTISIGN_UNSIGNED_ERROR,
   multisignPostErrorMessage,
   shouldSignMultisignTx,
@@ -44,9 +48,20 @@ export const submitMultisignTx = async ({
   const sign = shouldSignMultisignTx(downloadJSON, signTx);
 
   if (sign) {
-    const signedTx = await wallet.signTransaction(
-      Transaction.fromTransaction(unsignedTx.result as never),
-    );
+    let signedTx: { toJSON: () => unknown };
+    try {
+      signedTx = await wallet.signTransaction(
+        Transaction.fromTransaction(unsignedTx.result as never),
+      );
+    } catch (error) {
+      if (!isMultisigPendingError(error)) throw error;
+      return {
+        ok: true,
+        message: downloadJSON
+          ? MULTISIGN_PENDING_JSON_MESSAGE
+          : MULTISIGN_PENDING_MESSAGE,
+      };
+    }
     const signedJSON = signedTx.toJSON() as {
       RawData: Record<string, unknown>;
       Signature?: string[];
@@ -78,7 +93,7 @@ export const submitMultisignTx = async ({
     tries: 1,
   });
 
-  if (multiSignRes?.error) {
+  if (multiSignRes?.error && !isAlreadySignedError(multiSignRes.error)) {
     return {
       ok: false,
       message: multisignPostErrorMessage(multiSignRes.error, false),

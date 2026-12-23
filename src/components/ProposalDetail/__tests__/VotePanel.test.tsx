@@ -1,5 +1,6 @@
 import getAccount from '@/services/requests/searchBar/account';
 import theme from '@/styles/theme';
+import { MULTISIGN_PENDING_MESSAGE } from '@/utils/multisign';
 import { mapTransactionError } from '@/utils/transactionError';
 import { Transaction } from '@klever/connect';
 import { fireEvent, render, screen, within } from '@testing-library/react';
@@ -105,7 +106,7 @@ jest.mock('@klever/connect', () => ({
 }));
 
 jest.mock('react-toastify', () => ({
-  toast: { success: jest.fn(), error: jest.fn() },
+  toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() },
 }));
 
 const getAccountMock = getAccount as unknown as jest.Mock;
@@ -357,6 +358,30 @@ describe('vote payload', () => {
     expect(mockWallet.broadcastTransactions.mock.calls).toEqual([
       [[{ tx: 'signed' }]],
     ]);
+  });
+});
+
+describe('multisign hand-off', () => {
+  it('reports the vote as sent, not failed, when the wallet hands it to Multisign', async () => {
+    serveBalances({ [WALLET_A]: 5000000 });
+    mockWallet.signTransaction.mockRejectedValueOnce(
+      new Error('Failed to sign transaction: MULTISIG_PENDING'),
+    );
+    await mount();
+    await click('Vote for');
+    expect(toast.success).toHaveBeenCalledWith(MULTISIGN_PENDING_MESSAGE);
+    expect(toastError).not.toHaveBeenCalled();
+    expect(mockWallet.broadcastTransactions).not.toHaveBeenCalled();
+    expect(voteFor()).toBeEnabled();
+  });
+
+  it('still reports any other signing failure as an error', async () => {
+    serveBalances({ [WALLET_A]: 5000000 });
+    mockWallet.signTransaction.mockRejectedValueOnce(new Error('rejected'));
+    await mount();
+    await click('Vote for');
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });
 

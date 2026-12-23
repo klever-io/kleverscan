@@ -13,6 +13,7 @@ import {
 } from '@/components/TransactionForms/CustomForms/utils';
 import { useExtension } from '@/contexts/extension';
 import { mapTransactionError } from '@/utils/transactionError';
+import { toastIfMultisigPending } from '@/utils/multisign/toast';
 import { gtagEvent } from '@/utils/gtag';
 import { parseAddress } from '@/utils/parseValues';
 import { Transaction } from '@klever/connect';
@@ -267,6 +268,7 @@ export const WizCreateITO: React.FC<PropsWithChildren<any>> = ({
         transaction_type: 'ConfigITOContract',
       });
     } catch (error: any) {
+      if (toastIfMultisigPending(error)) return;
       console.error(error);
       toast.error(mapTransactionError(error));
     }

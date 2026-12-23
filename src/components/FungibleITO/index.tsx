@@ -21,6 +21,7 @@ import {
   ViewMoreButton,
 } from './styles';
 import { mapTransactionError } from '@/utils/transactionError';
+import { toastIfMultisigPending } from '@/utils/multisign/toast';
 import { getPrecision } from '@/utils/precisionFunctions';
 
 interface IFungibleITO {
@@ -157,6 +158,7 @@ const FungibleITO: React.FC<PropsWithChildren<IFungibleITO>> = ({
       if (setTxHash && txHashes?.[0]) setTxHash(txHashes[0]);
       toast.success(t('itos:successBroadcastTxToast'));
     } catch (e: any) {
+      if (toastIfMultisigPending(e)) return;
       console.warn(`%c ${e}`, 'color: red');
       toast.error(mapTransactionError(e));
     } finally {

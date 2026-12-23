@@ -18,7 +18,8 @@ export const isBytesType = (type?: string): boolean =>
   BYTES_TYPES.includes(type ?? '');
 
 export const isBytesArgument = (rawType?: string): boolean => {
-  const inner = rawType?.match(/^Option<(.*)>$/)?.[1];
+  if (typeof rawType !== 'string') return false;
+  const inner = rawType.match(/^Option<(.*)>$/)?.[1];
   return (
     isBytesType(rawType) || (inner !== undefined && isBytesArgument(inner))
   );
@@ -34,8 +35,16 @@ export const stripHexPrefix = (value: string): string =>
 export const validateBytes = (value: unknown): true | string =>
   typeof value !== 'string' || isHex(value) || BYTES_ERROR;
 
-const structFields = (type: string, types?: Types) =>
-  types?.[type]?.type === 'struct' ? (types[type].fields ?? []) : undefined;
+// An ABI comes from a file or the API: a field or a type may be missing.
+const structFields = (type: string, types?: Types) => {
+  if (types?.[type]?.type !== 'struct') return undefined;
+  const fields = types[type].fields;
+  return Array.isArray(fields) ? fields : [];
+};
+
+const isByteArray = (value: unknown): boolean =>
+  Array.isArray(value) &&
+  value.every(item => Number.isInteger(item) && item >= 0 && item <= 255);
 
 // Same order as encodeByType: bytes, a struct by name, Option<, List< or Vec<.
 const hasBytesLeaf = (
@@ -43,12 +52,13 @@ const hasBytesLeaf = (
   types?: Types,
   seen: string[] = [],
 ): boolean => {
+  if (typeof type !== 'string') return false;
   if (isBytesType(type)) return true;
   const fields = structFields(type, types);
   if (fields) {
     return (
       !seen.includes(type) &&
-      fields.some(field => hasBytesLeaf(field.type, types, [...seen, type]))
+      fields.some(field => hasBytesLeaf(field?.type, types, [...seen, type]))
     );
   }
   if (type.startsWith('Option<')) {
@@ -71,7 +81,8 @@ const walk = (
     if (typeof value === 'string' && isHex(value)) {
       return hexToBytes(stripHexPrefix(value));
     }
-    onBad();
+    // An array of byte numbers goes to the encoder as it is.
+    if (!isByteArray(value)) onBad();
     return value;
   }
   const fields = structFields(type, types);
@@ -82,6 +93,7 @@ const walk = (
     }
     const copy: Record<string, unknown> = { ...value };
     fields.forEach(field => {
+      if (!hasBytesLeaf(field?.type, types)) return;
       copy[field.name] = walk(copy[field.name], field.type, types, onBad);
     });
     return copy;
@@ -124,6 +136,7 @@ export const nestedBytesType = (
   types?: Types,
   jsType?: string,
 ): string | undefined => {
+  if (typeof rawType !== 'string') return undefined;
   const kind = jsType || getJSType(rawType);
   let type: string | undefined;
   if (kind === 'object' || kind === 'struct') {
@@ -132,7 +145,10 @@ export const nestedBytesType = (
     const list = rawType.toLowerCase().startsWith('option')
       ? rawType.match(/<(.*)>/)?.[1]
       : rawType;
-    type = `List<${list?.split('<')[1]?.split('>')[0]}>`;
+    // A tuple and an array are read as 'array' too: only a list is converted.
+    if (/^list</i.test(list ?? '')) {
+      type = `List<${list?.split('<')[1]?.split('>')[0]}>`;
+    }
   }
   return type && hasBytesLeaf(type, types) ? type : undefined;
 };

@@ -229,6 +229,13 @@ describe('nestedBytesType', () => {
     ['variadic<bytes>', 'variadic'],
     ['multi<bytes,u32>', 'variadic'],
     ['tuple<bytes,u32>', 'array'],
+    ['tuple<bytes>', 'array'],
+    ['tuple<bytes>', undefined],
+    ['Option<tuple<bytes>>', 'array'],
+    ['tuple<S>', 'array'],
+    ['array<bytes>', 'array'],
+    ['Option<array<bytes>>', undefined],
+    ['array<S>', 'array'],
     ['array2<bytes>', undefined],
     ['List<List<bytes>>', 'array'],
     ['List<Option<bytes>>', 'array'],
@@ -464,4 +471,125 @@ describe('validateNestedBytes', () => {
       parse.mockRestore();
     }
   });
+});
+
+describe('a number array at a bytes position', () => {
+  it.each([
+    ['S', { b: [104, 105], n: 1 }, { b: HI, n: 1 }],
+    ['List<bytes>', [[104, 105]], [HI]],
+    ['List<bytes>', [[0, 255], []], [hexToBytes('00ff'), new Uint8Array()]],
+    ['List<bytes>', [[104, 105], '6869'], [HI, HI]],
+    ['Option<List<bytes>>', [[104, 105]], [HI]],
+    ['List<S>', [{ b: [104, 105], n: 1 }], [{ b: HI, n: 1 }]],
+    ['Deep', deep([104, 105]), deep(HI)],
+  ])('passes %s %j and encodes it as the same bytes', (type, value, bytes) => {
+    expect(hasValidNestedBytes(value, type, TYPES)).toBe(true);
+    expect(validateNestedBytes(JSON.stringify(value), type, TYPES)).toBe(true);
+
+    const converted = convertNestedBytes(value, type, TYPES);
+    expect(encode(converted, type)).toBe(encode(bytes, type));
+  });
+
+  it('hands the array to the encoder as it is', () => {
+    const leaf = [104, 105];
+    const converted = convertNestedBytes([leaf], 'List<bytes>') as unknown[];
+    expect(converted[0]).toBe(leaf);
+  });
+
+  it.each([
+    ['256', [256]],
+    ['-1', [-1]],
+    ['a fraction', [1.5]],
+    ['a text', ['68']],
+    ['null', [null]],
+    ['a nested array', [[104]]],
+    ['an object', [{}]],
+    ['a boolean', [true]],
+    ['one bad number among good ones', [104, 256, 105]],
+  ])('refuses an array holding %s', (_label, leaf) => {
+    expect(hasValidNestedBytes([leaf], 'List<bytes>', TYPES)).toBe(false);
+    expect(hasValidNestedBytes({ b: leaf, n: 1 }, 'S', TYPES)).toBe(false);
+    expect(
+      validateNestedBytes(JSON.stringify({ b: leaf, n: 1 }), 'S', TYPES),
+    ).toBe(NESTED_BYTES_ERROR);
+  });
+});
+
+describe('an ABI that is not well formed', () => {
+  const MALFORMED: [string, unknown][] = [
+    [
+      'a field without a type',
+      { B: { type: 'struct', fields: [{ name: 'a' }] } },
+    ],
+    [
+      'a field type that is a number',
+      { B: { type: 'struct', fields: [{ name: 'a', type: 5 }] } },
+    ],
+    [
+      'a field type that is null',
+      { B: { type: 'struct', fields: [{ name: 'a', type: null }] } },
+    ],
+    ['a field that is null', { B: { type: 'struct', fields: [null] } }],
+    ['a field that is a text', { B: { type: 'struct', fields: ['bytes'] } }],
+    ['a struct without fields', { B: { type: 'struct' } }],
+    ['fields that are null', { B: { type: 'struct', fields: null } }],
+    ['fields that are a text', { B: { type: 'struct', fields: 'bytes' } }],
+    [
+      'fields that are an object',
+      { B: { type: 'struct', fields: { a: { name: 'a', type: 'bytes' } } } },
+    ],
+    ['a struct that is null', { B: null }],
+    ['a struct that is a text', { B: 'struct' }],
+    ['a struct name that is not in the table', { Other: TYPES.S }],
+    ['a table that is a text', 'bytes'],
+    ['a table that is a number', 5],
+    ['a table that is null', null],
+    ['a table that is a list', [TYPES.S]],
+  ];
+
+  it.each(MALFORMED)('reads %s as no bytes', (_label, table) => {
+    const types = table as Record<string, never>;
+    const value = { a: 'hello' };
+
+    expect(nestedBytesType('B', types, 'struct')).toBeUndefined();
+    expect(nestedBytesType('B', types, 'object')).toBeUndefined();
+    expect(nestedBytesType('List<B>', types, 'array')).toBeUndefined();
+    expect(nestedBytesType('B', types)).toBeUndefined();
+    expect(hasValidNestedBytes(value, 'B', types)).toBe(true);
+    expect(convertNestedBytes(value, 'B', types)).toBe(value);
+    expect(convertNestedBytes([value], 'List<B>', types)).toEqual([value]);
+    expect(validateNestedBytes('{"a":"hello"}', 'B', types)).toBe(true);
+  });
+
+  it('still reads the well formed fields next to a bad one', () => {
+    const types = {
+      B: {
+        type: 'struct',
+        fields: [{ name: 'a' }, null, { name: 'b', type: 'bytes' }],
+      },
+    } as unknown as Record<string, never>;
+
+    expect(nestedBytesType('B', types, 'struct')).toBe('B');
+    expect(convertNestedBytes({ a: 1, b: '6869' }, 'B', types)).toEqual({
+      a: 1,
+      b: HI,
+    });
+    expect(hasValidNestedBytes({ a: 1, b: 'hello' }, 'B', types)).toBe(false);
+  });
+
+  it.each([[undefined], [null], [5], [{}], [['bytes']]])(
+    'reads the type %j as no bytes',
+    type => {
+      const bad = type as unknown as string;
+      const value = ['hello'];
+
+      expect(isBytesArgument(bad)).toBe(false);
+      expect(nestedBytesType(bad, TYPES)).toBeUndefined();
+      expect(nestedBytesType(bad, TYPES, 'array')).toBeUndefined();
+      expect(nestedBytesType(bad, TYPES, 'struct')).toBeUndefined();
+      expect(hasValidNestedBytes(value, bad, TYPES)).toBe(true);
+      expect(convertNestedBytes(value, bad, TYPES)).toBe(value);
+      expect(validateNestedBytes('["hello"]', bad, TYPES)).toBe(true);
+    },
+  );
 });

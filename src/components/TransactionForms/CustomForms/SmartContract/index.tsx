@@ -12,7 +12,11 @@ import { FormBody, FormSection } from '../../styles';
 import { IContractProps } from '../index';
 import { smartContractTooltips as tooltip } from '../utils/tooltips';
 import { ArgumentsSection } from './ArgumentsSection';
-import { convertNestedBytes, hasValidNestedBytes } from './bytesArgument';
+import {
+  convertNestedBytes,
+  hasValidNestedBytes,
+  nestedBytesType,
+} from './bytesArgument';
 import { CallValueSection } from './CallValueSection';
 import { PropertiesSection } from './PropertiesSection';
 
@@ -346,8 +350,10 @@ export const parseArgument = (
       : raw_type;
     const innerType = nonOptionalType.split('<')[1].split('>')[0];
 
+    // The type the form's rule reads: undefined for a tuple or an array.
+    const bytesType = nestedBytesType(raw_type, abi.types, 'array');
     parsedValue = encodeLengthPlusData(
-      withBytes(argument, `List<${innerType}>`, abi.types),
+      bytesType ? withBytes(argument, bytesType, abi.types) : argument,
       innerType,
       true,
       contractABI,

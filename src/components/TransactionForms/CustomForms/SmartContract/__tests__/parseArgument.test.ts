@@ -60,7 +60,7 @@ jest.mock('@/utils/networkFunctions', () => ({
 }));
 import { parseArgument } from '../index';
 import type { ABIMap } from '../index';
-import { nestedBytesType } from '../bytesArgument';
+import { nestedBytesType, validateNestedBytes } from '../bytesArgument';
 
 describe('parseArgument', () => {
   it('encodes primitive values', () => {
@@ -459,6 +459,127 @@ describe('parseArgument', () => {
     ])('leaves %s (%s) holding %s as it was', (type, jsType, text, old) => {
       expect(parseArgument(text, type, abi, jsType)).toBe(old);
       expect(nestedBytesType(type, types, jsType)).toBeUndefined();
+    });
+
+    // What the code before the bytes conversion made of these: a tuple and
+    // an array are read as a list there, and none of them is in scope.
+    it.each([
+      ['tuple<bytes>', 'array', '["0x68"]', '000000010000000400000608'],
+      ['tuple<bytes>', 'array', '["6869"]', '000000010000000406080609'],
+      ['tuple<bytes>', undefined, '["6869"]', '000000010000000406080609'],
+      ['tuple<bytes>', 'array', '[[104,105]]', '00000001000000026869'],
+      ['tuple<bytes>', 'array', '["hello"]', '00000001000000050000000000'],
+      [
+        'Option<tuple<bytes>>',
+        'array',
+        '["6869"]',
+        '01000000010000000406080609',
+      ],
+      [
+        'tuple<S>',
+        'array',
+        '[{"b":"6869","n":1}]',
+        '00000001000000040608060900000001',
+      ],
+      ['array<bytes>', 'array', '["6869"]', '000000010000000406080609'],
+      [
+        'Option<array<bytes>>',
+        'array',
+        '["6869"]',
+        '01000000010000000406080609',
+      ],
+      [
+        'array<S>',
+        'array',
+        '[{"b":"6869","n":1}]',
+        '00000001000000040608060900000001',
+      ],
+      ['array2<u8>', 'array2', '0x6869', '6869'],
+      ['array2<u8>', 'array2', '[1,2]', ''],
+      ['array2<u32>', 'array2', '[1,2]', ''],
+      ['array2<bytes>', 'array2', '["6869","6869"]', ''],
+      ['variadic<bytes>', 'variadic', '["6869","6869"]', '0000000100'],
+      ['variadic<u32>', 'variadic', '[1,2]', ''],
+      ['multi<bytes,bytes>', 'variadic', '["6869","6869"]', ''],
+      ['List<List<bytes>>', 'array', '[[[104,105]]]', '00000001'],
+      ['List<List<u32>>', 'array', '[[1,2],[3]]', '00000002'],
+      ['List<tuple<bytes>>', 'array', '[["6869"]]', '00000001'],
+    ])('keeps %s (%s) holding %s out of scope', (type, jsType, text, old) => {
+      expect(parseArgument(text, type, abi, jsType)).toBe(old);
+      expect(nestedBytesType(type, types, jsType)).toBeUndefined();
+    });
+
+    it.each([
+      ['S', 'struct', '{"b":[104,105],"n":1}', { b: HI, n: 1 }],
+      ['List<bytes>', 'array', '[[104,105]]', [HI]],
+      ['List<S>', 'array', '[{"b":[104,105],"n":1}]', [{ b: HI, n: 1 }]],
+    ])(
+      'sends a number array in %s (%s) as its bytes',
+      (type, jsType, text, bytes) => {
+        expect(parseArgument(text, type, abi, jsType)).toBe(
+          encodeToHex(bytes, type, lib, true),
+        );
+        expect(
+          validateNestedBytes(
+            text,
+            nestedBytesType(type, types, jsType),
+            types,
+          ),
+        ).toBe(true);
+      },
+    );
+
+    it('pins the encoding of the two number arrays', () => {
+      expect(parseArgument('{"b":[104,105],"n":1}', 'S', abi, 'struct')).toBe(
+        '00000002686900000001',
+      );
+      expect(parseArgument('[[104,105]]', 'List<bytes>', abi, 'array')).toBe(
+        '00000001000000026869',
+      );
+    });
+
+    // Before the bytes conversion each of these came out empty, not thrown.
+    it.each([
+      [
+        'a field without a type',
+        '{"a":1}',
+        'B',
+        { B: { type: 'struct', fields: [{ name: 'a' }] } },
+        'object',
+      ],
+      [
+        'a struct without fields',
+        '{"a":1}',
+        'B',
+        { B: { type: 'struct' } },
+        'struct',
+      ],
+      [
+        'fields that are a text',
+        '{"a":1}',
+        'B',
+        { B: { type: 'struct', fields: 'bytes' } },
+        'struct',
+      ],
+      [
+        'a list of a struct with a field without a type',
+        '[{"a":1}]',
+        'List<B>',
+        { B: { type: 'struct', fields: [{ name: 'a' }] } },
+        'array',
+      ],
+      ['a table that is a text', '{"a":1}', 'B', 'bytes', 'object'],
+      ['a struct name that is not in the table', '{"a":1}', 'B', {}, 'object'],
+    ])('encodes nothing for %s', (_label, text, type, table, jsType) => {
+      const malformed = { types: table } as unknown as ABIMap;
+      const old = type === 'List<B>' ? '00000001' : '';
+      expect(parseArgument(text, type, malformed, jsType)).toBe(old);
+    });
+
+    it('encodes nothing for an argument without a type', () => {
+      const none = undefined as unknown as string;
+      expect(parseArgument('hello', none, null)).toBe('');
+      expect(parseArgument('hello', none, abi, 'string')).toBe('');
     });
 
     it('leaves a list read without an ABI as it was', () => {

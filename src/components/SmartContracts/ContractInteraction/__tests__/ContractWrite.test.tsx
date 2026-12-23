@@ -139,6 +139,7 @@ jest.mock('@klever/connect', () => ({
 }));
 
 import { ContractWriteTab } from '../ContractWrite';
+import { parseArgument } from '@/components/TransactionForms/CustomForms/SmartContract';
 import {
   BYTES_ERROR,
   BYTES_HINT,
@@ -148,6 +149,7 @@ import {
 const NESTED_BYTES_ERROR =
   'Every bytes value must be hex, for example 0x68656c6c6f';
 const NESTED_BYTES_HINT = 'Bytes values as hex, with or without 0x';
+const STRUCT_ERROR = 'Enter the struct as JSON, for example {"name": 1}';
 
 const mockBuildTransaction = buildTransaction as jest.Mock;
 const mockGetPrecision = getPrecision as jest.Mock;
@@ -472,7 +474,6 @@ describe('ContractWriteTab bytes arguments', () => {
     ['List<u32>', '[1,2]', '000000020000000100000002'],
     ['List<ManagedBuffer>', '["hello"]', '000000010000000568656c6c6f'],
     ['List<List<bytes>>', '[["hello"]]', '00000001'],
-    ['S', '{"b":"hello","n":1}', ''],
   ])(
     'has no hint and no rule for %s, sent as before',
     async (type, value, data) => {
@@ -507,5 +508,126 @@ describe('ContractWriteTab bytes arguments', () => {
     write();
 
     expect(await sentMetadata()).toBe('setData@0101000000026869');
+  });
+
+  const TYPES = {
+    ...STRUCT,
+    P: {
+      type: 'struct',
+      fields: [
+        { name: 'n', type: 'u32' },
+        { name: 's', type: 'ManagedBuffer' },
+      ],
+    },
+    E: { type: 'enum', variants: [{ name: 'A', discriminant: 0 }] },
+    String: { type: 'struct', fields: [{ name: 'b', type: 'bytes' }] },
+  };
+  const P_PLACEHOLDER = '{"n": u32, "s": ManagedBuffer}';
+  const S_PLACEHOLDER = '{"b": bytes, "n": u32}';
+
+  it('sends a struct as the Create Transaction form encodes it', async () => {
+    const value = '{"n":1,"s":"x"}';
+    openEndpoint([{ name: 'data', type: 'P' }], TYPES);
+    const input = screen.getByPlaceholderText(P_PLACEHOLDER);
+    expect(input.parentElement?.textContent).not.toContain(NESTED_BYTES_HINT);
+    fireEvent.change(input, { target: { value } });
+
+    write();
+
+    const sent = await sentMetadata();
+    expect(sent).toBe('setData@000000010000000178');
+    expect(sent).toBe(
+      `setData@${parseArgument(value, 'P', { types: TYPES }, 'struct')}`,
+    );
+  });
+
+  it.each([['not json'], ['{"n":1'], ['5'], ['null'], ['[1]'], ['"x"']])(
+    'refuses a struct holding %s',
+    async value => {
+      openEndpoint([{ name: 'data', type: 'P' }], TYPES);
+      fireEvent.change(screen.getByPlaceholderText(P_PLACEHOLDER), {
+        target: { value },
+      });
+
+      write();
+      await flush();
+
+      expect(mockBuildTransaction).not.toHaveBeenCalled();
+      expect(mockWallet.signTransaction).not.toHaveBeenCalled();
+      expect(mockWallet.broadcastTransactions).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledWith(`${STRUCT_ERROR} (data)`);
+      expect(screen.getByText(`${STRUCT_ERROR} (data)`)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Write' })).toBeEnabled();
+    },
+  );
+
+  it.each([
+    ['hex', '{"b":"0x6869","n":1}'],
+    ['hex without 0x', '{"b":"6869","n":1}'],
+    ['byte numbers', '{"b":[104,105],"n":1}'],
+  ])('sends the real bytes of a struct holding %s', async (_label, value) => {
+    openEndpoint([{ name: 'data', type: 'S' }], TYPES);
+    const input = screen.getByPlaceholderText(S_PLACEHOLDER);
+    expect(input.parentElement?.textContent).toContain(NESTED_BYTES_HINT);
+    fireEvent.change(input, { target: { value } });
+    expect(input.parentElement?.textContent).not.toContain(NESTED_BYTES_ERROR);
+
+    write();
+
+    expect(await sentMetadata()).toBe('setData@00000002686900000001');
+  });
+
+  it.each([
+    ['text', '{"b":"hello","n":1}'],
+    ['a number above a byte', '{"b":[256],"n":1}'],
+    ['no bytes field', '{"n":1}'],
+  ])(
+    'refuses a struct with a bytes field holding %s',
+    async (_label, value) => {
+      openEndpoint([{ name: 'data', type: 'S' }], TYPES);
+      const input = screen.getByPlaceholderText(S_PLACEHOLDER);
+      fireEvent.change(input, { target: { value } });
+      expect(input.parentElement?.textContent).toContain(NESTED_BYTES_ERROR);
+
+      write();
+      await flush();
+
+      expect(mockBuildTransaction).not.toHaveBeenCalled();
+      expect(mockWallet.signTransaction).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledWith(`${NESTED_BYTES_ERROR} (data)`);
+    },
+  );
+
+  it('names the JSON error for a struct with a bytes field that is not JSON', async () => {
+    openEndpoint([{ name: 'data', type: 'S' }], TYPES);
+    fireEvent.change(screen.getByPlaceholderText(S_PLACEHOLDER), {
+      target: { value: 'not json' },
+    });
+
+    write();
+    await flush();
+
+    expect(mockBuildTransaction).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(`${STRUCT_ERROR} (data)`);
+  });
+
+  // The form reads these by their own type, not as a struct: sent as before.
+  it.each([
+    ['E', '1', '01'],
+    ['hex', '0x6869', '6869'],
+    ['String', 'hello', '68656c6c6f'],
+    ['Option<P>', '{"n":1,"s":"x"}', ''],
+    ['Unknown', '{"n":1}', ''],
+    ['u64', '42', '2a'],
+    ['bool', 'true', '01'],
+  ])('sends %s holding %s as before', async (type, value, data) => {
+    openEndpoint([{ name: 'data', type }], TYPES);
+    const input = screen.getByPlaceholderText(type);
+    expect(input.parentElement?.textContent).not.toContain(NESTED_BYTES_HINT);
+    fireEvent.change(input, { target: { value } });
+
+    write();
+
+    expect(await sentMetadata()).toBe(`setData@${data}`);
   });
 });

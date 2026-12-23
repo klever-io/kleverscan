@@ -19,6 +19,7 @@ import { getPrecision } from '@/utils/precisionFunctions';
 import { buildTransaction } from '@/components/Contract/utils';
 import WriteResult from './WriteResult';
 import { Transaction } from '@klever/connect';
+import { getJSType } from '@klever/connect-contracts';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'next-i18next';
 import { toast } from 'react-toastify';
@@ -71,13 +72,47 @@ const parseAbi = (
   }
 };
 
+const STRUCT_ERROR = 'Enter the struct as JSON, for example {"name": 1}';
+
+// As the Create Transaction form reads a struct. Every other type keeps the
+// type the encoder derives itself, so its encoding here does not change.
+const structType = (
+  input: EndpointInput,
+  abiTypes: Record<string, ABIType>,
+): 'struct' | undefined =>
+  getJSType(input.type || '') === input.type &&
+  abiTypes[input.type]?.type === 'struct'
+    ? 'struct'
+    : undefined;
+
+const structPlaceholder = (fields?: ABIType['fields']): string =>
+  `{${(Array.isArray(fields) ? fields : [])
+    .map(field => `"${field?.name}": ${field?.type}`)
+    .join(', ')}}`;
+
+const isJsonObject = (text: string): boolean => {
+  try {
+    const value = JSON.parse(text);
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+  } catch {
+    return false;
+  }
+};
+
 const buildEncodedArgs = (
   inputs: EndpointInput[],
   args: Record<string, string>,
   abiTypes: Record<string, ABIType>,
 ): string[] => {
   const abi = { types: abiTypes };
-  return inputs.map(input => parseArgument(args[input.name], input.type, abi));
+  return inputs.map(input =>
+    parseArgument(
+      args[input.name],
+      input.type,
+      abi,
+      structType(input, abiTypes),
+    ),
+  );
 };
 
 export function ContractWriteTab({
@@ -169,7 +204,7 @@ function WriteEndpointCard({
     isBytesArgument(input.type) && validateBytes(args[input.name]) !== true;
 
   const nestedType = (input: EndpointInput) =>
-    nestedBytesType(input.type, abiTypes);
+    nestedBytesType(input.type, abiTypes, structType(input, abiTypes));
 
   const hasNestedBytesError = (input: EndpointInput): boolean =>
     validateNestedBytes(args[input.name], nestedType(input), abiTypes) !== true;
@@ -203,6 +238,16 @@ function WriteEndpointCard({
         // Names last: the error mapper capitalises the first letter.
         throw new Error(
           `${BYTES_ERROR} (${badBytes.map(i => i.name).join(', ')})`,
+        );
+      }
+
+      // Without this a struct that is not JSON goes out as an empty argument.
+      const badStructs = endpoint.inputs.filter(
+        input => structType(input, abiTypes) && !isJsonObject(args[input.name]),
+      );
+      if (badStructs.length > 0) {
+        throw new Error(
+          `${STRUCT_ERROR} (${badStructs.map(i => i.name).join(', ')})`,
         );
       }
 
@@ -300,13 +345,16 @@ function WriteEndpointCard({
 
           {endpoint.inputs.map(input => {
             const isBytes = isBytesArgument(input.type);
+            const placeholder = structType(input, abiTypes)
+              ? structPlaceholder(abiTypes[input.type]?.fields)
+              : input.type;
             return (
               <InputGroup key={input.name}>
                 <InputLabel>
                   {input.name} <span>({input.type})</span>
                 </InputLabel>
                 <InputField
-                  placeholder={isBytes ? BYTES_PLACEHOLDER : input.type}
+                  placeholder={isBytes ? BYTES_PLACEHOLDER : placeholder}
                   value={args[input.name] || ''}
                   onChange={e =>
                     setArgs(prev => ({ ...prev, [input.name]: e.target.value }))

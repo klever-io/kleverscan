@@ -333,10 +333,15 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
     }
   }, [router, assetsList]);
 
-  // After the link effect: a refusal is checked again on what that one left.
+  // After the link effect: a refusal is checked again on what that one left,
+  // also when a refetch of the list in use ends on the same list.
   useEffect(() => {
     if (errors?.collection) trigger('collection');
-  }, [assetsList, selectedCollection?.value]);
+  }, [
+    assetsList,
+    selectedCollection?.value,
+    usesOwnedAssets ? kAssetsFetching : assetsFetching,
+  ]);
 
   const onChangeHandler = async (value: ICollectionList) => {
     setCollectionValue(value);

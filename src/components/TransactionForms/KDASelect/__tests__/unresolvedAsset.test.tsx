@@ -83,6 +83,9 @@ const mockData = {
   owned: null as unknown[] | null,
   loaded: true,
   ownedLoaded: true,
+  // A refetch of a list that is there: its fetch runs, its data stays.
+  fetching: false,
+  ownedFetching: false,
 };
 const mockEmpty: unknown[] = [];
 const mockHandleSubmit = jest.fn();
@@ -97,10 +100,11 @@ jest.mock('@tanstack/react-query', () => ({
     const list = isOwned
       ? (mockData.owned ?? mockData.assets)
       : mockData.assets;
+    const fetching = isOwned ? mockData.ownedFetching : mockData.fetching;
     return {
       data: isList ? (loaded ? list : mockEmpty) : undefined,
       refetch: jest.fn(),
-      isFetching: isList && !loaded,
+      isFetching: isList && (!loaded || fetching),
     };
   },
 }));
@@ -424,6 +428,8 @@ beforeEach(() => {
   mockData.owned = null;
   mockData.loaded = true;
   mockData.ownedLoaded = true;
+  mockData.fetching = false;
+  mockData.ownedFetching = false;
   mockHandleSubmit.mockClear();
   // A queue of several is only sent as a whole: this lets one form through.
   mockBroadcasting.current = true;
@@ -572,6 +578,39 @@ describe('an asset the loaded list does not hold', () => {
     expect(await submitted()).toBeUndefined();
     expect(page()).toContain(NOT_LISTED);
   });
+});
+
+describe('an asset refused while its list is fetched again', () => {
+  // The list in use keeps its identity: only its fetch ends.
+  it.each([
+    ['a Transfer', 'TransferContract', {}, 'fetching' as const],
+    [
+      'a Wipe trigger',
+      'AssetTriggerContract',
+      { triggerType: 2 },
+      'ownedFetching' as const,
+    ],
+  ])(
+    'is told to be not in the list once the refetch of %s ends on the same list',
+    async (_label, contract, more, flag) => {
+      const details = {
+        ...more,
+        collection: 'NOPE-0000',
+        collectionAssetId: '7',
+      };
+      mockData[flag] = true;
+      await openOn(linkOf(contract, details), mockMakeAssets(10));
+      expect(await submitted()).toBeUndefined();
+      expect(page()).toContain(NOT_LOADED);
+
+      mockData[flag] = false;
+      await render();
+      await settle();
+
+      expect(page()).toContain(NOT_LISTED);
+      expect(page()).not.toContain(NOT_LOADED);
+    },
+  );
 });
 
 describe('the asset of a popup while the assets still load', () => {

@@ -124,14 +124,29 @@ const Filter: React.FC<PropsWithChildren<IFilter>> = ({
         : { option, of: own },
     );
     // Following the form is no pick: no link is written, nobody is told.
-    if (name && !Object.is(own, held)) setValue(name, own);
+    // Only this choice is retyped: a reset since the render is left alone.
+    const current = name ? getValues(name) : undefined;
+    if (name && !Object.is(own, current) && sameChoice(own, current))
+      setValue(name, own);
   }, [held, options]);
 
-  // A removed row shifts this one to a new name with its value, and the
-  // unmount of the removed row drops what is under that name: it goes back.
+  // The hidden input turns a text into its option's value as it registers,
+  // and nobody is told: this tells those who watch the field, value unchanged.
   useEffect(() => {
-    if (name && shown && selected && !shown.always && isEmpty(getValues(name)))
-      setValue(name, shown.of);
+    if (!name) return;
+    const current = getValues(name);
+    if (Object.is(current, held) || !sameChoice(current, held)) return;
+    setValue(name, held);
+    setValue(name, current);
+  });
+
+  // A row that mounts or shifts under a name brings its value, and the
+  // unmount of the row that had the name drops it: it goes back.
+  useEffect(() => {
+    if (!name || shown?.always || isEmpty(held) || !isEmpty(getValues(name)))
+      return;
+    const back = selected ? shown?.of : findOption(options, held)?.value;
+    if (back !== undefined) setValue(name, back);
   }, [name]);
 
   useEffect(() => {

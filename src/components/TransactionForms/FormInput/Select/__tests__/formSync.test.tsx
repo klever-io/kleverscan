@@ -1,10 +1,11 @@
 import theme from '@/styles/theme';
-import { act } from 'react';
+import { act, useEffect } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import {
   FormProvider,
   useFieldArray,
   useForm,
+  useFormContext,
   UseFormReturn,
 } from 'react-hook-form';
 import { ThemeProvider } from 'styled-components';
@@ -157,6 +158,114 @@ const Rows = () => {
   );
 };
 
+// Rows filled from defaults, with the reset the Contract form runs on mount.
+const ResetRows = ({ defaults }: { defaults: Record<string, unknown> }) => {
+  methods = useForm({ mode: 'all', defaultValues: defaults });
+  const { fields } = useFieldArray({ control: methods.control, name: 'rows' });
+  useEffect(() => {
+    methods.reset(defaults);
+  }, [defaults]);
+  return (
+    <ThemeProvider theme={theme}>
+      <FormProvider {...methods}>
+        <form onSubmit={methods.handleSubmit(onSubmit)}>
+          {fields.map((field, index) => (
+            <FormInput
+              key={field.id}
+              name={`rows[${index}].kind`}
+              type="dropdown"
+              options={OPERATIONS as { label: string; value: any }[]}
+            />
+          ))}
+        </form>
+      </FormProvider>
+    </ThemeProvider>
+  );
+};
+
+// What a form tells: the values a watcher saw and the setValue calls made.
+const seen: unknown[] = [];
+const setCalls: unknown[][] = [];
+const told = { renders: 0, flags: {} as Record<string, unknown> };
+const NO_DEFAULTS = {};
+const NO_OPTIONS: Option[] = [];
+
+// A sibling as Withdraw has them: it renders a field for one choice only.
+const Watcher = () => {
+  const kind = useFormContext().watch('kind');
+  seen.push(kind);
+  return kind === 1 ? <FormInput name="amount" title="Amount" /> : null;
+};
+
+// Its effect runs before those of the dropdown below it, in the same commit.
+const Earlier = ({ tick, action }: { tick: number; action?: () => void }) => {
+  useEffect(() => {
+    if (tick) action?.();
+  }, [tick]);
+  return null;
+};
+
+interface IWatched {
+  defaults?: Record<string, unknown>;
+  options?: Option[];
+  resetOnMount?: boolean;
+  tick?: number;
+  action?: () => void;
+  second?: boolean;
+}
+
+const Watched = ({
+  defaults = NO_DEFAULTS,
+  options = OPERATIONS,
+  resetOnMount = false,
+  tick = 0,
+  action,
+  second = false,
+}: IWatched) => {
+  methods = useForm({ mode: 'all', defaultValues: defaults });
+  useEffect(() => {
+    if (resetOnMount) methods.reset(defaults);
+  }, [defaults]);
+  told.renders++;
+  const { isDirty, dirtyFields, touchedFields, errors } = methods.formState;
+  told.flags = {
+    isDirty,
+    dirty: Object.keys(dirtyFields),
+    touched: Object.keys(touchedFields),
+    errors: Object.keys(errors),
+  };
+  const setValue = ((...args: [string, unknown]) => {
+    setCalls.push(args);
+    return methods.setValue(...args);
+  }) as typeof methods.setValue;
+  return (
+    <ThemeProvider theme={theme}>
+      <FormProvider {...methods} setValue={setValue}>
+        <form onSubmit={methods.handleSubmit(onSubmit)}>
+          <Earlier tick={tick} action={action} />
+          <FormInput
+            name="kind"
+            title="Kind"
+            type="dropdown"
+            options={options as { label: string; value: any }[]}
+            customOnChange={customOnChange}
+            required
+          />
+          {second && (
+            <FormInput
+              name="other"
+              type="dropdown"
+              options={OPERATIONS as { label: string; value: any }[]}
+            />
+          )}
+          <Watcher />
+        </form>
+      </FormProvider>
+    </ThemeProvider>
+  );
+};
+const CLEAN = { isDirty: false, dirty: [], touched: [], errors: [] };
+
 let root: Root;
 let host: HTMLDivElement;
 
@@ -214,7 +323,20 @@ const clearForm = () => {
   );
 };
 
+const show = (props: IWatched = {}) =>
+  run(() => root.render(<Watched {...props} />));
+const submit = () =>
+  run(() => {
+    host
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+const amount = () => host.querySelector('input[name="amount"]');
+
 beforeEach(() => {
+  seen.length = 0;
+  setCalls.length = 0;
+  told.renders = 0;
   mockLog.length = 0;
   mockReal.on = false;
   NAME.current = 'kind';
@@ -391,6 +513,139 @@ describe('a dropdown shows what the form holds', () => {
     expect(onSubmit).not.toHaveBeenCalled();
     expect(host.textContent).toContain('This field is required');
   });
+});
+
+describe('a dropdown in a row the form fills and then resets on mount', () => {
+  it.each([
+    ['a number', 2, UPGRADE],
+    ['a text', '2', UPGRADE],
+    ['the value 0', 0, INVOKE],
+  ])(
+    'keeps %s the unmount of the first rows dropped',
+    async (_label, arrives, option) => {
+      // The dropdown code loads on first use: these rows mount with it there.
+      await mount();
+      const rows = [{ kind: option.value }, { kind: 1 }];
+      const defaults = { rows: [{ kind: arrives }, { kind: 1 }] };
+      await run(() => root.render(<ResetRows defaults={defaults} />));
+
+      expect(methods.getValues('rows')).toEqual(rows);
+      NAME.current = 'rows[0].kind';
+      expect(shown()).toEqual(option);
+      NAME.current = 'rows[1].kind';
+      expect(shown()).toEqual(DEPLOY);
+      expect(mockLog).toEqual([]);
+
+      await submit();
+      expect(onSubmit.mock.calls.map(call => call[0])).toEqual([{ rows }]);
+    },
+  );
+});
+
+describe('those who watch a dropdown value', () => {
+  const TEXT = { kind: '1', amount: 5 };
+
+  it('see the number of the option when a text arrives and the form resets on mount', async () => {
+    await show({ defaults: TEXT, resetOnMount: true });
+
+    expect(seen[seen.length - 1]).toBe(1);
+    expect(amount()).not.toBeNull();
+    expect(held()).toBe(1);
+    expect(shown()).toEqual(DEPLOY);
+    // Telling them is no pick and no edit.
+    expect(mockLog).toEqual([]);
+    expect(customOnChange).not.toHaveBeenCalled();
+    expect(told.flags).toEqual(CLEAN);
+
+    await submit();
+    expect(onSubmit.mock.calls[0][0]).toEqual({ kind: 1, amount: 5 });
+  });
+
+  it('see the number when the options arrive after the text', async () => {
+    await show({ defaults: TEXT, options: NO_OPTIONS });
+    expect(seen[seen.length - 1]).toBe('1');
+    expect(amount()).toBeNull();
+
+    await show({ defaults: TEXT });
+
+    expect(seen[seen.length - 1]).toBe(1);
+    expect(amount()).not.toBeNull();
+    expect(shown()).toEqual(DEPLOY);
+    expect(mockLog).toEqual([]);
+  });
+
+  it('are told once: a later render writes nothing', async () => {
+    await show({ defaults: TEXT, resetOnMount: true });
+    const calls = setCalls.length;
+    const renders = told.renders;
+
+    await settle();
+    expect(told.renders).toBe(renders);
+    await show({ defaults: TEXT, resetOnMount: true });
+
+    expect(setCalls).toHaveLength(calls);
+    expect(told.renders).toBe(renders + 1);
+    expect(held()).toBe(1);
+  });
+
+  it('are not told while a field in Custom value mode is typed in', async () => {
+    await show({ defaults: { other: '2' }, second: true });
+    await run(() =>
+      (host.querySelector('[data-option="text"]') as HTMLElement).click(),
+    );
+    const calls = setCalls.length;
+    const input = hidden();
+    for (const text of ['2', '21']) {
+      await run(() => {
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )!.set!.call(input, text);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+
+    expect(setCalls).toHaveLength(calls);
+    expect(held()).toBe('21');
+    expect(methods.getValues('other')).toBe(2);
+  });
+});
+
+describe('a form emptied or reset between a render and its effects', () => {
+  const emptied = () => {
+    expect(held() ?? '').toBe('');
+    expect(shown()).toBeNull();
+    expect(hidden().value).toBe('');
+  };
+  const reset = () => {
+    expect(held()).toBe(2);
+    expect(shown()).toEqual(UPGRADE);
+  };
+
+  // The render reads the value, Earlier changes the form, and only then run
+  // the effects of the dropdown, with the value of that render.
+  it.each([
+    ['Clear form', '1', clearForm, emptied],
+    ['Clear form', 1, clearForm, emptied],
+    ['a reset to nothing', '1', () => methods.reset({}), emptied],
+    ['a reset to nothing', 1, () => methods.reset({}), emptied],
+    ['a reset to defaults', '1', () => methods.reset({ kind: 2 }), reset],
+    ['a reset to defaults', 1, () => methods.reset({ kind: 2 }), reset],
+  ])(
+    'follows %s and does not bring %p back',
+    async (_label, value, action, follows) => {
+      await show();
+      await run(() => {
+        methods.reset({ kind: value }, { keepDefaultValues: true });
+        root.render(
+          <Watched options={[...OPERATIONS]} tick={1} action={action} />,
+        );
+      });
+
+      follows();
+      expect(mockLog).toEqual([]);
+    },
+  );
 });
 
 describe('a pick by the user', () => {

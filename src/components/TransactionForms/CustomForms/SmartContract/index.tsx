@@ -503,6 +503,10 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
           ]}
           required
           disableCustom
+          propsValidate={() =>
+            operationOf(getValues('scType')) !== undefined ||
+            'This field is required'
+          }
         />
         {hasSCType && (
           <>

@@ -28,6 +28,7 @@ import {
   validateBytes,
   validateNestedBytes,
 } from './bytesArgument';
+import { structArgumentName, validateStructArgument } from './structArgument';
 import { smartContractTooltips as tooltip } from '../utils/tooltips';
 
 const ReactSelect = dynamic(() => import('react-select'), {
@@ -156,8 +157,15 @@ export const ArgumentsSection: React.FC<PropsWithChildren<IArguments>> = ({
         const isBytes = isBytesArgument(field.raw_type);
         if (isBytes) placeholder = BYTES_PLACEHOLDER;
         // Without an ABI the encoder reads no list or struct, so no rule.
+        const structName = hasAbi
+          ? structArgumentName(field.raw_type, types)
+          : undefined;
         const nestedType = hasAbi
-          ? nestedBytesType(field.raw_type, types, field.type)
+          ? nestedBytesType(
+              structName ?? field.raw_type,
+              types,
+              structName ? 'struct' : field.type,
+            )
           : undefined;
 
         const inputType = field.type === 'enum' ? 'dropdown' : field.type;
@@ -198,9 +206,18 @@ export const ArgumentsSection: React.FC<PropsWithChildren<IArguments>> = ({
               propsValidate={
                 isBytes
                   ? () => validateBytes(getValues(name))
-                  : nestedType
-                    ? () =>
-                        validateNestedBytes(getValues(name), nestedType, types)
+                  : structName || nestedType
+                    ? () => {
+                        const value = getValues(name);
+                        const fields = validateStructArgument(
+                          value,
+                          structName,
+                          types,
+                        );
+                        return fields !== true
+                          ? fields
+                          : validateNestedBytes(value, nestedType, types);
+                      }
                     : undefined
               }
             />

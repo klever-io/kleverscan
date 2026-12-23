@@ -19,6 +19,7 @@ import {
 } from './bytesArgument';
 import { CallValueSection } from './CallValueSection';
 import { PropertiesSection } from './PropertiesSection';
+import { structArgumentName } from './structArgument';
 
 const emptyABI = { types: {} } as ContractABI;
 
@@ -292,6 +293,11 @@ export const parseArgument = (
   const required = !raw_type?.startsWith('Option');
   let type = jsType || getJSType(raw_type || '');
   if (type === 'struct') type = 'object';
+  // An Option<Struct> is encoded as its struct, behind the 01 of a value.
+  const optionStruct = raw_type?.startsWith('Option<')
+    ? structArgumentName(raw_type, abi?.types)
+    : undefined;
+  if (optionStruct) type = 'object';
 
   if (type === raw_type && abi?.types?.[raw_type]?.type === 'enum') {
     raw_type = 'u64';
@@ -315,9 +321,14 @@ export const parseArgument = (
     } catch (error) {
       return '';
     }
-    const struct = abi.types?.[raw_type];
-    if (struct && argument !== null) {
-      argument = withBytes(argument, raw_type, abi.types);
+    const structName = optionStruct ?? raw_type;
+    const struct = abi.types?.[structName];
+    // Under an Option only a JSON object is a value: the rest stays empty.
+    const isValue =
+      !optionStruct ||
+      (typeof argument === 'object' && !Array.isArray(argument));
+    if (struct && argument !== null && isValue) {
+      argument = withBytes(argument, structName, abi.types);
       const structFields: string[] = Object.entries(struct?.fields || []).map(
         ([key, v]) => {
           const objectValue = argument[v.name];

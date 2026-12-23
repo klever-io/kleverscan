@@ -519,11 +519,19 @@ describe('ContractWriteTab bytes arguments', () => {
         { name: 's', type: 'ManagedBuffer' },
       ],
     },
+    N: {
+      type: 'struct',
+      fields: [
+        { name: 'x', type: 'u64' },
+        { name: 'y', type: 'u64' },
+      ],
+    },
     E: { type: 'enum', variants: [{ name: 'A', discriminant: 0 }] },
     String: { type: 'struct', fields: [{ name: 'b', type: 'bytes' }] },
   };
   const P_PLACEHOLDER = '{"n": u32, "s": ManagedBuffer}';
   const S_PLACEHOLDER = '{"b": bytes, "n": u32}';
+  const N_PLACEHOLDER = '{"x": u64, "y": u64}';
 
   it('sends a struct as the Create Transaction form encodes it', async () => {
     const value = '{"n":1,"s":"x"}';
@@ -580,7 +588,6 @@ describe('ContractWriteTab bytes arguments', () => {
   it.each([
     ['text', '{"b":"hello","n":1}'],
     ['a number above a byte', '{"b":[256],"n":1}'],
-    ['no bytes field', '{"n":1}'],
   ])(
     'refuses a struct with a bytes field holding %s',
     async (_label, value) => {
@@ -611,13 +618,167 @@ describe('ContractWriteTab bytes arguments', () => {
     expect(toast.error).toHaveBeenCalledWith(`${STRUCT_ERROR} (data)`);
   });
 
+  const refused = async (message: string) => {
+    write();
+    await flush();
+
+    expect(mockBuildTransaction).not.toHaveBeenCalled();
+    expect(mockWallet.signTransaction).not.toHaveBeenCalled();
+    expect(mockWallet.broadcastTransactions).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(message);
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Write' })).toBeEnabled();
+  };
+
+  it.each([
+    ['P', '{"s":"x"}', P_PLACEHOLDER, 'Missing field "n" in P'],
+    ['N', '{"x":1,"Y":2}', N_PLACEHOLDER, 'Unknown field "Y" in N'],
+    ['P', '{"n":1,"s":"x","z":1}', P_PLACEHOLDER, 'Unknown field "z" in P'],
+    ['Option<P>', '{"s":"x"}', P_PLACEHOLDER, 'Missing field "n" in P'],
+    ['Option<N>', '{"x":1,"Y":2}', N_PLACEHOLDER, 'Unknown field "Y" in N'],
+  ])(
+    'refuses %s holding %s and sends nothing',
+    async (type, value, placeholder, message) => {
+      openEndpoint([{ name: 'data', type }], TYPES);
+      fireEvent.change(screen.getByPlaceholderText(placeholder), {
+        target: { value },
+      });
+
+      await refused(`${message} (data)`);
+    },
+  );
+
+  it('sends a complete struct as before', async () => {
+    openEndpoint(
+      [
+        { name: 'point', type: 'P' },
+        { name: 'pair', type: 'N' },
+      ],
+      TYPES,
+    );
+    fireEvent.change(screen.getByPlaceholderText(P_PLACEHOLDER), {
+      target: { value: '{"n":1,"s":"x"}' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(N_PLACEHOLDER), {
+      target: { value: '{"x":1,"y":2}' },
+    });
+
+    write();
+
+    expect(await sentMetadata()).toBe(
+      'setData@000000010000000178@00000000000000010000000000000002',
+    );
+  });
+
+  it('names the first argument with a bad struct, after the JSON rule', async () => {
+    openEndpoint(
+      [
+        { name: 'point', type: 'P' },
+        { name: 'pair', type: 'N' },
+      ],
+      TYPES,
+    );
+    const point = screen.getByPlaceholderText(P_PLACEHOLDER);
+    const pair = screen.getByPlaceholderText(N_PLACEHOLDER);
+    fireEvent.change(point, { target: { value: '{"s":"x"}' } });
+    fireEvent.change(pair, { target: { value: 'not json' } });
+    await refused(`${STRUCT_ERROR} (pair)`);
+
+    jest.clearAllMocks();
+    fireEvent.change(pair, { target: { value: '{"x":1}' } });
+    await refused('Missing field "n" in P (point)');
+
+    jest.clearAllMocks();
+    fireEvent.change(point, { target: { value: '{"n":1,"s":"x"}' } });
+    await refused('Missing field "y" in N (pair)');
+  });
+
+  it('names a missing field before the bytes rule and keeps the bytes rule', async () => {
+    openEndpoint([{ name: 'data', type: 'S' }], TYPES);
+    const input = screen.getByPlaceholderText(S_PLACEHOLDER);
+    fireEvent.change(input, { target: { value: '{"n":1}' } });
+    await refused('Missing field "b" in S (data)');
+
+    jest.clearAllMocks();
+    fireEvent.change(input, { target: { value: '{"b":"hello"}' } });
+    await refused('Missing field "n" in S (data)');
+
+    jest.clearAllMocks();
+    fireEvent.change(input, { target: { value: '{"b":"hello","n":1}' } });
+    await refused(`${NESTED_BYTES_ERROR} (data)`);
+  });
+
+  it('sends a present Option<Struct> with its option prefix, as the form does', async () => {
+    const value = '{"n":1,"s":"x"}';
+    openEndpoint([{ name: 'data', type: 'Option<P>' }], TYPES);
+    const input = screen.getByPlaceholderText(P_PLACEHOLDER);
+    expect(input.parentElement?.textContent).not.toContain(NESTED_BYTES_HINT);
+    fireEvent.change(input, { target: { value } });
+
+    write();
+
+    const sent = await sentMetadata();
+    expect(sent).toBe('setData@01000000010000000178');
+    expect(sent).toBe(
+      `setData@${parseArgument(value, 'Option<P>', { types: TYPES }, 'P')}`,
+    );
+  });
+
+  it('sends the real bytes of a present Option<Struct>', async () => {
+    openEndpoint([{ name: 'data', type: 'Option<S>' }], TYPES);
+    const input = screen.getByPlaceholderText(S_PLACEHOLDER);
+    expect(input.parentElement?.textContent).toContain(NESTED_BYTES_HINT);
+    fireEvent.change(input, { target: { value: '{"b":"0x6869","n":1}' } });
+
+    write();
+
+    expect(await sentMetadata()).toBe('setData@0100000002686900000001');
+  });
+
+  it('holds the bytes of an Option<Struct> to the bytes rule', async () => {
+    openEndpoint([{ name: 'data', type: 'Option<S>' }], TYPES);
+    const input = screen.getByPlaceholderText(S_PLACEHOLDER);
+    fireEvent.change(input, { target: { value: '{"b":"hello","n":1}' } });
+    expect(input.parentElement?.textContent).toContain(NESTED_BYTES_ERROR);
+
+    await refused(`${NESTED_BYTES_ERROR} (data)`);
+  });
+
+  it.each([['not json'], ['null'], ['5'], ['[1]']])(
+    'refuses an Option<Struct> holding %s',
+    async value => {
+      openEndpoint([{ name: 'data', type: 'Option<P>' }], TYPES);
+      fireEvent.change(screen.getByPlaceholderText(P_PLACEHOLDER), {
+        target: { value },
+      });
+
+      await refused(`${STRUCT_ERROR} (data)`);
+    },
+  );
+
+  // The write tab asks for every argument: an empty optional one is not sent.
+  it.each([
+    ['Option<P>', P_PLACEHOLDER],
+    ['Option<bytes>', BYTES_PLACEHOLDER],
+    ['Option<u64>', 'Option<u64>'],
+  ])(
+    'asks for an empty %s as for any empty argument',
+    async (type, placeholder) => {
+      openEndpoint([{ name: 'data', type }], TYPES);
+      expect(screen.getByPlaceholderText(placeholder)).toHaveValue('');
+
+      await refused('Missing required arguments: data');
+    },
+  );
+
   // The form reads these by their own type, not as a struct: sent as before.
   it.each([
     ['E', '1', '01'],
     ['hex', '0x6869', '6869'],
     ['String', 'hello', '68656c6c6f'],
-    ['Option<P>', '{"n":1,"s":"x"}', ''],
     ['Unknown', '{"n":1}', ''],
+    ['Option<Unknown>', '{"n":1}', ''],
     ['u64', '42', '2a'],
     ['bool', 'true', '01'],
   ])('sends %s holding %s as before', async (type, value, data) => {

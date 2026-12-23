@@ -234,7 +234,6 @@ describe('Smart Contract argument holding bytes in a list or a struct', () => {
     ['a list that is not JSON', ITEMS, '0x6869'],
     ['plain text in an optional list', MAYBE, '["hello"]'],
     ['plain text in a struct field', CONFIG, '{"b":"hello","n":1}'],
-    ['a struct without its bytes field', CONFIG, '{"n":1}'],
   ])('refuses %s', async (_label, name, value) => {
     await type(name, value);
     expect(errorOf(name)).toBe(NESTED_ERROR);
@@ -341,5 +340,200 @@ describe('Smart Contract argument holding bytes in a list or a struct', () => {
       bytesToHex(encodeByType({ b: HI, n: 1 }, 'S', lib, true)),
     );
     expect(data(2)).toBe('000000020000000100000002');
+  });
+});
+
+describe('Smart Contract argument holding a struct', () => {
+  const TYPES: Record<string, ABIType> = {
+    P: {
+      type: 'struct',
+      fields: [
+        { name: 'n', type: 'u32' },
+        { name: 's', type: 'ManagedBuffer' },
+      ],
+    },
+    N: {
+      type: 'struct',
+      fields: [
+        { name: 'x', type: 'u64' },
+        { name: 'y', type: 'u64' },
+      ],
+    },
+    S: {
+      type: 'struct',
+      fields: [
+        { name: 'b', type: 'bytes' },
+        { name: 'n', type: 'u32' },
+      ],
+    },
+  };
+  // The types parseAbiFunctions gives: 'struct', and the name under an Option.
+  const STRUCT_ARGS: Args = {
+    point: { type: 'struct', raw_type: 'P', required: true },
+    pair: { type: 'struct', raw_type: 'N', required: false },
+    config: { type: 'struct', raw_type: 'S', required: false },
+    maybe: { type: 'P', raw_type: 'Option<P>', required: false },
+    maybeConfig: { type: 'S', raw_type: 'Option<S>', required: false },
+    twice: { type: 'Option', raw_type: 'Option<Option<P>>', required: false },
+  };
+  const [POINT, PAIR, CONFIG, MAYBE, MAYBE_CONFIG, TWICE] = [
+    0, 1, 2, 3, 4, 5,
+  ].map(index => `arguments[${index}].value`);
+  const NESTED_ERROR =
+    'Every bytes value must be hex, for example 0x68656c6c6f';
+  const NESTED_HINT = 'Bytes values as hex, with or without 0x';
+  const P = '{"n":1,"s":"x"}';
+
+  const mount = async (hasAbi = true, key = 'struct') => {
+    await act(async () => {
+      root.render(
+        <Harness key={key} args={STRUCT_ARGS} types={TYPES} hasAbi={hasAbi} />,
+      );
+    });
+  };
+
+  beforeEach(() => mount());
+
+  const sent = (index: number) => {
+    const argument = mockSubmit.mock.calls[0][0].arguments[index];
+    return parseArgument(
+      argument.value,
+      argument.raw_type,
+      { types: TYPES },
+      argument.type,
+    );
+  };
+
+  it.each([
+    ['a missing field', POINT, '{"s":"x"}', 'Missing field "n" in P'],
+    [
+      'a key in the wrong case',
+      PAIR,
+      '{"x":1,"Y":2}',
+      'Unknown field "Y" in N',
+    ],
+    [
+      'an unknown key',
+      POINT,
+      '{"n":1,"s":"x","z":1}',
+      'Unknown field "z" in P',
+    ],
+    [
+      'a missing field under an Option',
+      MAYBE,
+      '{"s":"x"}',
+      'Missing field "n" in P',
+    ],
+    [
+      'an unknown key under an Option',
+      MAYBE,
+      '{"n":1,"s":"x","S":2}',
+      'Unknown field "S" in P',
+    ],
+  ])('refuses %s and submits nothing', async (_label, name, value, error) => {
+    await type(POINT, P);
+    await type(name, value);
+    expect(errorOf(name)).toBe(error);
+
+    await submit();
+    expect(mockSubmit).not.toHaveBeenCalled();
+    expect(errorOf(name)).toBe(error);
+  });
+
+  it('submits complete structs, sent as before', async () => {
+    await type(POINT, '{"s":"x"}');
+    expect(errorOf(POINT)).toBe('Missing field "n" in P');
+
+    await type(POINT, P);
+    await type(PAIR, '{"x":1,"y":2}');
+    await type(CONFIG, '{"b":"0x6869","n":1}');
+    [POINT, PAIR, CONFIG].forEach(name => expect(errorOf(name)).toBeNull());
+    await submit();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+
+    expect(sent(0)).toBe('000000010000000178');
+    expect(sent(1)).toBe('00000000000000010000000000000002');
+    expect(sent(2)).toBe('00000002686900000001');
+  });
+
+  it('asks for a required struct before reading its fields', async () => {
+    await type(POINT, '{"s":"x"}');
+    expect(errorOf(POINT)).toBe('Missing field "n" in P');
+
+    await type(POINT, '');
+    expect(errorOf(POINT)).toBe('This field is required');
+  });
+
+  it('names a missing field before the bytes rule and keeps the bytes rule', async () => {
+    await type(CONFIG, '{"b":"hello"}');
+    expect(errorOf(CONFIG)).toBe('Missing field "n" in S');
+    await type(CONFIG, '{"n":1}');
+    expect(errorOf(CONFIG)).toBe('Missing field "b" in S');
+    await type(CONFIG, '{"b":"hello","n":1,"z":1}');
+    expect(errorOf(CONFIG)).toBe('Unknown field "z" in S');
+
+    await type(CONFIG, '{"b":"hello","n":1}');
+    expect(errorOf(CONFIG)).toBe(NESTED_ERROR);
+    await type(CONFIG, 'not json');
+    expect(errorOf(CONFIG)).toBe(NESTED_ERROR);
+
+    await type(POINT, P);
+    await submit();
+    expect(mockSubmit).not.toHaveBeenCalled();
+
+    await type(CONFIG, '{"b":"6869","n":1}');
+    expect(errorOf(CONFIG)).toBeNull();
+  });
+
+  it('submits a present Option<Struct> with its option prefix', async () => {
+    await type(POINT, P);
+    await type(MAYBE, P);
+    await type(MAYBE_CONFIG, '{"b":"0x6869","n":1}');
+    expect(errorOf(MAYBE)).toBeNull();
+    expect(errorOf(MAYBE_CONFIG)).toBeNull();
+    await submit();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+
+    expect(sent(3)).toBe('01000000010000000178');
+    expect(sent(4)).toBe('0100000002686900000001');
+  });
+
+  it('submits an empty Option<Struct> as no value', async () => {
+    await type(MAYBE, '{"s":"x"}');
+    expect(errorOf(MAYBE)).toBe('Missing field "n" in P');
+    await type(MAYBE, '');
+    expect(errorOf(MAYBE)).toBeNull();
+
+    await type(POINT, P);
+    await submit();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+    expect(mockSubmit.mock.calls[0][0].arguments[3].value).toBe('');
+    expect(sent(3)).toBe('');
+    expect(sent(4)).toBe('');
+  });
+
+  it('holds the bytes of an Option<Struct> to the bytes rule', async () => {
+    expect(textOf(MAYBE_CONFIG)).toContain(NESTED_HINT);
+    expect(textOf(MAYBE)).not.toContain(NESTED_HINT);
+
+    await type(MAYBE_CONFIG, '{"b":"hello","n":1}');
+    expect(errorOf(MAYBE_CONFIG)).toBe(NESTED_ERROR);
+    await type(MAYBE_CONFIG, '{"n":1}');
+    expect(errorOf(MAYBE_CONFIG)).toBe('Missing field "b" in S');
+    await type(MAYBE_CONFIG, '{"b":"6869","n":1}');
+    expect(errorOf(MAYBE_CONFIG)).toBeNull();
+  });
+
+  it('has no struct rule under a second Option and while no ABI is loaded', async () => {
+    await type(TWICE, '{"s":"x"}');
+    expect(errorOf(TWICE)).toBeNull();
+    await type(POINT, '{"s":"x"}');
+    expect(errorOf(POINT)).toBe('Missing field "n" in P');
+
+    await mount(false, 'no-abi');
+    await type(POINT, '{"s":"x"}');
+    expect(errorOf(POINT)).toBeNull();
+    await type(MAYBE, '{"s":"x"}');
+    expect(errorOf(MAYBE)).toBeNull();
   });
 });

@@ -455,7 +455,6 @@ describe('parseArgument', () => {
       ['Vec<bytes>', 'Vec', '["6869"]', ''],
       ['Vec<bytes>', undefined, '["6869"]', ''],
       ['S', undefined, '{"b":"6869","n":1}', ''],
-      ['Option<S>', 'S', '{"b":"6869","n":1}', ''],
     ])('leaves %s (%s) holding %s as it was', (type, jsType, text, old) => {
       expect(parseArgument(text, type, abi, jsType)).toBe(old);
       expect(nestedBytesType(type, types, jsType)).toBeUndefined();
@@ -596,6 +595,145 @@ describe('parseArgument', () => {
       expect(parseArgument('{"n":7,"s":"6869"}', 'Plain', abi, 'struct')).toBe(
         '000000070000000436383639',
       );
+    });
+  });
+
+  describe('struct arguments', () => {
+    const types = {
+      P: {
+        type: 'struct',
+        fields: [
+          { name: 'n', type: 'u32' },
+          { name: 's', type: 'ManagedBuffer' },
+        ],
+      },
+      N: {
+        type: 'struct',
+        fields: [
+          { name: 'x', type: 'u64' },
+          { name: 'y', type: 'u64' },
+        ],
+      },
+      S: {
+        type: 'struct',
+        fields: [
+          { name: 'b', type: 'bytes' },
+          { name: 'n', type: 'u32' },
+        ],
+      },
+      O: {
+        type: 'struct',
+        fields: [
+          { name: 'a', type: 'Option<u32>' },
+          { name: 'p', type: 'Option<P>' },
+        ],
+      },
+      Wrap: { type: 'struct', fields: [{ name: 'o', type: 'O' }] },
+      OptionData: { type: 'struct', fields: [{ name: 'n', type: 'u32' }] },
+      String: { type: 'struct', fields: [{ name: 'n', type: 'u32' }] },
+    };
+    const abi = { types } as ABIMap;
+    const lib = abi as ContractABI;
+    const P = '{"n":1,"s":"x"}';
+    const SOME_P = '01000000010000000178';
+
+    // The form reads Option<P> as 'P', the write tab as 'struct'.
+    it.each(['P', 'struct', 'object', undefined])(
+      'sends a present Option<Struct> read as %s with one option prefix',
+      jsType => {
+        expect(parseArgument(P, 'Option<P>', abi, jsType)).toBe(SOME_P);
+        expect(SOME_P).toBe(encodeToHex({ n: 1, s: 'x' }, 'Option<P>', lib));
+        expect(SOME_P).toBe(`01${parseArgument(P, 'P', abi, 'struct')}`);
+      },
+    );
+
+    it('sends the real bytes of a present Option<Struct>', () => {
+      const sent = parseArgument('{"b":"0x6869","n":1}', 'Option<S>', abi, 'S');
+      expect(sent).toBe('0100000002686900000001');
+      expect(sent).toBe(
+        encodeToHex({ b: hexToBytes('6869'), n: 1 }, 'Option<S>', lib),
+      );
+    });
+
+    it('sends the optional fields of an Option<Struct> as the struct does', () => {
+      expect(parseArgument('{}', 'O', abi, 'struct')).toBe('0000');
+      expect(parseArgument('{}', 'Option<O>', abi, 'O')).toBe('010000');
+      expect(parseArgument('{"a":5,"p":null}', 'Option<O>', abi, 'O')).toBe(
+        encodeToHex({ a: 5, p: null }, 'Option<O>', lib),
+      );
+    });
+
+    it.each(['P', 'struct', undefined])(
+      'sends nothing for an empty Option<Struct> read as %s',
+      jsType => {
+        expect(parseArgument('', 'Option<P>', abi, jsType)).toBe('');
+        expect(parseArgument('null', 'Option<P>', abi, jsType)).toBe('');
+        expect(parseArgument(null, 'Option<P>', abi, jsType)).toBe('');
+        expect(parseArgument(undefined, 'Option<P>', abi, jsType)).toBe('');
+      },
+    );
+
+    // Not handled: a second Option needs a second 01, so none is written.
+    it.each([
+      ['Option<Option<P>>', 'Option'],
+      ['Option<Option<P>>', 'struct'],
+      ['Option<String>', 'string'],
+    ])('leaves %s read as %s as it was', (type, jsType) => {
+      const old =
+        type === 'Option<String>'
+          ? '010000000f7b226e223a312c2273223a2278227d'
+          : '';
+      expect(parseArgument(P, type, abi, jsType)).toBe(old);
+    });
+
+    // Sent as no value before the struct was read: only an object is one now.
+    it.each([
+      ['Option<P>', '5'],
+      ['Option<P>', '[{"n":1,"s":"x"}]'],
+      ['Option<P>', '"x"'],
+      ['Option<O>', '5'],
+      ['Option<O>', '[1]'],
+      ['Option<O>', 'true'],
+    ])('sends nothing for %s holding %s', (type, text) => {
+      expect(parseArgument(text, type, abi, type.slice(7, -1))).toBe('');
+      expect(parseArgument(text, type, abi, 'struct')).toBe('');
+    });
+
+    it('keeps a struct named as an option as it was', () => {
+      expect(parseArgument('{"n":1}', 'OptionData', abi, 'struct')).toBe(
+        '0100000001',
+      );
+      expect(parseArgument('{"n":1}', 'OptionData', abi)).toBe('');
+    });
+
+    // Refused by the form and the write tab; the encoder keeps what it made.
+    it.each([
+      ['P', 'struct', '{"s":"x"}', '0000000178'],
+      ['P', 'struct', '{"N":1,"s":"x"}', '0000000178'],
+      ['P', 'struct', '{"n":1}', '0000000100000000'],
+      ['P', 'struct', '{}', '00000000'],
+      ['P', 'struct', '{"n":1,"s":"x","extra":true}', '000000010000000178'],
+      ['N', 'struct', '{"x":1,"Y":2}', '0000000000000001'],
+      ['N', 'struct', '{"x":1}', '0000000000000001'],
+      ['Option<P>', 'P', '{"s":"x"}', '010000000178'],
+      ['P', 'struct', '5', '00000000'],
+      ['O', 'struct', '5', '0000'],
+      ['O', 'struct', '[1]', '0000'],
+    ])(
+      'keeps what the encoder made of %s (%s) holding %s',
+      (type, jsType, text, old) => {
+        expect(parseArgument(text, type, abi, jsType)).toBe(old);
+      },
+    );
+
+    it('sends a complete struct as before', () => {
+      expect(parseArgument(P, 'P', abi, 'struct')).toBe('000000010000000178');
+      expect(parseArgument('{"x":1,"y":2}', 'N', abi, 'struct')).toBe(
+        '00000000000000010000000000000002',
+      );
+      expect(
+        parseArgument('{"o":{"a":null,"p":null}}', 'Wrap', abi, 'struct'),
+      ).toBe('0000');
     });
   });
 

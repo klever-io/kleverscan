@@ -21,33 +21,43 @@ const getType = (rawType: string): number => {
   return TXType[type as keyof typeof TXType];
 };
 
+const knownPrecision = async (assetId: string): Promise<number> => {
+  const precision: unknown = await getPrecision(assetId);
+  if (!Number.isInteger(precision) || (precision as number) < 0) {
+    throw new Error(`Could not load the precision of ${assetId}`);
+  }
+  return precision as number;
+};
+
 const parsePackInfoPrecision = async (payload: any) => {
   if (payload.packInfo) {
-    const packAmountPrecision = (await getPrecision(payload.kda)) as number;
-    for (
-      let index = 0;
-      index < Object.entries(payload.packInfo).length;
-      index++
-    ) {
-      const [key, { packs }] = Object.entries(payload.packInfo)[index] as any;
-      const packPricePrecision = (await getPrecision(key)) as number;
-      if (packPricePrecision !== undefined) {
-        packs.forEach((pack: IPackItem) => {
-          pack.price = addPackPrecision(
-            'price',
-            pack.price,
-            key,
-            packPricePrecision,
-          );
-          pack.amount = addPackPrecision(
-            'amount',
-            pack.amount,
-            payload.kda,
-            packAmountPrecision,
-          );
-        });
-      } else return;
+    const blocks = Object.entries(payload.packInfo) as [string, any][];
+    if (blocks.length === 0) return;
+
+    // Every precision is known before a pack is scaled: an unscaled price
+    // would be sent as smallest units, so the payload is refused as a whole.
+    const packAmountPrecision = await knownPrecision(payload.kda);
+    const packPricePrecisions: number[] = [];
+    for (const [key] of blocks) {
+      packPricePrecisions.push(await knownPrecision(key));
     }
+
+    blocks.forEach(([key, { packs }], index) => {
+      packs.forEach((pack: IPackItem) => {
+        pack.price = addPackPrecision(
+          'price',
+          pack.price,
+          key,
+          packPricePrecisions[index],
+        );
+        pack.amount = addPackPrecision(
+          'amount',
+          pack.amount,
+          payload.kda,
+          packAmountPrecision,
+        );
+      });
+    });
   }
 };
 

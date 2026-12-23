@@ -43,6 +43,76 @@ const parseMetadata = (data: any) => {
   delete data.name;
 };
 
+// What a form below shows only for some assets. Submit asks the same
+// questions, so the value of an input that is not shown is not sent.
+const showsMintValue = (
+  collection: ICollectionList | undefined,
+  collectionAssetId: unknown,
+): boolean =>
+  !!collection &&
+  !collection.isNFT &&
+  !collection.isFungible &&
+  !(collection.value?.split('/').length > 1) &&
+  !collectionAssetId;
+
+const showsHolder = (collection?: ICollectionList): boolean =>
+  !!collection?.isNFT;
+
+const showsRoleTransfer = (): boolean => isKVMAvailable(getNetwork());
+
+const isFPRAsset = (collection?: ICollectionList): boolean =>
+  (collection as any)?.staking?.interestType === 'FPRI';
+
+// Without an asset no input of a trigger type is shown at all.
+const dropHiddenFields = (
+  data: IAssetTrigger,
+  collection?: ICollectionList,
+): void => {
+  switch (data.triggerType) {
+    case 0:
+      if (!showsMintValue(collection, data.collectionAssetId)) {
+        delete data.value;
+      }
+      break;
+    case 6:
+      if (!collection || !showsRoleTransfer()) {
+        delete data.role?.hasRoleTransfer;
+      }
+      break;
+    case 8:
+      if (!showsHolder(collection)) delete data.receiver;
+      break;
+    case 13:
+      // StakingSection shows the APR for neither an FPR asset nor an FPR form.
+      if (!collection || data.staking?.interestType || isFPRAsset(collection)) {
+        delete data.staking?.apr;
+      }
+      break;
+    case 14: {
+      // The conditions of RoyaltiesSection and SplitRoyaltiesSection.
+      const royalties = data.royalties;
+      const splits: any[] = Array.isArray(royalties?.splitRoyalties)
+        ? royalties.splitRoyalties
+        : [];
+      if (!collection?.isFungible) {
+        delete data.transferPercentage;
+        delete royalties?.transferPercentage;
+        splits.forEach(split => delete split?.percentTransferPercentage);
+      }
+      if (!collection || collection.isFungible) {
+        delete royalties?.marketPercentage;
+        delete royalties?.marketFixed;
+        splits.forEach(split => {
+          delete split?.percentTransferFixed;
+          delete split?.percentMarketPercentage;
+          delete split?.percentMarketFixed;
+        });
+      }
+      break;
+    }
+  }
+};
+
 const parseAssetTrigger = (data: IAssetTrigger) => {
   parseSplitRoyalties(data);
   parseURIs(data);
@@ -61,7 +131,7 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
 
   const { metadata, setMetadata, queue } = useMulticontract();
 
-  const collection = queue[formKey]?.collection;
+  const collection = queue.find(item => item.elementId === formKey)?.collection;
 
   const metadataProps = {
     metadata,
@@ -79,6 +149,7 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
   const onSubmit = async (data: IAssetTrigger) => {
     const dataDeepCopy = deepCopyObject(data);
     parseURIs(data);
+    dropHiddenFields(dataDeepCopy, collection);
     parseAssetTrigger(dataDeepCopy);
     await handleFormSubmit(dataDeepCopy);
   };
@@ -119,7 +190,6 @@ const MintForm: React.FC<{
   collection: ICollectionList;
   walletAddress: string;
 }> = ({ collection, walletAddress }) => {
-  const hasInternalId = collection.value?.split('/').length > 1;
   const { watch } = useFormContext<any>();
   const watchCollectionAssetId = watch('collectionAssetId');
   const { paramsList } = useNetworkParams();
@@ -145,10 +215,7 @@ const MintForm: React.FC<{
         precision={collection.precision}
         required
       />
-      {!collection.isNFT &&
-      !collection.isFungible &&
-      !hasInternalId &&
-      !watchCollectionAssetId ? (
+      {showsMintValue(collection, watchCollectionAssetId) ? (
         <FormInput name="value" title="Max Amount for new ID" type="number" />
       ) : null}
     </FormSection>
@@ -213,7 +280,7 @@ const UpdateMetadataForm: React.FC<{
         title="Mime"
         tooltip={tooltip.updateMetadata.mime}
       />
-      {collection.isNFT && (
+      {showsHolder(collection) && (
         <FormInput
           name="receiver"
           title="NFT Holder Address"
@@ -222,7 +289,7 @@ const UpdateMetadataForm: React.FC<{
           tooltip={tooltip.receiver}
         />
       )}
-      {!collection.isNFT && (
+      {!showsHolder(collection) && (
         <FormInput
           name="name"
           title="Sub-Collection Name"
@@ -335,12 +402,7 @@ const getAssetTriggerForm = (
         </FormSection>
       );
     case 13:
-      return (
-        <StakingSection
-          assetTrigger
-          isFPR={(collection as any)?.staking?.interestType === 'FPRI'}
-        />
-      );
+      return <StakingSection assetTrigger isFPR={isFPRAsset(collection)} />;
     case 14:
       return (
         <RoyaltiesSection
@@ -403,8 +465,6 @@ const KDAFeePoolForm: React.FC<{
 };
 
 export const AddRoleSection: React.FC<PropsWithChildren> = () => {
-  const network = getNetwork();
-
   return (
     <FormSection>
       <SectionTitle>
@@ -443,7 +503,7 @@ export const AddRoleSection: React.FC<PropsWithChildren> = () => {
         toggleOptions={['No', 'Yes']}
         tooltip={tooltip.role.hasRoleDeposit}
       />
-      {isKVMAvailable(network) && (
+      {showsRoleTransfer() && (
         <FormInput
           name={`role.hasRoleTransfer`}
           title={`Has Role Transfer`}

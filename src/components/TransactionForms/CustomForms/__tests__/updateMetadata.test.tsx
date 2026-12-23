@@ -5,7 +5,10 @@ import { FormProvider, useForm, UseFormReturn } from 'react-hook-form';
 import { ThemeProvider } from 'styled-components';
 import AssetTrigger from '../AssetTrigger';
 
-const mockQueue: { collection?: unknown }[] = [{}];
+const mockQueue: { elementId: number; collection?: unknown }[] = [
+  { elementId: 0 },
+];
+const mockKvm = { available: false };
 const mockSetMetadata = jest.fn();
 const mockSubmit = jest.fn();
 
@@ -34,7 +37,7 @@ jest.mock('@/utils/contracts', () => ({
     { label: 'Update Logo (10)', value: 10 },
   ],
 }));
-jest.mock('@/utils/kvm', () => ({ isKVMAvailable: () => false }));
+jest.mock('@/utils/kvm', () => ({ isKVMAvailable: () => mockKvm.available }));
 jest.mock('@/utils/networkFunctions', () => ({ getNetwork: () => 'Testnet' }));
 jest.mock('../../KDASelect', () => ({ KDASelect: () => null }));
 jest.mock('../CreateAsset/RoyaltiesSection', () => ({
@@ -72,6 +75,7 @@ let host: HTMLDivElement;
 beforeEach(() => {
   mockSubmit.mockClear();
   mockSetMetadata.mockClear();
+  mockKvm.available = false;
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -91,7 +95,7 @@ const open = async (
   collection: unknown,
   values: Record<string, unknown>,
 ) => {
-  mockQueue[0] = { collection };
+  mockQueue[0] = { elementId: 0, collection };
   await act(async () => {
     root.render(<Harness triggerType={triggerType} />);
   });
@@ -175,5 +179,199 @@ describe('Asset Trigger: Update Metadata', () => {
       mime: 'text/plain',
       receiver: 'klv1holder',
     });
+  });
+});
+
+describe('Asset Trigger: a field the form does not show is not sent', () => {
+  const FUNGIBLE = { value: 'FT-AAAA', label: 'FT-AAAA', isFungible: true };
+  const shown = (name: string) => !!host.querySelector(`[name="${name}"]`);
+
+  it('drops the holder of an SFT on Update Metadata and keeps it in the form', async () => {
+    await open(8, SFT, { mime: 'text/plain', receiver: 'klv1other' });
+    await type('metadata', 'x');
+
+    expect(shown('receiver')).toBe(false);
+    expect(await submit()).toStrictEqual({
+      triggerType: 8,
+      mime: 'text/plain',
+    });
+    expect(methods.getValues('receiver')).toBe('klv1other');
+  });
+
+  it('keeps the holder of an NFT on Update Metadata', async () => {
+    await open(8, NFT, { mime: 'text/plain', receiver: 'klv1other' });
+    await type('metadata', 'x');
+
+    expect(shown('receiver')).toBe(true);
+    expect(await submit()).toStrictEqual({
+      triggerType: 8,
+      mime: 'text/plain',
+      receiver: 'klv1other',
+    });
+  });
+
+  // The max amount comes last, as a link brings it: once the form knows
+  // whether it shows the field. The amount is typed, it is a number input.
+  const openMint = async (collection: unknown, extra = {}) => {
+    await open(0, collection, { ...extra, receiver: 'klv1holder' });
+    await act(async () => methods.setValue('value', 5));
+    await type('amount', '2');
+    // In this harness the type input stays empty for the value 0, and the
+    // required rule reads the input: without this no Mint is submitted.
+    (host.querySelector('[name="triggerType"]') as HTMLInputElement).value =
+      '0';
+  };
+
+  it('keeps the max amount of a mint into a new SFT id', async () => {
+    await openMint(SFT);
+
+    expect(shown('value')).toBe(true);
+    expect(await submit()).toStrictEqual({
+      triggerType: 0,
+      receiver: 'klv1holder',
+      amount: 2,
+      value: 5,
+    });
+  });
+
+  it.each([
+    ['an NFT', NFT, {}],
+    ['a fungible asset', FUNGIBLE, {}],
+    ['an SFT id that is filled in', SFT, { collectionAssetId: 3 }],
+    ['an SFT id in the asset itself', { ...SFT, value: 'SFT-AAAA/3' }, {}],
+  ])(
+    'drops the max amount of a mint for %s',
+    async (_label, collection, extra) => {
+      await openMint(collection, extra);
+
+      expect(shown('value')).toBe(false);
+      expect(await submit()).toStrictEqual({
+        triggerType: 0,
+        receiver: 'klv1holder',
+        amount: 2,
+        ...extra,
+      });
+      expect(methods.getValues('value')).toBe(5);
+    },
+  );
+
+  const role = { address: 'klv1role', hasRoleTransfer: true };
+
+  it('drops the transfer role where the network does not show it', async () => {
+    mockKvm.available = false;
+    await open(6, NFT, { role });
+
+    expect(shown('role.hasRoleTransfer')).toBe(false);
+    expect((await submit()).role).not.toHaveProperty('hasRoleTransfer');
+  });
+
+  it('keeps the transfer role where the network shows it', async () => {
+    mockKvm.available = true;
+    await open(6, NFT, { role });
+
+    expect(shown('role.hasRoleTransfer')).toBe(true);
+    expect((await submit()).role).toHaveProperty('hasRoleTransfer', true);
+  });
+
+  const staking = { apr: 5, minEpochsToClaim: 1 };
+
+  it('keeps the APR of an asset that pays APR', async () => {
+    await open(
+      13,
+      { ...FUNGIBLE, staking: { interestType: 'APRI' } },
+      {
+        staking,
+      },
+    );
+
+    expect((await submit()).staking).toStrictEqual(staking);
+  });
+
+  it.each([
+    ['an asset that pays FPR', { interestType: 'FPRI' }, {}],
+    [
+      'a form that is set to FPR',
+      { interestType: 'APRI' },
+      { interestType: 1 },
+    ],
+  ])('drops the APR of %s', async (_label, assetStaking, extra) => {
+    await open(
+      13,
+      { ...FUNGIBLE, staking: assetStaking },
+      {
+        staking: { ...staking, ...extra },
+      },
+    );
+
+    expect((await submit()).staking).toStrictEqual({
+      minEpochsToClaim: 1,
+      ...extra,
+    });
+  });
+
+  const royalties = {
+    address: 'klv1royalty',
+    transferFixed: 1,
+    marketPercentage: 5,
+    marketFixed: 2,
+    transferPercentage: [{ amount: 100, percentage: 50 }],
+    splitRoyalties: [
+      {
+        address: 'klv1split',
+        percentTransferPercentage: 10,
+        percentTransferFixed: 20,
+        percentMarketPercentage: 30,
+        percentMarketFixed: 40,
+        percentITOFixed: 50,
+      },
+    ],
+  };
+
+  it('drops the royalties that only a fungible asset shows', async () => {
+    await open(14, NFT, { royalties, transferPercentage: [{}] });
+
+    expect(await submit()).toStrictEqual({
+      triggerType: 14,
+      royalties: {
+        address: 'klv1royalty',
+        transferFixed: 1,
+        marketPercentage: 5,
+        marketFixed: 2,
+        splitRoyalties: {
+          klv1split: {
+            percentTransferFixed: 20,
+            percentMarketPercentage: 30,
+            percentMarketFixed: 40,
+            percentITOFixed: 50,
+          },
+        },
+      },
+    });
+    expect(methods.getValues('royalties.transferPercentage')).toEqual(
+      royalties.transferPercentage,
+    );
+  });
+
+  it('drops the royalties that a fungible asset does not show', async () => {
+    await open(14, FUNGIBLE, { royalties, transferPercentage: [{}] });
+
+    expect(await submit()).toStrictEqual({
+      triggerType: 14,
+      royalties: {
+        address: 'klv1royalty',
+        transferFixed: 1,
+        transferPercentage: [{ amount: 100, percentage: 50 }],
+        splitRoyalties: {
+          klv1split: { percentTransferPercentage: 10, percentITOFixed: 50 },
+        },
+      },
+    });
+    expect(methods.getValues('royalties.marketFixed')).toBe(2);
+  });
+
+  it('drops a fungible-only list that sits outside the royalties', async () => {
+    await open(14, NFT, { transferPercentage: [{ amount: 1 }] });
+
+    expect(await submit()).toStrictEqual({ triggerType: 14 });
   });
 });

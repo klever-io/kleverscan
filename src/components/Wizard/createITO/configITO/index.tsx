@@ -230,12 +230,12 @@ export const WizCreateITO: React.FC<PropsWithChildren<any>> = ({
     }
 
     const contractType = 'ConfigITOContract';
-    parseDates(data);
-    parseUndefinedValues(data);
-    parseWhitelistInfo(data);
-    parsePackInfo(data);
-    const payload = JSON.parse(JSON.stringify(parseKda(data, contractType)));
     try {
+      parseDates(data);
+      parseUndefinedValues(data);
+      parseWhitelistInfo(data);
+      parsePackInfo(data);
+      const payload = JSON.parse(JSON.stringify(parseKda(data, contractType)));
       await precisionParse(payload, contractType);
       const parseTransaction = {
         ...payload,

@@ -35,7 +35,7 @@ const Sell: React.FC<PropsWithChildren<IContractProps>> = ({
   const marketType = watch('marketType');
   const { setSelectedRoyaltiesFees, queue } = useMulticontract();
 
-  const collection = queue[formKey].collection;
+  const collection = queue.find(item => item.elementId === formKey)?.collection;
 
   const onSubmit = async (data: FormData) => {
     parseSell(data);

@@ -12,7 +12,9 @@ const mockAssets = [
   { assetId: 'FOUR-BBBB', precision: 4 },
   { assetId: 'KLV', precision: 6 },
 ];
-const mockQueue = [{ collection: { precision: 2, isNFT: false } }];
+const mockQueue = [
+  { elementId: 0, collection: { precision: 2, isNFT: false } },
+];
 const mockDebounce = { real: false };
 
 jest.mock('@/contexts/contract/multicontract', () => ({
@@ -72,6 +74,8 @@ const mockSubmit = jest.fn();
 
 const LOADING = 'Loading this currency';
 const FAILED = 'Could not load this currency';
+const DUPLICATE = 'This currency is already used in another block';
+const REQUIRED = 'This field is required';
 
 const precisions: Record<string, number> = {
   KLV: 6,
@@ -563,5 +567,140 @@ describe('Pack Info currency that was not picked in this session', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe('Pack Info: one block per currency', () => {
+  const currencyError = (block: number) =>
+    Array.from(host.querySelectorAll('label'))
+      .filter(label => label.textContent?.includes('Pack Currency ID'))
+      [block].parentElement!.querySelector('[data-field-error]')?.textContent ??
+    null;
+
+  it('refuses two link blocks in one currency', async () => {
+    await renderLink([linkBlock('KLV', 0.000001), linkBlock('KLV', 0.000002)]);
+
+    expect(errors()).toEqual([DUPLICATE, DUPLICATE]);
+
+    await submit();
+
+    expect(errors()).toEqual([DUPLICATE, DUPLICATE]);
+    expect(mockParsePackInfo).not.toHaveBeenCalled();
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('refuses a typed currency that another block has in another case', async () => {
+    await renderLink([linkBlock('KLV', 0.000001), {}]);
+    await typeCurrency(1, 'klv');
+
+    expect(errors()).toEqual([DUPLICATE, DUPLICATE]);
+
+    await submit();
+
+    expect(errors()).toEqual([DUPLICATE, DUPLICATE]);
+    expect(mockParsePackInfo).not.toHaveBeenCalled();
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('clears both blocks when one of them changes its currency', async () => {
+    await setup(2);
+    await pick(0, 'SIX-AAAA');
+    expect(errors()).toEqual([]);
+    await pick(1, 'SIX-AAAA');
+    expect(errors()).toEqual([DUPLICATE, DUPLICATE]);
+
+    await pick(1, 'FOUR-BBBB');
+
+    expect(errors()).toEqual([]);
+  });
+
+  it('clears the block that is left when the other one is removed', async () => {
+    await setup(2);
+    await pick(0, 'SIX-AAAA');
+    await pick(1, 'SIX-AAAA');
+    expect(errors()).toEqual([DUPLICATE, DUPLICATE]);
+
+    await removeBlock('1st');
+
+    expect(errors()).toEqual([]);
+  });
+
+  it('marks only the two blocks of three that share a currency', async () => {
+    await setup(3);
+    await pick(0, 'SIX-AAAA');
+    await pick(1, 'FOUR-BBBB');
+    await pick(2, 'SIX-AAAA');
+
+    expect(currencyError(0)).toBe(DUPLICATE);
+    expect(currencyError(1)).toBeNull();
+    expect(currencyError(2)).toBe(DUPLICATE);
+  });
+
+  it('sends the blocks once the currencies differ', async () => {
+    await renderLink([linkBlock('KLV', 0.000001), linkBlock('KLV', 0.0002)]);
+    expect(errors()).toEqual([DUPLICATE, DUPLICATE]);
+
+    await pick(1, 'FOUR-BBBB');
+    expect(errors()).toEqual([]);
+    await submit();
+
+    expect(mockSubmit.mock.calls[0][0].packInfo).toEqual({
+      KLV: { packs: [{ amount: 1000000, price: 0.000001 }] },
+      'FOUR-BBBB': { packs: [{ amount: 1000000, price: 0.0002 }] },
+    });
+  });
+
+  // The order on one field: required, then this one, then the lookup.
+  it('asks for a currency first when two blocks have none', async () => {
+    await renderLink([{}, {}]);
+
+    await submit();
+
+    expect(errors()).toEqual([REQUIRED, REQUIRED]);
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('names the shared currency before a lookup that still runs', async () => {
+    mockGetPrecision.mockReturnValue(deferred().promise);
+    await renderLink([linkBlock('KLV', 0.000001), linkBlock('KLV', 0.000002)]);
+
+    expect(errors()).toEqual([DUPLICATE, DUPLICATE]);
+  });
+
+  it('names the shared currency before a lookup that failed, and that one after', async () => {
+    await setup(2);
+    await typeCurrency(0, 'NOPE-XXXX');
+    await typeCurrency(1, 'nope-xxxx');
+    expect(errors()).toEqual([DUPLICATE, DUPLICATE]);
+
+    await removeBlock('2nd');
+
+    expect(errors()).toEqual([FAILED]);
+  });
+});
+
+describe('parsePackInfo', () => {
+  it.each([
+    ['in the same case', 'KLV'],
+    ['in another case', 'klv'],
+  ])('refuses two blocks in one currency, %s', (_label, second) => {
+    const data = { packInfo: [linkBlock('KLV', 1), linkBlock(second, 2)] };
+    const before = JSON.parse(JSON.stringify(data));
+
+    expect(() => parsePackInfo(data)).toThrow(`${DUPLICATE}: KLV`);
+    expect(data).toEqual(before);
+  });
+
+  it('keys blocks in different currencies as before', () => {
+    const data: Values = {
+      packInfo: [linkBlock('klv', 1), linkBlock('FOUR-BBBB', 2)],
+    };
+
+    parsePackInfo(data);
+
+    expect(data.packInfo).toEqual({
+      KLV: { packs: [{ amount: 1000000, price: 1 }] },
+      'FOUR-BBBB': { packs: [{ amount: 1000000, price: 2 }] },
+    });
   });
 });

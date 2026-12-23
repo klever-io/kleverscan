@@ -19,7 +19,9 @@ const TST = {
 
 const mockAssets = [KLV, TST];
 const mockNone: unknown[] = [];
-const mockQueue: { collection?: unknown }[] = [{}];
+const mockQueue: { elementId: number; collection?: unknown }[] = [
+  { elementId: 0 },
+];
 const mockSubmit = jest.fn();
 
 // The real picker is mounted; only its dropdown, layout and data are stubbed.
@@ -101,12 +103,18 @@ jest.mock('@tanstack/react-query', () => ({
   }),
 }));
 
-const Harness = ({ defaults }: { defaults: Record<string, unknown> }) => {
+const Harness = ({
+  defaults,
+  formKey = 0,
+}: {
+  defaults: Record<string, unknown>;
+  formKey?: number;
+}) => {
   const methods = useForm({ mode: 'all', defaultValues: defaults });
   return (
     <ThemeProvider theme={theme}>
       <FormProvider {...methods}>
-        <Freeze formKey={0} handleFormSubmit={mockSubmit} />
+        <Freeze formKey={formKey} handleFormSubmit={mockSubmit} />
       </FormProvider>
     </ThemeProvider>
   );
@@ -117,7 +125,7 @@ let host: HTMLDivElement;
 
 beforeEach(() => {
   mockSubmit.mockClear();
-  mockQueue[0] = {};
+  mockQueue[0] = { elementId: 0 };
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -200,5 +208,23 @@ describe('Freeze asset', () => {
       collection: 'KLV',
       amount: 5,
     });
+  });
+
+  // After a removal the item with id 1 is the first one in the queue.
+  it('reads the asset of the queue item with its own id', async () => {
+    mockQueue[0] = { elementId: 1, collection: { ...TST, precision: 2 } };
+    await act(async () => {
+      root.render(
+        <Harness
+          formKey={1}
+          defaults={{ collection: 'TST-AAAA', amount: 1.234 }}
+        />,
+      );
+    });
+
+    await submit();
+
+    expect(errors()).toEqual(['Maximum 2 decimals allowed']);
+    expect(mockSubmit).not.toHaveBeenCalled();
   });
 });

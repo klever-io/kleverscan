@@ -156,7 +156,7 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
   };
 
   // The queue item holds the asset and its royalty next to the form: no
-  // reset reaches those, and no form zeroes a royalty once its asset is gone.
+  // reset reaches those, and only Transfer zeroes a royalty by itself.
   const clearAsset = () => {
     formMethods.setValue('collection', undefined);
     formMethods.setValue('collectionAssetId', undefined);

@@ -23,6 +23,7 @@ import {
   SectionTitle,
 } from '../styles';
 import {
+  PACK_CURRENCY_DUPLICATE,
   parseDates,
   parsePackInfo,
   parseWhitelistInfo,
@@ -56,6 +57,11 @@ type PackCurrency = Pick<IAsset, 'assetId' | 'precision'>;
 
 const CURRENCY_LOADING = 'Loading this currency';
 const CURRENCY_FAILED = 'Could not load this currency';
+const CURRENCY_MESSAGES = [
+  PACK_CURRENCY_DUPLICATE,
+  CURRENCY_LOADING,
+  CURRENCY_FAILED,
+];
 
 // parsePackInfo sends the id in upper case, so that is the one looked up.
 const currencyKey = (currencyId: unknown): string =>
@@ -88,7 +94,7 @@ const ConfigITO: React.FC<PropsWithChildren<IContractProps>> = ({
 
   const { queue } = useMulticontract();
 
-  const collection = queue[formKey].collection;
+  const collection = queue.find(item => item.elementId === formKey)?.collection;
 
   const onSubmit = async (data: ConfigITOData) => {
     const dataCopy = JSON.parse(JSON.stringify(data));
@@ -290,7 +296,7 @@ export const PackInfoSection: React.FC<
   const currencies = useRef<Record<string, PackCurrency>>({});
   const failedCurrencies = useRef<Record<string, boolean>>({});
   const lookups = useRef(new Set<string>());
-  const [, setSettled] = useState(0);
+  const [settled, setSettled] = useState(0);
   const debouncedAssetInput = useDebounce(assetInput, 500);
 
   const currencyName = (index: number) => `packInfo[${index}].currencyId`;
@@ -300,8 +306,15 @@ export const PackInfoSection: React.FC<
   const debouncedKeys = useDebounce(JSON.stringify(currencyKeys), 500);
 
   // Packs of an unknown currency are not shown, so they must not be sent.
-  const checkCurrency = (currencyId: unknown): true | string => {
+  // Two blocks in one currency reach the node as one: the last would win.
+  const checkCurrency = (currencyId: unknown, index: number): true | string => {
     const key = currencyKey(currencyId);
+    const blocks: { currencyId?: unknown }[] = getValues('packInfo') || [];
+    const shared = blocks.some(
+      (block, other) =>
+        other !== index && currencyKey(block?.currencyId) === key,
+    );
+    if (key && shared) return PACK_CURRENCY_DUPLICATE;
     if (currencies.current[key]) return true;
     return key && !failedCurrencies.current[key]
       ? CURRENCY_LOADING
@@ -355,12 +368,25 @@ export const PackInfoSection: React.FC<
       .filter((name, index) => {
         const message = getFieldState(name, formState).error?.message;
         return (
-          (message === CURRENCY_LOADING || message === CURRENCY_FAILED) &&
-          message !== checkCurrency(currencyKeys[index])
+          CURRENCY_MESSAGES.includes(message as string) &&
+          message !== checkCurrency(currencyKeys[index], index)
         );
       });
     if (stale.length) trigger(stale);
   });
+
+  // The block that had the currency first was not checked when another one
+  // took it. Once per change: a check per render could go on without end.
+  const sharedNames = currencyKeys
+    .map((key, index) =>
+      key && currencyKeys.indexOf(key) !== currencyKeys.lastIndexOf(key)
+        ? currencyName(index)
+        : '',
+    )
+    .filter(Boolean);
+  useEffect(() => {
+    if (sharedNames.length) trigger(sharedNames);
+  }, [sharedNames.join(), settled]);
 
   return (
     <FormSection>
@@ -401,7 +427,7 @@ export const PackInfoSection: React.FC<
               }}
               loading={loading}
               propsValidate={() =>
-                checkCurrency(getValues(currencyName(index)))
+                checkCurrency(getValues(currencyName(index)), index)
               }
               required
             />

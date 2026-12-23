@@ -580,3 +580,70 @@ describe('precisionParse pack decimals', () => {
     expect(out.amount).toBe(113);
   });
 });
+
+describe('precisionParse pack info with a precision that is not known', () => {
+  const block = (price: number, amount: number) => ({
+    packs: [{ price, amount }],
+  });
+
+  const refused = async (payload: Record<string, unknown>, assetId: string) => {
+    const before = JSON.parse(JSON.stringify(payload));
+    await expect(precisionParse(payload, 'ITOTriggerContract')).rejects.toThrow(
+      `Could not load the precision of ${assetId}`,
+    );
+    expect(payload).toEqual(before);
+  };
+
+  it('refuses an unknown price precision in the first block and scales nothing', async () => {
+    await refused(
+      { kda: 'TKN', packInfo: { NOPE: block(5, 3), KLV: block(1.5, 3) } },
+      'NOPE',
+    );
+  });
+
+  it('refuses an unknown price precision in the second block and scales nothing', async () => {
+    await refused(
+      { kda: 'TKN', packInfo: { KLV: block(1.5, 3), NOPE: block(5, 3) } },
+      'NOPE',
+    );
+  });
+
+  it('refuses an unknown amount precision and scales nothing', async () => {
+    await refused(
+      { kda: 'GONE', packInfo: { KLV: block(1.5, 3), KFI: block(2, 4) } },
+      'GONE',
+    );
+  });
+
+  it.each([['6'], [NaN], [-1], [1.5], [Infinity], [null]])(
+    'refuses a precision of %p',
+    async precision => {
+      mockPrecisions.ODD = precision as number;
+      try {
+        await refused({ kda: 'TKN', packInfo: { ODD: block(5, 3) } }, 'ODD');
+        await refused({ kda: 'ODD', packInfo: { KLV: block(5, 3) } }, 'ODD');
+      } finally {
+        delete mockPrecisions.ODD;
+      }
+    },
+  );
+
+  it('scales every block when all precisions are known', async () => {
+    const out = await precisionParse(
+      { kda: 'TKN', packInfo: { KLV: block(1.5, 3), OCT: block(2, 0.04) } },
+      'ITOTriggerContract',
+    );
+    expect(out.packInfo).toEqual({
+      KLV: { packs: [{ price: 1500000, amount: 300 }] },
+      OCT: { packs: [{ price: 200000000, amount: 4 }] },
+    });
+  });
+
+  it('asks for no precision when there is no block to scale', async () => {
+    const out = await precisionParse(
+      { kda: 'GONE', packInfo: {} },
+      'ITOTriggerContract',
+    );
+    expect(out.packInfo).toEqual({});
+  });
+});

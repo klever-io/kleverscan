@@ -6,8 +6,9 @@ import {
   useDidUpdateEffect,
   useFetchPartial,
 } from '@/utils/hooks';
+import { getPrecision } from '@/utils/precisionFunctions';
 import { useRouter } from 'next/router';
-import React, { PropsWithChildren, useEffect, useState } from 'react';
+import React, { PropsWithChildren, useEffect, useRef, useState } from 'react';
 import { useFieldArray, useFormContext } from 'react-hook-form';
 import { HiTrash } from 'react-icons/hi';
 import { toast } from 'react-toastify';
@@ -50,6 +51,15 @@ interface ISectionProps {
   walletAddress?: string;
   collection?: ICollectionList;
 }
+
+type PackCurrency = Pick<IAsset, 'assetId' | 'precision'>;
+
+const CURRENCY_LOADING = 'Loading this currency';
+const CURRENCY_FAILED = 'Could not load this currency';
+
+// parsePackInfo sends the id in upper case, so that is the one looked up.
+const currencyKey = (currencyId: unknown): string =>
+  typeof currencyId === 'string' ? currencyId.toUpperCase() : '';
 
 export const statusOptions = [
   {
@@ -246,7 +256,8 @@ export const WhitelistSection: React.FC<
 export const PackInfoSection: React.FC<
   PropsWithChildren<{ top?: number; collection?: ICollectionList }>
 > = ({ top, collection }) => {
-  const { control, watch } = useFormContext<any>();
+  const { control, watch, trigger, getValues, getFieldState, formState } =
+    useFormContext<any>();
   const {
     fields,
     append: appendPackInfo,
@@ -275,8 +286,51 @@ export const PackInfoSection: React.FC<
     });
   const [assetInput, setAssetInput] = useState<string>('');
   // Keyed by asset id, so a block keeps its currency when blocks move or go.
-  const [currencies, setCurrencies] = useState<Record<string, IAsset>>({});
+  // Refs, not state: the currency rule can run before the next render.
+  const currencies = useRef<Record<string, PackCurrency>>({});
+  const failedCurrencies = useRef<Record<string, boolean>>({});
+  const lookups = useRef(new Set<string>());
+  const [, setSettled] = useState(0);
   const debouncedAssetInput = useDebounce(assetInput, 500);
+
+  const currencyName = (index: number) => `packInfo[${index}].currencyId`;
+  const currencyKeys = fields.map((_, index) =>
+    currencyKey(watch(currencyName(index))),
+  );
+  const debouncedKeys = useDebounce(JSON.stringify(currencyKeys), 500);
+
+  // Packs of an unknown currency are not shown, so they must not be sent.
+  const checkCurrency = (currencyId: unknown): true | string => {
+    const key = currencyKey(currencyId);
+    if (currencies.current[key]) return true;
+    return key && !failedCurrencies.current[key]
+      ? CURRENCY_LOADING
+      : CURRENCY_FAILED;
+  };
+
+  // Answers are stored by id, so a late one cannot land on another currency.
+  const lookUpCurrency = async (key: string) => {
+    lookups.current.add(key);
+    try {
+      const precision = await getPrecision(key);
+      if (!Number.isInteger(precision) || precision < 0) {
+        throw new Error(CURRENCY_FAILED);
+      }
+      currencies.current[key] = { assetId: key, precision };
+    } catch {
+      failedCurrencies.current[key] = true;
+      // Shown at once, not only on the next submit.
+      const blocks: { currencyId?: unknown }[] = getValues('packInfo') || [];
+      const names = blocks
+        .map((block, index) =>
+          currencyKey(block?.currencyId) === key ? currencyName(index) : '',
+        )
+        .filter(Boolean);
+      if (names.length) trigger(names);
+    }
+    lookups.current.delete(key);
+    setSettled(count => count + 1);
+  };
 
   useEffect(() => {
     if (debouncedAssetInput) {
@@ -285,14 +339,37 @@ export const PackInfoSection: React.FC<
     }
   }, [debouncedAssetInput]);
 
+  // A block from a link or a typed id was never picked from the list.
+  useEffect(() => {
+    (JSON.parse(debouncedKeys || '[]') as string[]).forEach(key => {
+      if (key && !currencies.current[key] && !lookups.current.has(key)) {
+        lookUpCurrency(key);
+      }
+    });
+  }, [debouncedKeys]);
+
+  // A check that ran before the answer came leaves its message behind.
+  useEffect(() => {
+    const stale = currencyKeys
+      .map((_, index) => currencyName(index))
+      .filter((name, index) => {
+        const message = getFieldState(name, formState).error?.message;
+        return (
+          (message === CURRENCY_LOADING || message === CURRENCY_FAILED) &&
+          message !== checkCurrency(currencyKeys[index])
+        );
+      });
+    if (stale.length) trigger(stale);
+  });
+
   return (
     <FormSection>
       <SectionTitle>
         <span>Pack Info</span>
       </SectionTitle>
       {fields.map((field, index) => {
-        const currencyId = watch(`packInfo[${index}].currencyId`);
-        const currency = currencies[currencyId];
+        const currencyId = watch(currencyName(index));
+        const currency = currencies.current[currencyKeys[index]];
 
         return (
           <FormSection key={field.id} inner top={top}>
@@ -302,7 +379,7 @@ export const PackInfoSection: React.FC<
               {currencyId ? `(${currencyId})` : ''}
             </SectionTitle>
             <FormInput
-              name={`packInfo[${index}].currencyId`}
+              name={currencyName(index)}
               title="Pack Currency ID"
               span={2}
               tooltip={tooltip.packInfo.packCurrency}
@@ -318,10 +395,14 @@ export const PackInfoSection: React.FC<
               customOnChange={value => {
                 const asset: IAsset | undefined = value?.asset;
                 if (asset) {
-                  setCurrencies(prev => ({ ...prev, [asset.assetId]: asset }));
+                  currencies.current[currencyKey(asset.assetId)] = asset;
+                  setSettled(count => count + 1);
                 }
               }}
               loading={loading}
+              propsValidate={() =>
+                checkCurrency(getValues(currencyName(index)))
+              }
               required
             />
             {currency && (
@@ -348,7 +429,7 @@ const PackSection = ({
 }: {
   packInfoIndex: number;
   asset?: ICollectionList;
-  currency?: IAsset;
+  currency?: PackCurrency;
 }) => {
   const { control, getValues, setValue, watch, trigger } =
     useFormContext<any>();
@@ -400,7 +481,7 @@ const PackSection = ({
               { label: 'Fixed', value: 0 },
               { label: 'Variable', value: 1 },
             ]}
-            dynamicInitialValue={1}
+            dynamicInitialValue={packType === undefined ? 1 : undefined}
             span={2}
           />
 
@@ -599,8 +680,9 @@ const SinglePackItem = ({
   const { control, setValue } = useFormContext<any>();
   const { fields, remove: removePack, replace } = fieldArray;
 
+  // One pack is what a link or a restored form brings: it keeps its values.
   useEffect(() => {
-    replace([{ amount: 100, price: 0 }]);
+    if (fields.length !== 1) replace([{ amount: 100, price: 0 }]);
   }, []);
 
   return (

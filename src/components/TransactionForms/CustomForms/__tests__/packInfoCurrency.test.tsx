@@ -3,15 +3,20 @@ import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { FormProvider, useForm } from 'react-hook-form';
 import { ThemeProvider } from 'styled-components';
-import { PackInfoSection } from '../ConfigITO';
+import { getPrecision } from '@/utils/precisionFunctions';
+import ConfigITO, { PackInfoSection } from '../ConfigITO';
+import { parsePackInfo } from '../utils';
 
 const mockAssets = [
   { assetId: 'SIX-AAAA', precision: 6 },
   { assetId: 'FOUR-BBBB', precision: 4 },
+  { assetId: 'KLV', precision: 6 },
 ];
+const mockQueue = [{ collection: { precision: 2, isNFT: false } }];
+const mockDebounce = { real: false };
 
 jest.mock('@/contexts/contract/multicontract', () => ({
-  useMulticontract: () => ({ isMultiContract: false, queue: [] }),
+  useMulticontract: () => ({ isMultiContract: false, queue: mockQueue }),
 }));
 jest.mock('@/contexts/extension', () => ({
   useExtension: () => ({ walletAddress: '' }),
@@ -21,10 +26,21 @@ jest.mock('next/router', () => ({
 }));
 jest.mock('@/utils', () => ({ setQueryAndRouter: jest.fn() }));
 jest.mock('@/utils/precisionFunctions', () => ({ getPrecision: jest.fn() }));
-jest.mock('@/utils/hooks', () => ({
-  ...jest.requireActual('@/utils/hooks'),
-  useDebounce: (value: unknown) => value,
-  useFetchPartial: () => [mockAssets, jest.fn(), false, jest.fn()],
+jest.mock('@/utils/hooks', () => {
+  const actual = jest.requireActual('@/utils/hooks');
+  return {
+    ...actual,
+    useDebounce: (value: unknown, delay: number) =>
+      mockDebounce.real ? actual.useDebounce(value, delay) : value,
+    useFetchPartial: () => [mockAssets, jest.fn(), false, jest.fn()],
+  };
+});
+jest.mock('../utils', () => {
+  const actual = jest.requireActual('../utils');
+  return { ...actual, parsePackInfo: jest.fn(actual.parsePackInfo) };
+});
+jest.mock('react-toastify', () => ({
+  toast: { error: jest.fn(), success: jest.fn(), info: jest.fn() },
 }));
 jest.mock('../../KDASelect', () => ({ KDASelect: () => null }));
 jest.mock('@/components/Select', () => ({
@@ -50,8 +66,41 @@ jest.mock('@/components/Select', () => ({
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const Harness = () => {
-  const methods = useForm({ mode: 'onChange' });
+const mockGetPrecision = getPrecision as unknown as jest.Mock;
+const mockParsePackInfo = parsePackInfo as jest.Mock;
+const mockSubmit = jest.fn();
+
+const LOADING = 'Loading this currency';
+const FAILED = 'Could not load this currency';
+
+const precisions: Record<string, number> = {
+  KLV: 6,
+  'FOUR-BBBB': 4,
+  'TWO-CCCC': 2,
+};
+
+type Values = Record<string, unknown>;
+
+const linkBlock = (currencyId: string, price: number) => ({
+  currencyId,
+  packType: 0,
+  packs: [{ amount: 1000000, price }],
+});
+
+// The whole form, so a submit runs the real parseConfigITO or is refused.
+const ItoHarness = ({ defaultValues }: { defaultValues?: Values }) => {
+  const methods = useForm({ mode: 'all', defaultValues });
+  return (
+    <ThemeProvider theme={theme}>
+      <FormProvider {...methods}>
+        <ConfigITO formKey={0} handleFormSubmit={mockSubmit} />
+      </FormProvider>
+    </ThemeProvider>
+  );
+};
+
+const Harness = ({ defaultValues }: { defaultValues?: Values }) => {
+  const methods = useForm({ mode: 'onChange', defaultValues });
   return (
     <ThemeProvider theme={theme}>
       <FormProvider {...methods}>
@@ -67,6 +116,14 @@ let root: Root;
 let host: HTMLDivElement;
 
 beforeEach(() => {
+  mockDebounce.real = false;
+  mockSubmit.mockReset();
+  mockParsePackInfo.mockClear();
+  mockGetPrecision.mockReset();
+  mockGetPrecision.mockImplementation(async (assetId: string) => {
+    if (!(assetId in precisions)) throw new Error('asset not found');
+    return precisions[assetId];
+  });
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -138,6 +195,54 @@ const setup = async (blocks: number) => {
   for (let i = 0; i < blocks; i++) await addBlock();
 };
 
+const amount = (block: number) => `packInfo[${block}].packs[0].amount`;
+const currencyField = (block: number) => `packInfo[${block}].currencyId`;
+
+const errors = () =>
+  Array.from(host.querySelectorAll('[data-field-error]')).map(
+    el => el.textContent,
+  );
+
+const required = { receiverAddress: 'klv1receiver', status: 1 };
+
+const renderLink = async (packInfo: unknown[], whole = true) => {
+  const Form = whole ? ItoHarness : Harness;
+  act(() => {
+    root.render(<Form defaultValues={{ ...required, packInfo }} />);
+  });
+  await settle();
+};
+
+const submit = async () => {
+  await act(async () => {
+    host
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await settle();
+};
+
+// Sets the "Custom value?" switch of a block's currency field to Text first.
+const typeCurrency = async (block: number, value: string) => {
+  const box = Array.from(host.querySelectorAll('label')).filter(label =>
+    label.textContent?.includes('Pack Currency ID'),
+  )[block].parentElement!;
+  if (box.querySelector('[data-option="SIX-AAAA"]'))
+    await click(box.querySelector('[data-option="Text"]')!);
+  await type(currencyField(block), value);
+  await settle();
+};
+
+const deferred = () => {
+  let resolve!: (value: unknown) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+};
+
 describe('Pack Info currency per block', () => {
   it.each([
     ['in block order', [0, 1]],
@@ -184,5 +289,279 @@ describe('Pack Info currency per block', () => {
 
     await pick(1, 'FOUR-BBBB');
     expect(errorOf(price(1))).toBe('Maximum 4 decimals allowed');
+  });
+});
+
+describe('Pack Info currency that was not picked in this session', () => {
+  it('shows the packs of a link block with their values and checks them', async () => {
+    await renderLink([linkBlock('KLV', 0.000001)]);
+
+    expect(mockGetPrecision).toHaveBeenCalledWith('KLV');
+    expect(field(amount(0)).value).toBe('1000000');
+    expect(field(price(0)).value).toBe('0.000001');
+    expect(errors()).toEqual([]);
+
+    await type(price(0), '1.1234567');
+    expect(errorOf(price(0))).toBe('Maximum 6 decimals allowed');
+  });
+
+  it('refuses a link price with more decimals than its currency has', async () => {
+    await renderLink([linkBlock('FOUR-BBBB', 0.00001)]);
+
+    await submit();
+
+    expect(errorOf(price(0))).toBe('Maximum 4 decimals allowed');
+    expect(mockParsePackInfo).not.toHaveBeenCalled();
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('sends a link block once its currency is known', async () => {
+    await renderLink([linkBlock('KLV', 0.000001)]);
+
+    await submit();
+
+    expect(errors()).toEqual([]);
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+    expect(mockSubmit.mock.calls[0][0].packInfo).toEqual({
+      KLV: { packs: [{ amount: 1000000, price: 0.000001 }] },
+    });
+  });
+
+  it('shows and sends a link block with a variable pack value', async () => {
+    await renderLink([
+      {
+        currencyId: 'KLV',
+        packType: 1,
+        packs: [
+          { amount: 100, price: 0.5 },
+          { amount: 0, price: 0.25 },
+        ],
+      },
+    ]);
+
+    expect(field(price(0)).value).toBe('0.5');
+    expect(field('packInfo[0].packs[1].price').value).toBe('0.25');
+
+    await submit();
+
+    expect(errors()).toEqual([]);
+    expect(mockSubmit.mock.calls[0][0].packInfo).toEqual({
+      KLV: {
+        packs: [
+          { amount: 100, price: 0.5 },
+          { amount: 101, price: 0.25 },
+        ],
+      },
+    });
+  });
+
+  it('shows both of two link blocks, each on its own currency', async () => {
+    await renderLink([
+      linkBlock('KLV', 0.000001),
+      linkBlock('FOUR-BBBB', 0.0001),
+    ]);
+
+    expect(field(price(0)).value).toBe('0.000001');
+    expect(field(price(1)).value).toBe('0.0001');
+
+    await type(price(0), '1.12345');
+    await type(price(1), '1.12345');
+    expect(errorOf(price(0))).toBeNull();
+    expect(errorOf(price(1))).toBe('Maximum 4 decimals allowed');
+  });
+
+  it('refuses to submit while the currency is still loading', async () => {
+    const lookup = deferred();
+    mockGetPrecision.mockReturnValue(lookup.promise);
+    await renderLink([linkBlock('KLV', 0.000001)]);
+
+    expect(field(price(0))).toBeNull();
+    await submit();
+
+    expect(errors()).toContain(LOADING);
+    expect(mockParsePackInfo).not.toHaveBeenCalled();
+    expect(mockSubmit).not.toHaveBeenCalled();
+
+    await act(async () => lookup.resolve(6));
+    await settle();
+
+    expect(errors()).toEqual([]);
+    expect(field(price(0)).value).toBe('0.000001');
+    await submit();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the request fails', () => Promise.reject(new Error('down'))],
+    ['the asset is unknown', () => Promise.resolve(undefined)],
+    ['the precision is not a number', () => Promise.resolve('6')],
+    ['the precision is NaN', () => Promise.resolve(NaN)],
+    ['the precision is negative', () => Promise.resolve(-1)],
+    ['the precision is fractional', () => Promise.resolve(1.5)],
+    ['the precision is Infinity', () => Promise.resolve(Infinity)],
+  ])('refuses to submit when %s', async (_label, answer) => {
+    mockGetPrecision.mockImplementation(answer);
+    await renderLink([linkBlock('KLV', 0.000001)]);
+
+    expect(errors()).toEqual([FAILED]);
+    expect(field(price(0))).toBeNull();
+
+    await submit();
+
+    expect(errors()).toEqual([FAILED]);
+    expect(mockParsePackInfo).not.toHaveBeenCalled();
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('lets a pick from the list replace a failed lookup', async () => {
+    mockGetPrecision.mockRejectedValue(new Error('down'));
+    await renderLink([linkBlock('KLV', 0.000001)]);
+    expect(errors()).toEqual([FAILED]);
+
+    await pick(0, 'KLV');
+
+    expect(errors()).toEqual([]);
+    expect(field(price(0)).value).toBe('0.000001');
+    await submit();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again for a failed currency when the blocks change', async () => {
+    mockGetPrecision.mockRejectedValueOnce(new Error('down'));
+    await renderLink([linkBlock('KLV', 0.000001)]);
+    expect(errors()).toEqual([FAILED]);
+
+    await addBlock();
+
+    expect(mockGetPrecision).toHaveBeenCalledTimes(2);
+    expect(errors()).toEqual([]);
+    expect(field(price(0)).value).toBe('0.000001');
+  });
+
+  it('holds back the whole form when one of two link blocks fails', async () => {
+    mockGetPrecision.mockImplementation(async (assetId: string) => {
+      if (assetId !== 'KLV') throw new Error('down');
+      return 6;
+    });
+    await renderLink([
+      linkBlock('KLV', 0.000001),
+      linkBlock('FOUR-BBBB', 0.0001),
+    ]);
+
+    expect(field(price(0)).value).toBe('0.000001');
+    expect(field(price(1))).toBeNull();
+
+    await submit();
+
+    expect(errors()).toEqual([FAILED]);
+    expect(mockParsePackInfo).not.toHaveBeenCalled();
+  });
+
+  it('holds back a link currency that is neither listed nor found', async () => {
+    await renderLink([linkBlock('NOPE-XXXX', 0.0001)]);
+
+    expect(errors()).toHaveLength(1);
+    expect(field(price(0))).toBeNull();
+    await submit();
+
+    expect(errors()).toHaveLength(1);
+    expect(mockParsePackInfo).not.toHaveBeenCalled();
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('takes a typed currency that exists', async () => {
+    await renderLink([]);
+    await addBlock();
+    await typeCurrency(0, 'two-cccc');
+
+    expect(mockGetPrecision).toHaveBeenCalledWith('TWO-CCCC');
+    expect(errors()).toEqual([]);
+    await click(host.querySelector('[data-option="Fixed"]')!);
+    await type(price(0), '1.123');
+    expect(errorOf(price(0))).toBe('Maximum 2 decimals allowed');
+    await type(price(0), '1.12');
+    await type(amount(0), '5');
+
+    await submit();
+
+    expect(mockSubmit.mock.calls[0][0].packInfo).toEqual({
+      'TWO-CCCC': { packs: [{ amount: 5, price: 1.12 }] },
+    });
+  });
+
+  it('refuses a typed currency that does not exist', async () => {
+    await renderLink([]);
+    await addBlock();
+    await typeCurrency(0, 'NOPE-XXXX');
+
+    expect(errors()).toEqual([FAILED]);
+    expect(field(price(0))).toBeNull();
+
+    await submit();
+
+    expect(errors()).toEqual([FAILED]);
+    expect(mockParsePackInfo).not.toHaveBeenCalled();
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('keeps a block on its typed currency when an older answer comes late', async () => {
+    const slow = deferred();
+    mockGetPrecision.mockImplementation((assetId: string) =>
+      assetId === 'SLOW-AAAA' ? slow.promise : Promise.resolve(4),
+    );
+    await renderLink([], false);
+    await addBlock();
+    await typeCurrency(0, 'SLOW-AAAA');
+    await typeCurrency(0, 'FOUR-BBBB');
+
+    await act(async () => slow.resolve(6));
+    await settle();
+
+    await type(price(0), '1.12345');
+    expect(errorOf(price(0))).toBe('Maximum 4 decimals allowed');
+  });
+
+  it('asks once for a currency, however often the form renders', async () => {
+    await renderLink([linkBlock('KLV', 0.000001), linkBlock('KLV', 0.000002)]);
+    await type(price(0), '1.1');
+    await type(price(1), '1.2');
+    await addBlock();
+
+    expect(mockGetPrecision).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask for a picked currency', async () => {
+    await setup(1);
+    await pick(0, 'SIX-AAAA');
+    await type(price(0), '1.1');
+
+    expect(mockGetPrecision).not.toHaveBeenCalled();
+    expect(errors()).toEqual([]);
+  });
+
+  it('waits for the typing to stop before it asks', async () => {
+    jest.useFakeTimers();
+    try {
+      mockDebounce.real = true;
+      await renderLink([], false);
+      await addBlock();
+      await typeCurrency(0, 'T');
+      await typeCurrency(0, 'TWO');
+      await typeCurrency(0, 'TWO-CCCC');
+      await act(async () => {
+        jest.advanceTimersByTime(499);
+      });
+      expect(mockGetPrecision).not.toHaveBeenCalled();
+
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      await settle();
+
+      expect(mockGetPrecision.mock.calls).toEqual([['TWO-CCCC']]);
+      expect(field(price(0))).not.toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

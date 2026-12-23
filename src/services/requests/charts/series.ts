@@ -60,20 +60,24 @@ const EMPTY_STATS: Record<StatField, number> = {
 /**
  * Joins the two routes on the UTC day both key their buckets by. A day the
  * count route omits is a quiet day and plots as 0. Days before the first stat
- * bucket are cut rather than drawn as zeros.
+ * bucket are cut rather than drawn as zeros. `now` is when the older answer
+ * was fetched and `newest` when the newer one was.
  */
 export const buildDays = (
   stats: IChartStatsDay[] | undefined,
   counts: IDayCount[] | undefined,
   period: number,
   now: number,
+  newest = now,
 ): IChartDay[] => {
   const statsByDay = new Map((stats ?? []).map(day => [day.date, day]));
   const countByDay = new Map(
     (counts ?? []).map(day => [day.key, day.doc_count]),
   );
 
-  let days = periodDays(period, now);
+  // An answer fetched a UTC day later never asked for the oldest day.
+  const asked = lastCompleteDay(newest) - period * DAY_MS;
+  let days = periodDays(period, now).filter(day => day > asked);
   if (stats) {
     const first = days.findIndex(day => statsByDay.has(day));
     days = first === -1 ? [] : days.slice(first);

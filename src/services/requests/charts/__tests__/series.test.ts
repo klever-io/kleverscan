@@ -139,6 +139,21 @@ describe('buildDays', () => {
     expect(sumOf(days, 'totalMinted')).toBe(30);
   });
 
+  it('drops the oldest day when the newer answer came a UTC day later', () => {
+    const counts = [{ key: TODAY - DAY_MS, doc_count: 4 }];
+    const days = buildDays(undefined, counts, 3, NOW, NOW + DAY_MS);
+    // The newer answer asked for the three days up to TODAY, not for day -3.
+    expect(days.map(day => day.day)).toEqual([
+      TODAY - 2 * DAY_MS,
+      TODAY - DAY_MS,
+    ]);
+  });
+
+  it('keeps the whole period when both answers came on the same UTC day', () => {
+    const later = NOW + 60 * 60 * 1000;
+    expect(buildDays(undefined, [], 3, NOW, later)).toHaveLength(3);
+  });
+
   it('leaves its inputs in the order it received them', () => {
     const counts = [
       { key: TODAY - DAY_MS, doc_count: 1 },

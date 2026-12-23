@@ -10,14 +10,19 @@ const sources = [
 
 describe('charts page locale keys', () => {
   it.each(sources)(
-    '%s asks for keys that exist in %s.json',
+    '%s asks for keys that exist in %s.json of both locales',
     (file, namespace) => {
       const { keys } = readKeys(file, namespace);
       // Guards the scrape itself: matching nothing would pass every check.
       expect(keys.length).toBeGreaterThan(0);
 
-      const bundle = bundleFor('en', namespace);
-      expect(keys.filter(key => !present(bundle, key))).toEqual([]);
+      for (const locale of ['en', 'pt-BR']) {
+        const bundle = bundleFor(locale, namespace);
+        expect([locale, keys.filter(key => !present(bundle, key))]).toEqual([
+          locale,
+          [],
+        ]);
+      }
     },
   );
 

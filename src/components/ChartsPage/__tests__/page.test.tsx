@@ -156,12 +156,17 @@ import SeriesChart from '../SeriesChart';
 const statsCall = blockStatsByDayCall as jest.Mock;
 const countsCall = transactionsByDayCall as jest.Mock;
 
-const YESTERDAY = lastCompleteDay(Date.now());
+// A pinned clock: the real one could cross UTC midnight during a run.
+const NOON = Date.UTC(2026, 0, 15, 12);
+let now = NOON;
+const today = () => lastCompleteDay(now) + DAY_MS;
 
+// Both routes answer with the day in progress first; its partial figures
+// must never reach the page.
 const statsFor = (days: number) =>
-  Array.from({ length: days }, (_, back) => ({
-    date: YESTERDAY - back * DAY_MS,
-    totalMinted: 2_000_000,
+  Array.from({ length: days + 1 }, (_, back) => ({
+    date: today() - back * DAY_MS,
+    totalMinted: back === 0 ? 777_000_000 : 2_000_000,
     totalBurned: 1_000_000,
     totalBlockRewards: 0,
     totalTxRewards: 0,
@@ -170,9 +175,9 @@ const statsFor = (days: number) =>
   }));
 
 const countsFor = (days: number) =>
-  Array.from({ length: days }, (_, back) => ({
-    key: YESTERDAY - back * DAY_MS,
-    doc_count: 10,
+  Array.from({ length: days + 1 }, (_, back) => ({
+    key: today() - back * DAY_MS,
+    doc_count: back === 0 ? 999 : 10,
   }));
 
 let resize: ((width: number) => void) | undefined;
@@ -190,6 +195,8 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  now = NOON;
+  jest.spyOn(Date, 'now').mockImplementation(() => now);
   mockRouter.query = {};
   mockRouter.replace.mockReset();
   statsCall.mockReset();
@@ -197,6 +204,8 @@ beforeEach(() => {
   statsCall.mockImplementation(async (period: number) => statsFor(period));
   countsCall.mockImplementation(async (period: number) => countsFor(period));
 });
+
+afterEach(() => jest.restoreAllMocks());
 
 const wrap = (ui: React.ReactElement) =>
   render(
@@ -476,6 +485,64 @@ describe('the charts page', () => {
     expect(
       screen.getByTestId('charts-tile-transactions').textContent,
     ).not.toMatch(/\d\d/);
+  });
+
+  it('keeps a cached period drawn over its own days when its refetch fails', async () => {
+    const client = new QueryClient();
+    const page = () => (
+      <QueryClientProvider client={client}>
+        <ThemeProvider theme={theme}>
+          <ChartsPage />
+        </ThemeProvider>
+      </QueryClientProvider>
+    );
+    const view = render(page());
+    await settle();
+
+    // Five minutes into the next UTC day, with both routes down.
+    now = NOON + 12 * 60 * 60 * 1000 + 5 * 60 * 1000;
+    statsCall.mockRejectedValue(new Error('down'));
+    countsCall.mockRejectedValue(new Error('down'));
+    mockRouter.query = { period: '7' };
+    view.rerender(page());
+    await settle();
+    expect(screen.getAllByRole('alert')).toHaveLength(4);
+    mockRouter.query = {};
+    view.rerender(page());
+    await waitFor(() => expect(statsCall).toHaveBeenCalledTimes(3));
+    await settle();
+
+    // The stale answer stays on screen; its failed refetch is not an error.
+    expect(screen.queryAllByRole('alert')).toHaveLength(0);
+    expect(
+      screen.getAllByTestId('plot').map(plot => plot.dataset.points),
+    ).toEqual(['30', '30', '30', '30']);
+    // Yesterday was still in progress when this answer was fetched.
+    const tile = screen.getByTestId('charts-tile-transactions').textContent;
+    expect(tile).toContain('300');
+    expect(tile).not.toContain('999');
+    expect(card('transactions').textContent).toContain(
+      'charts:Series.Transactions10',
+    );
+  });
+
+  it('plots only the days both answers cover when one came a UTC day later', async () => {
+    countsCall.mockRejectedValueOnce(new Error('down'));
+    wrap(<ChartsPage />);
+    await settle();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+
+    now = NOON + 12 * 60 * 60 * 1000 + 5 * 60 * 1000;
+    fireEvent.click(screen.getByText('charts:Retry'));
+    await waitFor(() => expect(screen.getAllByTestId('plot')).toHaveLength(4));
+
+    // The statistics end a day earlier, the counts start a day later.
+    expect(
+      screen.getAllByTestId('plot').map(plot => plot.dataset.points),
+    ).toEqual(['29', '29', '29', '29']);
+    expect(
+      screen.getByTestId('charts-tile-transactions').textContent,
+    ).toContain('290');
   });
 
   it('keeps the loading shape while the browser is offline', async () => {

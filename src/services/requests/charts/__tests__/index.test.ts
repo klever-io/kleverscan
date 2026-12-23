@@ -31,6 +31,14 @@ describe('blockStatsByDayCall', () => {
     });
   });
 
+  it('accepts a day whose fields are all zero', async () => {
+    const quiet = Object.fromEntries(
+      Object.keys(DAY).map(field => [field, field === 'date' ? DAY.date : 0]),
+    );
+    mockedGet.mockResolvedValue({ data: { block_stats_by_day: [quiet] } });
+    await expect(blockStatsByDayCall(30)).resolves.toEqual([quiet]);
+  });
+
   it('throws on an error answer, so the card can show it', async () => {
     mockedGet.mockResolvedValue({ data: null, error: 'boom' });
     await expect(blockStatsByDayCall(30)).rejects.toThrow('boom');
@@ -117,6 +125,12 @@ describe('transactionsByDayCall', () => {
   ])('refuses %s', async (_name, answer) => {
     mockedGet.mockResolvedValue(answer);
     await expect(transactionsByDayCall(30)).rejects.toThrow('unreadable');
+  });
+
+  it('accepts a count of zero', async () => {
+    const days = [{ key: DAY.date, doc_count: 0 }];
+    mockedGet.mockResolvedValue({ data: { number_by_day: days } });
+    await expect(transactionsByDayCall(30)).resolves.toEqual(days);
   });
 
   it('accepts an empty list: every day was quiet', async () => {

@@ -45,10 +45,23 @@ export const useChartsData = (period: Period): IChartsData => {
     ...options,
   });
 
+  // The window ends where the older answer does: an answer from before UTC
+  // midnight still holds that day as a partial one.
+  const fetched = [stats, transactions]
+    .filter(query => query.data !== undefined)
+    .map(query => query.dataUpdatedAt);
+  const oldest = fetched.length ? Math.min(...fetched) : 0;
+  const newest = fetched.length ? Math.max(...fetched) : 0;
   const days = useMemo(
-    () => buildDays(stats.data, transactions.data, period, Date.now()),
-    // Read the clock again whenever an answer lands, not on every render.
-    [stats.data, transactions.data, period],
+    () =>
+      buildDays(
+        stats.data,
+        transactions.data,
+        period,
+        oldest || Date.now(),
+        newest || Date.now(),
+      ),
+    [stats.data, transactions.data, period, oldest, newest],
   );
 
   return {

@@ -284,6 +284,13 @@ describe('ChartsSummary', () => {
     expect(card).not.toHaveTextContent(/per day|of minted|KLV\d/);
   });
 
+  it('shows no figure when the period holds no day', () => {
+    summary('ready', 'ready', []);
+    const card = screen.getByTestId('charts-summary');
+    expect(card.textContent?.match(/--/g)).toHaveLength(4);
+    expect(card).not.toHaveTextContent(/per day|of minted|\d KLV/);
+  });
+
   it('stays while one source is still loading and the other failed', () => {
     summary('loading', 'error', []);
     expect(screen.getByTestId('charts-summary')).toBeInTheDocument();

@@ -3,7 +3,9 @@
 // Every request is stubbed: the page asks two routes per period, and the
 // testnet proxy this suite runs against in CI rate-limits tightly.
 const DAY = 24 * 60 * 60 * 1000;
-const TODAY = Math.floor(Date.now() / DAY) * DAY;
+// A pinned clock: the real one could cross UTC midnight during a run.
+const NOW = Date.UTC(2026, 0, 15, 12);
+const TODAY = Math.floor(NOW / DAY) * DAY;
 
 const stats = (days: number) => ({
   data: {
@@ -32,6 +34,7 @@ const counts = (days: number) => ({
 });
 
 const stub = () => {
+  cy.clock(NOW, ['Date']);
   cy.intercept('GET', '**/block/statistics-by-day/*', request => {
     const days = Number(request.url.split('/').pop());
     request.reply(stats(days));
@@ -96,6 +99,7 @@ describe('Charts Page', () => {
 
   it('says a chart failed to load and recovers on retry', () => {
     let fail = true;
+    cy.clock(NOW, ['Date']);
     cy.intercept('GET', '**/block/statistics-by-day/*', request => {
       if (fail) request.reply({ statusCode: 500, body: { error: 'down' } });
       else request.reply(stats(30));

@@ -139,6 +139,11 @@ jest.mock('@klever/connect', () => ({
 }));
 
 import { ContractWriteTab } from '../ContractWrite';
+import {
+  BYTES_ERROR,
+  BYTES_HINT,
+  BYTES_PLACEHOLDER,
+} from '@/components/TransactionForms/CustomForms/SmartContract/bytesArgument';
 
 const mockBuildTransaction = buildTransaction as jest.Mock;
 const mockGetPrecision = getPrecision as jest.Mock;
@@ -238,5 +243,148 @@ describe('ContractWriteTab', () => {
 
     expect(decodedMetadata).toBe('setConfig@2a@4b4c56');
     expect(toast.success).toHaveBeenCalledWith('Transaction sent successfully');
+  });
+});
+
+describe('ContractWriteTab bytes arguments', () => {
+  const openEndpoint = (inputs: { name: string; type: string }[]) => {
+    const contractInfo = buildContractInfo({
+      name: 'TestContract',
+      constructor: { inputs: [], outputs: [] },
+      endpoints: [
+        { name: 'setData', mutability: 'mutable', inputs, outputs: [] },
+      ],
+      types: {},
+    });
+    renderWithTheme(
+      <ContractWriteTab
+        contractAddress={contractInfo.contractAddress}
+        contractInfo={contractInfo}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /setData/i }));
+  };
+
+  const write = () =>
+    fireEvent.click(screen.getByRole('button', { name: 'Write' }));
+
+  const sentMetadata = async () => {
+    await waitFor(() => {
+      expect(mockBuildTransaction).toHaveBeenCalled();
+    });
+    const [, metadata] = mockBuildTransaction.mock.calls[0];
+    return Buffer.from(metadata[0], 'base64').toString('utf-8');
+  };
+
+  // Lets a send that should not happen reach the wallet before the check.
+  const flush = async () => {
+    for (let i = 0; i < 5; i++) {
+      await React.act(async () => {
+        await Promise.resolve();
+      });
+    }
+  };
+
+  it.each([
+    ['bytes', 'hello'],
+    ['Option<bytes>', 'hello'],
+    ['bytes', '0x123'],
+    ['bytes', '0xzz'],
+  ])('refuses %s holding %s', async (type, value) => {
+    openEndpoint([{ name: 'data', type }]);
+    fireEvent.change(screen.getByPlaceholderText(BYTES_PLACEHOLDER), {
+      target: { value },
+    });
+
+    const input = screen.getByPlaceholderText(BYTES_PLACEHOLDER);
+    expect(input.parentElement?.textContent).toContain(BYTES_ERROR);
+
+    write();
+    await flush();
+
+    expect(mockBuildTransaction).not.toHaveBeenCalled();
+    expect(mockWallet.signTransaction).not.toHaveBeenCalled();
+    expect(mockWallet.broadcastTransactions).not.toHaveBeenCalled();
+    expect(input.parentElement?.textContent).toContain(BYTES_ERROR);
+    expect(toast.error).toHaveBeenCalledWith(`${BYTES_ERROR} (data)`);
+    expect(screen.getByRole('button', { name: 'Write' })).toBeEnabled();
+  });
+
+  it.each([
+    ['with 0x', '0x68656c6c6f'],
+    ['without 0x', '68656c6c6f'],
+  ])('sends the real bytes of hex %s', async (_label, value) => {
+    openEndpoint([{ name: 'data', type: 'bytes' }]);
+    const input = screen.getByPlaceholderText(BYTES_PLACEHOLDER);
+    fireEvent.change(input, { target: { value } });
+    expect(input.parentElement?.textContent).not.toContain(BYTES_ERROR);
+
+    write();
+
+    expect(await sentMetadata()).toBe('setData@68656c6c6f');
+    expect(mockWallet.signTransaction).toHaveBeenCalled();
+  });
+
+  it('sends the real bytes of an Option<bytes>', async () => {
+    openEndpoint([{ name: 'data', type: 'Option<bytes>' }]);
+    fireEvent.change(screen.getByPlaceholderText(BYTES_PLACEHOLDER), {
+      target: { value: '0x68656c6c6f' },
+    });
+
+    write();
+
+    expect(await sentMetadata()).toBe('setData@010000000568656c6c6f');
+  });
+
+  it('still sends plain text in an argument that is not bytes', async () => {
+    openEndpoint([{ name: 'note', type: 'ManagedBuffer' }]);
+    fireEvent.change(screen.getByPlaceholderText('ManagedBuffer'), {
+      target: { value: 'hello' },
+    });
+    expect(screen.queryByText(BYTES_ERROR)).toBeNull();
+
+    write();
+
+    expect(await sentMetadata()).toBe('setData@68656c6c6f');
+  });
+
+  it('refuses the whole send when one of several arguments is bad bytes', async () => {
+    openEndpoint([
+      { name: 'note', type: 'ManagedBuffer' },
+      { name: 'data', type: 'bytes' },
+    ]);
+    fireEvent.change(screen.getByPlaceholderText('ManagedBuffer'), {
+      target: { value: 'hello' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(BYTES_PLACEHOLDER), {
+      target: { value: 'hello' },
+    });
+
+    write();
+    await flush();
+
+    expect(mockBuildTransaction).not.toHaveBeenCalled();
+    expect(mockWallet.signTransaction).not.toHaveBeenCalled();
+  });
+
+  it('shows the hint on bytes arguments only', () => {
+    openEndpoint([
+      { name: 'data', type: 'bytes' },
+      { name: 'maybe', type: 'Option<bytes>' },
+      { name: 'note', type: 'ManagedBuffer' },
+      { name: 'amount', type: 'u64' },
+    ]);
+
+    const bytesInputs = screen.getAllByPlaceholderText(BYTES_PLACEHOLDER);
+    expect(bytesInputs).toHaveLength(2);
+    bytesInputs.forEach(input =>
+      expect(input.parentElement?.textContent).toContain(BYTES_HINT),
+    );
+    expect(screen.getAllByText(BYTES_HINT)).toHaveLength(2);
+    ['ManagedBuffer', 'u64'].forEach(placeholder =>
+      expect(
+        screen.getByPlaceholderText(placeholder).parentElement?.textContent,
+      ).not.toContain(BYTES_HINT),
+    );
   });
 });

@@ -1,4 +1,11 @@
 import { parseArgument } from '@/components/TransactionForms/CustomForms/SmartContract';
+import {
+  BYTES_ERROR,
+  BYTES_HINT,
+  BYTES_PLACEHOLDER,
+  isBytesArgument,
+  validateBytes,
+} from '@/components/TransactionForms/CustomForms/SmartContract/bytesArgument';
 import { useExtension } from '@/contexts/extension';
 import { ABI, ABIType } from '@/types/contracts';
 import { ContractInfo } from '@/types/smart-contract';
@@ -154,6 +161,9 @@ function WriteEndpointCard({
   const hasPayable =
     endpoint.payableInTokens && endpoint.payableInTokens.length > 0;
 
+  const hasBytesError = (input: EndpointInput): boolean =>
+    isBytesArgument(input.type) && validateBytes(args[input.name]) !== true;
+
   const handleWrite = async () => {
     setLoading(true);
     setTxHash(null);
@@ -175,6 +185,14 @@ function WriteEndpointCard({
             args: missingInputs.map(i => i.name).join(', '),
             defaultValue: 'Missing required arguments: {{args}}',
           }),
+        );
+      }
+
+      const badBytes = endpoint.inputs.filter(hasBytesError);
+      if (badBytes.length > 0) {
+        // Names last: the error mapper capitalises the first letter.
+        throw new Error(
+          `${BYTES_ERROR} (${badBytes.map(i => i.name).join(', ')})`,
         );
       }
 
@@ -263,20 +281,29 @@ function WriteEndpointCard({
             />
           )}
 
-          {endpoint.inputs.map(input => (
-            <InputGroup key={input.name}>
-              <InputLabel>
-                {input.name} <span>({input.type})</span>
-              </InputLabel>
-              <InputField
-                placeholder={input.type}
-                value={args[input.name] || ''}
-                onChange={e =>
-                  setArgs(prev => ({ ...prev, [input.name]: e.target.value }))
-                }
-              />
-            </InputGroup>
-          ))}
+          {endpoint.inputs.map(input => {
+            const isBytes = isBytesArgument(input.type);
+            return (
+              <InputGroup key={input.name}>
+                <InputLabel>
+                  {input.name} <span>({input.type})</span>
+                </InputLabel>
+                <InputField
+                  placeholder={isBytes ? BYTES_PLACEHOLDER : input.type}
+                  value={args[input.name] || ''}
+                  onChange={e =>
+                    setArgs(prev => ({ ...prev, [input.name]: e.target.value }))
+                  }
+                />
+                {isBytes && !hasBytesError(input) && (
+                  <ResultLabel>{BYTES_HINT}</ResultLabel>
+                )}
+                {hasBytesError(input) && (
+                  <ResultBox isError>{BYTES_ERROR}</ResultBox>
+                )}
+              </InputGroup>
+            );
+          })}
 
           {hasPayable && (
             <CallValueSection>

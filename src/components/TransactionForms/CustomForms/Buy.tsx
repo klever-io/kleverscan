@@ -17,8 +17,17 @@ type FormData = {
   buyType: number;
   id: string;
   currencyId: string;
-  currencyAmount: number;
+  currencyAmount?: number;
   amount: number;
+};
+
+// The form below asks this to show the input and submit asks it again, so
+// the currency amount of a buy that shows no input for it is not sent.
+const showsCurrencyAmount = (buyType: unknown): boolean =>
+  !buyType && isKVMAvailable(getNetwork());
+
+const dropHiddenFields = (data: FormData): void => {
+  if (!showsCurrencyAmount(data.buyType)) delete data.currencyAmount;
 };
 
 const parseBuy = (data: FormData) => {
@@ -36,9 +45,9 @@ const Buy: React.FC<PropsWithChildren<IContractProps>> = ({
   const id = watch('id');
   const { setSelectedRoyaltiesFees } = useMulticontract();
   const [ITOFixedFee, setITOFixedFee] = useState(0);
-  const network = getNetwork();
 
   const onSubmit = async (data: FormData) => {
+    dropHiddenFields(data);
     parseBuy(data);
     await handleFormSubmit(data);
   };
@@ -91,7 +100,7 @@ const Buy: React.FC<PropsWithChildren<IContractProps>> = ({
           type="number"
           required
         />
-        {!buyType && isKVMAvailable(network) && (
+        {showsCurrencyAmount(buyType) && (
           <FormInput
             name="currencyAmount"
             title={'Currency Amount'}

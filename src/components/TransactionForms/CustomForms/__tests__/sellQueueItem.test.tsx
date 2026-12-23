@@ -19,6 +19,7 @@ jest.mock('@/contexts/contract/multicontract', () => ({
   useMulticontract: () => ({
     isMultiContract: false,
     queue: mockQueue,
+    selectedId: 1,
     setSelectedRoyaltiesFees: mockSetRoyalties,
   }),
 }));

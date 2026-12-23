@@ -10,8 +10,20 @@ import { FormBody, FormSection } from '../styles';
 type FormData = {
   withdrawType: number;
   kda: string;
-  amount: number;
+  amount?: number;
   currencyID: string;
+  currencyId?: string;
+};
+
+// The form below asks this to show the pool inputs and submit asks it again,
+// so the amount and currency of a withdraw that shows no input are not sent.
+const showsPoolFields = (withdrawType: unknown): boolean => withdrawType === 1;
+
+const dropHiddenFields = (data: FormData): void => {
+  if (!showsPoolFields(data.withdrawType)) {
+    delete data.amount;
+    delete data.currencyId;
+  }
 };
 
 const Withdraw: React.FC<PropsWithChildren<IContractProps>> = ({
@@ -22,6 +34,7 @@ const Withdraw: React.FC<PropsWithChildren<IContractProps>> = ({
   const withdrawType: number = watch('withdrawType');
 
   const onSubmit = async (data: FormData) => {
+    dropHiddenFields(data);
     await handleFormSubmit(data);
   };
 
@@ -40,7 +53,7 @@ const Withdraw: React.FC<PropsWithChildren<IContractProps>> = ({
       {(withdrawType === 0 || withdrawType === 1) && (
         <>
           <KDASelect withdrawType={withdrawType} />
-          {withdrawType === 1 && (
+          {showsPoolFields(withdrawType) && (
             <FormSection>
               <FormInput
                 name="amount"

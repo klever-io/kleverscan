@@ -12,6 +12,7 @@ type ICreateAsset = Record<string, any>;
 import { useFormContext } from 'react-hook-form';
 import { ISectionProps } from '..';
 import { assetsTooltip as tooltip } from '../../utils/tooltips';
+import { showsInitialSupply, showsPrecision } from '../hiddenFields';
 import { GenericInfoContainer } from '../styles';
 
 export const BasicInfoSection: React.FC<PropsWithChildren<ISectionProps>> = ({
@@ -96,7 +97,7 @@ export const BasicInfoSection: React.FC<PropsWithChildren<ISectionProps>> = ({
         required
         dynamicInitialValue={walletAddress}
       />
-      {!isNFT && (
+      {showsPrecision({ isNFT }) && (
         <FormInput
           name="precision"
           title="Precision"
@@ -105,7 +106,7 @@ export const BasicInfoSection: React.FC<PropsWithChildren<ISectionProps>> = ({
           required
         />
       )}
-      {isFungible && (
+      {showsInitialSupply({ isFungible }) && (
         <FormInput
           name="initialSupply"
           title="Initial Supply"

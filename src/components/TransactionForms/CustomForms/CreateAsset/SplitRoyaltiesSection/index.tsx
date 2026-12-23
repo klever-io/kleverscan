@@ -16,6 +16,7 @@ import {
 import { ButtonContainer } from '../../../styles';
 import { percentageProps, removeWrapper } from '../../utils';
 import { assetsTooltip as tooltip } from '../../utils/tooltips';
+import { showsMarketRoyalties, showsTransferPercentage } from '../hiddenFields';
 
 export const SplitRoyaltiesSection: React.FC<
   PropsWithChildren<ISectionProps>
@@ -54,7 +55,7 @@ export const SplitRoyaltiesSection: React.FC<
             tooltip={tooltip.royalties.splitRoyalties.address}
             required
           />
-          {isFungible && (
+          {showsTransferPercentage({ isFungible }) && (
             <FormInput
               name={`royalties.splitRoyalties[${index}].percentTransferPercentage`}
               title={`Percentage over Transfer Percentage`}
@@ -65,7 +66,7 @@ export const SplitRoyaltiesSection: React.FC<
               {...percentageProps}
             />
           )}
-          {!isFungible && (
+          {showsMarketRoyalties({ isFungible }) && (
             <FormInput
               name={`royalties.splitRoyalties[${index}].percentTransferFixed`}
               title={`Percentage over Transfer Fixed`}
@@ -74,7 +75,7 @@ export const SplitRoyaltiesSection: React.FC<
               {...percentageProps}
             />
           )}
-          {!isFungible && (
+          {showsMarketRoyalties({ isFungible }) && (
             <FormInput
               name={`royalties.splitRoyalties[${index}].percentMarketPercentage`}
               title={`Percentage over Market Percentage`}
@@ -82,7 +83,7 @@ export const SplitRoyaltiesSection: React.FC<
               {...percentageProps}
             />
           )}
-          {!isFungible && (
+          {showsMarketRoyalties({ isFungible }) && (
             <FormInput
               name={`royalties.splitRoyalties[${index}].percentMarketFixed`}
               title={`Percentage over Market Fixed`}

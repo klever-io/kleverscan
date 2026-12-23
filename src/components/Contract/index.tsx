@@ -19,6 +19,7 @@ import { InlineLoader } from '../Loader';
 import { Loader } from '../Loader/styles';
 import ConfirmPayload from '../Modals/ConfirmPayload';
 import { RenderContract } from '../TransactionForms/CustomForms';
+import { FormElementIdContext } from '../TransactionForms/KDASelect/formElement';
 import Select from './Select';
 import {
   ActionButton,
@@ -268,10 +269,12 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
         {payload && <ConfirmPayload />}
         {txHash && <HashComponent {...hashProps} />}
 
-        <RenderContract
-          contractName={currentContract?.contractType}
-          contractProps={formProps}
-        />
+        <FormElementIdContext.Provider value={elementId}>
+          <RenderContract
+            contractName={currentContract?.contractType}
+            contractProps={formProps}
+          />
+        </FormElementIdContext.Provider>
 
         <FormActions>
           <ActionButton type="button" onClick={handleClear}>

@@ -67,9 +67,9 @@ interface IMulticontract {
   setShowMultiContracts: React.Dispatch<React.SetStateAction<boolean>>;
   setSelectedContractAndQuery: (contractType: string) => void;
   setMetadata: (metadata: string) => void;
-  setCollection: (collection?: ICollectionList) => void;
+  setCollection: (collection?: ICollectionList, elementId?: number) => void;
   setSelectedRoyaltiesFees: (amount: number) => void;
-  setCollectionAssetId: (id: number) => void;
+  setCollectionAssetId: (id: number, elementId?: number) => void;
   setKdaFeeAsset: React.Dispatch<React.SetStateAction<ICollectionList | null>>;
   processFeesMsgs: () => IFeesMsgs;
   getEstimatedFees: () => IEstimatedFees;
@@ -165,6 +165,7 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
     if (contractType === undefined) return;
 
     const newQueue = [...queue];
+    if (!newQueue[parsedIndex]) return;
 
     newQueue[parsedIndex].contractType = contractType;
     newQueue[parsedIndex].contractName = ContractsIndex[getType(contractType)];
@@ -211,26 +212,38 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
 
   const setMetadata = (metadata: string) => {
     const newQueue = [...queue];
+    if (!newQueue[parsedIndex]) return;
 
     newQueue[parsedIndex].metadata = metadata;
 
     setQueue(newQueue);
   };
 
-  const setCollection = (collection?: ICollectionList) => {
+  // An asset picker names the item of its own form: every queue form stays
+  // mounted. Any other caller gets the selected item.
+  const itemOf = (items: IQueue[], elementId?: number): IQueue | undefined =>
+    elementId === undefined
+      ? items[parsedIndex]
+      : items.find(item => item.elementId === elementId);
+
+  const setCollection = (collection?: ICollectionList, elementId?: number) => {
     const newQueue = [...queue];
-    newQueue[parsedIndex].collection = collection;
+    const item = itemOf(newQueue, elementId);
+    if (!item) return;
+
+    item.collection = collection;
     setQueue(newQueue);
   };
 
-  const setCollectionAssetId = (id: number) => {
+  const setCollectionAssetId = (id: number, elementId?: number) => {
     if (queue.length === 0) return;
 
     if (id === undefined) return;
 
     const newQueue = [...queue];
-    if (newQueue[parsedIndex]) {
-      newQueue[parsedIndex]['collectionAssetId'] = id;
+    const item = itemOf(newQueue, elementId);
+    if (item) {
+      item.collectionAssetId = id;
     }
     setQueue(newQueue);
   };
@@ -274,7 +287,7 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
 
       setQueue(newItems);
       if (contractIndex === selectedId) {
-        setSelectedId(queue[newItems.length - 1].elementId);
+        setSelectedId(newItems[newItems.length - 1].elementId);
       }
     }
   };

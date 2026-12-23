@@ -56,26 +56,6 @@ export const ProgressContent = styled.div`
 
   border-radius: 0.25rem;
 `;
-export const CardContainer = styled.section`
-  margin: 1.5rem 0;
-
-  display: flex;
-
-  flex-direction: row;
-
-  gap: 0.75rem;
-  font-family: Rubik;
-  font-family: Rubik;
-  font-style: normal;
-  font-weight: normal;
-  font-size: 14px;
-  line-height: 24px;
-
-  @media (max-width: ${props => props.theme.breakpoints.mobile}) {
-    flex-direction: column;
-  }
-`;
-
 export const Card = styled.div`
   width: 100%;
   padding: 1.5rem;

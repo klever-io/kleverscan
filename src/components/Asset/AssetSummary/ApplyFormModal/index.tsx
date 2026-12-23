@@ -30,6 +30,7 @@ import { useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Toolbar } from './Toolbar';
 import { mapTransactionError } from '@/utils/transactionError';
+import { toastIfMultisigPaymentPending } from '@/utils/multisign/toast';
 import { KLV_PRECISION } from '@/utils/globalVariables';
 import { formatAmount } from '@/utils/formatFunctions';
 import { InfoIcon } from '@/components/MultsignComponent/styles';
@@ -170,6 +171,7 @@ export const ApplyFormModal: React.FC<
       refetchAssetInfo();
       closeModal();
     } catch (error) {
+      if (toastIfMultisigPaymentPending(error)) return;
       console.error(error);
       toast.error(mapTransactionError(error));
     } finally {

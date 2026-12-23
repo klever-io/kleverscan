@@ -173,13 +173,13 @@ export const proposalsMap: IProposalsMap = {
     precision: 0,
     unit: 'Epochs',
   },
-  KAppFeeDeposit: {
-    message: 'KApp Fee for Deposit',
+  KAppFeeITOTrigger: {
+    message: 'KApp Fee for ITO Trigger',
     precision: KLV_PRECISION,
     unit: 'KLV',
   },
-  KAppFeeITOTrigger: {
-    message: 'KApp Fee for ITO Trigger',
+  KAppFeeDeposit: {
+    message: 'KApp Fee for Deposit',
     precision: KLV_PRECISION,
     unit: 'KLV',
   },

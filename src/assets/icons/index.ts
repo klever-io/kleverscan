@@ -1,5 +1,4 @@
 import AppGalery from './app-gallery.svg';
-import Apple from './apple.svg';
 import ArrowPink from './arrow-down-pink.svg';
 import ArrowDownSquare from './arrow-down-square.svg';
 import ArrowDown from './arrow-down.svg';
@@ -9,7 +8,6 @@ import ArrowRight from './arrow-right.svg';
 import ArrowGreen from './arrow-up-green.svg';
 import ArrowUpRightSquare from './arrow-up-right-square.svg';
 import ArrowUpSquare from './arrow-up-square.svg';
-import Arrow from './arrow.svg';
 import Calendar from './calendar.svg';
 import Category from './category.svg';
 import Certified from './Certified.svg';
@@ -55,7 +53,6 @@ import WizardTxSuccess from './wizard-tx-success.svg';
 import ArrowDownHide from './arrow-down-hide.svg';
 
 export {
-  Arrow,
   ArrowDownSquare,
   Category,
   Graph,
@@ -98,7 +95,6 @@ export {
   PlusSquare,
   LaunchPadPlus,
   Currency,
-  Apple,
   GooglePlay,
   AppGalery,
   QRCode,

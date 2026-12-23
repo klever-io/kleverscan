@@ -2,6 +2,8 @@ import {
   canBroadcastMultisign,
   hasSignatures,
   hasSignerSignature,
+  isAlreadySignedError,
+  isMultisigPendingError,
   mergeCosignature,
   MULTISIGN_GENERIC_ERROR,
   MULTISIGN_STALE_NONCE_ERROR,
@@ -11,6 +13,38 @@ import {
   shouldSignMultisignTx,
   signedWeight,
 } from '.';
+
+describe('isMultisigPendingError', () => {
+  it.each([
+    new Error('MULTISIG_PENDING'),
+    new Error('Failed to sign transaction: MULTISIG_PENDING'),
+    'MULTISIG_PENDING',
+  ])('recognises %s', error => {
+    expect(isMultisigPendingError(error)).toBe(true);
+  });
+
+  it.each([
+    new Error('Failed to sign transaction: Unknown error'),
+    new Error('MULTISIG_PENDING could not be delivered'),
+    new Error('NOT_MULTISIG_PENDING'),
+    undefined,
+    null,
+    {},
+  ])('does not take %s for it', error => {
+    expect(isMultisigPendingError(error)).toBe(false);
+  });
+});
+
+describe('isAlreadySignedError', () => {
+  it('recognises only the duplicate answer of the service', () => {
+    expect(
+      isAlreadySignedError('address has already signed this transaction'),
+    ).toBe(true);
+    expect(isAlreadySignedError('invalid signature')).toBe(false);
+    expect(isAlreadySignedError('')).toBe(false);
+    expect(isAlreadySignedError(undefined)).toBe(false);
+  });
+});
 
 describe('normalizeMultisignTx', () => {
   it('reads the lowercase key the fixed API sends', () => {

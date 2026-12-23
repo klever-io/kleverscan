@@ -4,7 +4,7 @@
   "private": true,
   "license": "GPL-3.0-only",
   "engines": {
-    "node": ">=20.19"
+    "node": "^20.19 || >=22.12"
   },
   "scripts": {
     "dev": "next dev",

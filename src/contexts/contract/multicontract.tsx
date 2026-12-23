@@ -13,6 +13,7 @@ import { useQuery } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { useMobile } from '../mobile';
 import { useFees } from './fees';
+import { initialFormValues } from './initialFormValues';
 
 export interface IQueue {
   elementId: number;
@@ -273,9 +274,9 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
   const resetForms = (defaultValues?: any, contractType?: string) => {
     const contractPropsWithIndex: IContract = {
       elementId: 0,
-      defaultValues: JSON.parse(
-        (router.query?.contractDetails as string) ||
-          JSON.stringify(defaultValues || {}),
+      defaultValues: initialFormValues(
+        defaultValues,
+        router.query?.contractDetails,
       ),
     };
 

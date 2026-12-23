@@ -15,6 +15,7 @@ import {
   INodeAccountResponse,
   Service,
 } from '@/types/index';
+import { cleanPayload } from '@/utils/cleanPayload';
 import { mapTransactionError } from '@/utils/transactionError';
 import { contractOptions as allContractOptions } from '@/utils/contracts';
 import { KLV_PRECISION } from '@/utils/globalVariables';
@@ -548,11 +549,14 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
 
     let payload;
     try {
-      payload = JSON.parse(
-        JSON.stringify(parseKda(contractValues, contractType)),
+      // Cleaned before the scaling, which turns an empty number into 0, and
+      // after it, which turns a key that is not there into NaN.
+      payload = cleanPayload(
+        JSON.parse(JSON.stringify(parseKda(contractValues, contractType))),
       );
 
       await precisionParse(payload, contractType);
+      payload = cleanPayload(payload);
     } catch (e) {
       toast.error(
         mapTransactionError(

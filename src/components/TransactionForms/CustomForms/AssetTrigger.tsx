@@ -36,10 +36,11 @@ export interface IMetadataOptions {
   setMetadata: (metadata: string) => void;
 }
 
+// Update Metadata: the node reads the text from the transaction data only.
 const parseMetadata = (data: any) => {
-  if (data.data !== '') {
-    delete data.data;
-  }
+  if (data.triggerType !== 8) return;
+  delete data.metadata;
+  delete data.name;
 };
 
 const parseAssetTrigger = (data: IAssetTrigger) => {

@@ -119,7 +119,13 @@ const FungibleITO: React.FC<PropsWithChildren<IFungibleITO>> = ({
       return;
     }
 
-    if (!packInfo?.precision) {
+    // 0 is a valid precision: only a missing or broken one stops the purchase.
+    const currencyPrecision = packInfo?.precision;
+    if (
+      currencyPrecision === undefined ||
+      !Number.isInteger(currencyPrecision) ||
+      currencyPrecision < 0
+    ) {
       toast.error('Error calculating pack price, please reload page.');
       return;
     }
@@ -131,7 +137,7 @@ const FungibleITO: React.FC<PropsWithChildren<IFungibleITO>> = ({
       amount: amount * 10 ** ITO.precision,
       currencyAmount:
         calculateCost(packInfoIndex, packInfo.packs.length) *
-        10 ** packInfo.precision,
+        10 ** currencyPrecision,
     };
 
     const parsedPayload = {

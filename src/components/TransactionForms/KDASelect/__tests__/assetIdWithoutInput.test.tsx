@@ -73,7 +73,9 @@ jest.mock('@tanstack/react-query', () => ({
         : mockEmpty
       : undefined,
     refetch: jest.fn(),
-    isFetching: false,
+    // A list that is not there yet is a fetch in flight.
+    isFetching:
+      ['assetsList', 'kAssetsList'].includes(queryKey[0]) && !mockData.loaded,
   }),
 }));
 // zIndex tells the dropdowns apart: 3 is the asset, 4 the asset id.

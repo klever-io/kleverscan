@@ -77,21 +77,32 @@ const mockMakeAssets = (balance: number) => [
     balance,
   },
 ];
-const mockData = { assets: mockMakeAssets(10), loaded: true };
+// owned: the assets the wallet owns, when that list differs from its account.
+const mockData = {
+  assets: mockMakeAssets(10) as unknown[],
+  owned: null as unknown[] | null,
+  loaded: true,
+  ownedLoaded: true,
+};
 const mockEmpty: unknown[] = [];
 const mockHandleSubmit = jest.fn();
 const mockBroadcasting = { current: false };
 
+// A list that is not there yet is a fetch in flight.
 jest.mock('@tanstack/react-query', () => ({
-  useQuery: ({ queryKey }: any) => ({
-    data: ['assetsList', 'kAssetsList'].includes(queryKey[0])
-      ? mockData.loaded
-        ? mockData.assets
-        : mockEmpty
-      : undefined,
-    refetch: jest.fn(),
-    isFetching: false,
-  }),
+  useQuery: ({ queryKey }: any) => {
+    const isList = ['assetsList', 'kAssetsList'].includes(queryKey[0]);
+    const isOwned = queryKey[0] === 'kAssetsList';
+    const loaded = mockData.loaded && (!isOwned || mockData.ownedLoaded);
+    const list = isOwned
+      ? (mockData.owned ?? mockData.assets)
+      : mockData.assets;
+    return {
+      data: isList ? (loaded ? list : mockEmpty) : undefined,
+      refetch: jest.fn(),
+      isFetching: isList && !loaded,
+    };
+  },
 }));
 // zIndex tells the dropdowns apart: 3 is the asset, 4 the asset id.
 jest.mock('@/components/Contract/Select', () => ({
@@ -395,7 +406,7 @@ const openOn = async (
   assets: unknown[] | null,
 ) => {
   mockData.loaded = assets !== null;
-  if (assets) mockData.assets = assets as typeof mockData.assets;
+  if (assets) mockData.assets = assets;
   mockStore.instance = mockMake('/create-transaction', query);
   await render();
   await settle();
@@ -410,7 +421,9 @@ beforeEach(() => {
   mockStore.log = [];
   mockStore.listeners.clear();
   mockData.assets = mockMakeAssets(10);
+  mockData.owned = null;
   mockData.loaded = true;
+  mockData.ownedLoaded = true;
   mockHandleSubmit.mockClear();
   // A queue of several is only sent as a whole: this lets one form through.
   mockBroadcasting.current = true;
@@ -430,10 +443,10 @@ const SELL = { currencyId: 'KLV', price: 1, endTime: '2030-01-01T00:00' };
 describe('an asset of a link while the asset list is empty', () => {
   it.each([
     ['a Transfer', 'TransferContract', NFT],
-    ['a Freeze', 'FreezeContract', { collection: 'X-1234' }],
-    ['an Unfreeze', 'UnfreezeContract', { collection: 'X-1234' }],
+    ['a Freeze', 'FreezeContract', NFT],
+    ['an Unfreeze', 'UnfreezeContract', NFT],
     ['a Sell', 'SellContract', { ...SELL, ...NFT }],
-    ['a Deposit', 'DepositContract', { depositType: 0, collection: 'X-1234' }],
+    ['a Deposit', 'DepositContract', { depositType: 0, ...NFT }],
     ['a Mint trigger', 'AssetTriggerContract', { triggerType: 0, ...NFT }],
     ['a Burn trigger', 'AssetTriggerContract', { triggerType: 1, ...NFT }],
     ['a Wipe trigger', 'AssetTriggerContract', { triggerType: 2, ...NFT }],
@@ -515,11 +528,39 @@ describe('an asset the loaded list does not hold', () => {
     expect(await submitted()).toBeUndefined();
   });
 
-  it('is not sent by a popup', async () => {
+  it('is refused with the message of a loaded list when that list is empty', async () => {
+    await openOn(linkOf('TransferContract', NFT), []);
+
+    expect(await submitted()).toBeUndefined();
+    expect(page()).toContain(NOT_LISTED);
+    expect(page()).not.toContain(NOT_LOADED);
+  });
+
+  // The message follows the list the form reads, not the other one.
+  it('is refused as not in the list while only the other list still loads', async () => {
+    mockData.ownedLoaded = false;
+    await openOn(linkOf('TransferContract', NFT), []);
+
+    expect(await submitted()).toBeUndefined();
+    expect(page()).toContain(NOT_LISTED);
+  });
+
+  it('is refused as not loaded yet by a Wipe while its own list still loads', async () => {
+    mockData.ownedLoaded = false;
+    await openOn(
+      linkOf('AssetTriggerContract', { triggerType: 2, ...NFT }),
+      mockMakeAssets(10),
+    );
+
+    expect(await submitted()).toBeUndefined();
+    expect(page()).toContain(NOT_LOADED);
+  });
+
+  it('is not sent by a popup whose preset carries an id', async () => {
     const modal: IModalContract = {
       title: 'Transfer',
       contractType: 'TransferContract',
-      defaultValues: { collection: 'NOPE-0000' },
+      defaultValues: { collection: 'NOPE-0000/7' },
     };
     await open(
       { account: 'klv1abc' },
@@ -534,11 +575,11 @@ describe('an asset the loaded list does not hold', () => {
 });
 
 describe('the asset of a popup while the assets still load', () => {
-  it('is refused, and is sent once the list brings it, without a pick', async () => {
+  const popup = async (collection: string) => {
     const modal: IModalContract = {
       title: 'Transfer',
       contractType: 'TransferContract',
-      defaultValues: { collection: 'NFT-AB12' },
+      defaultValues: { collection },
     };
     await open(
       { account: 'klv1abc' },
@@ -547,14 +588,86 @@ describe('the asset of a popup while the assets still load', () => {
     mockData.loaded = false;
     await render(<ModalContract {...modal} />);
     await settle();
+    return modal;
+  };
 
-    expect(await submitted()).toBeUndefined();
-    expect(page()).toContain(NOT_LOADED);
+  it('is sent without an id, before the list and after it, without a pick', async () => {
+    const modal = await popup('NFT-AB12');
+
+    expect((await submitted()).collection).toBe('NFT-AB12');
+    expect(page()).not.toContain(NOT_LOADED);
 
     await listArrives(<ModalContract {...modal} />);
 
-    expect(page()).not.toContain(NOT_LOADED);
     expect((await submitted()).collection).toBe('NFT-AB12');
+  });
+
+  it('is refused with an id', async () => {
+    await popup('NFT-AB12/7');
+
+    expect(await submitted()).toBeUndefined();
+    expect(page()).toContain(NOT_LOADED);
+  });
+});
+
+// The lists miss assets a sender may use: one of another owner or sender,
+// and any asset past the first 100 of an account.
+describe('an asset without an id that the list has not confirmed', () => {
+  const OWNED = {
+    assetId: 'OWN-1111',
+    value: 'OWN-1111',
+    label: 'OWN-1111',
+    isFungible: true,
+    assetType: 'Fungible',
+  };
+  const MINT = { triggerType: 0, collection: 'X-1234', receiver: 'klv1one' };
+
+  it.each([
+    ['a Freeze', 'FreezeContract', { collection: 'X-1234' }],
+    ['an Unfreeze', 'UnfreezeContract', { collection: 'X-1234' }],
+    ['a Deposit', 'DepositContract', { depositType: 0, collection: 'X-1234' }],
+    ['a Mint trigger', 'AssetTriggerContract', MINT],
+    ['an NFT Transfer', 'TransferContract', { collection: 'NFT-AB12' }],
+  ])(
+    'is sent by %s of a link while the list still loads',
+    async (_label, contract, details) => {
+      await openOn(linkOf(contract, details), null);
+
+      expect((await submitted()).collection).toBe(details.collection);
+      expect(page()).not.toContain(NOT_LOADED);
+    },
+  );
+
+  it.each([
+    ['is empty', [] as unknown[]],
+    ['does not hold it', [OWNED]],
+  ])(
+    'is sent by a Mint of a link when the list of owned assets %s',
+    async (_label, owned) => {
+      mockData.owned = owned;
+      await openOn(linkOf('AssetTriggerContract', MINT), mockMakeAssets(10));
+
+      expect((await submitted()).collection).toBe('X-1234');
+      expect(page()).not.toContain(NOT_LOADED);
+      expect(page()).not.toContain(NOT_LISTED);
+    },
+  );
+
+  it('is sent by the Unfreeze popup of a bucket', async () => {
+    const modal: IModalContract = {
+      title: 'Unfreeze',
+      contractType: 'UnfreezeContract',
+      defaultValues: { collection: 'FAR-0000', bucketId: 'b1' },
+    };
+    await open(
+      { account: 'klv1abc' },
+      { pathname: '/account/[account]', content: <Capture /> },
+    );
+    await render(<ModalContract {...modal} />);
+    await settle();
+
+    expect((await submitted()).collection).toBe('FAR-0000');
+    expect(page()).not.toContain(NOT_LISTED);
   });
 });
 
@@ -587,7 +700,7 @@ describe('a form whose asset is optional', () => {
   // The link effect empties the picker: the form goes without that asset.
   it('is sent by an Unfreeze without the link asset a late list does not bring', async () => {
     await openOn(linkOf('UnfreezeContract', { collection: 'NOPE-0000' }), null);
-    expect(await submitted()).toBeUndefined();
+    expect((await submitted()).collection).toBe('NOPE-0000');
 
     await listArrives();
 

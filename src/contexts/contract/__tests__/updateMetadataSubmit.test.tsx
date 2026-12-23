@@ -78,6 +78,8 @@ const mockEmpty: unknown[] = [];
 const mockSent: { payloads: any[]; data: string[] }[] = [];
 const mockWallet = { reject: false, signed: 0 };
 const mockModal = { setWarningOpen: jest.fn(), setShowPayloadOpen: jest.fn() };
+// The trigger type as the dropdown hands it over: a number, or text.
+const mockDropdown = { asText: false };
 
 jest.mock('@tanstack/react-query', () => ({
   useQuery: ({ queryKey }: any) => ({
@@ -116,11 +118,19 @@ jest.mock('@/components/TransactionForms/FormInput', () => {
   const { createElement } = jest.requireActual('react');
   const { useFormContext } = jest.requireActual('react-hook-form');
   const actual = jest.requireActual('@/components/TransactionForms/FormInput');
-  const StandIn = ({ name }: any) => {
-    const { register } = useFormContext();
-    return createElement('input', {
-      ...register(name, { valueAsNumber: true }),
-    });
+  // As the real input: its rule asks the one it was handed, and shows why.
+  const StandIn = ({ name, propsValidate }: any) => {
+    const { register, formState } = useFormContext();
+    return createElement(
+      'span',
+      { 'data-error': formState.errors[name]?.message ?? '' },
+      createElement('input', {
+        ...register(name, {
+          valueAsNumber: !mockDropdown.asText,
+          validate: () => propsValidate?.() ?? true,
+        }),
+      }),
+    );
   };
   return {
     ...actual,
@@ -351,6 +361,7 @@ const pick = (index: number, asset: string) =>
 const write = (
   element: HTMLInputElement | HTMLTextAreaElement,
   value: string,
+  blur = true,
 ) => {
   const setter = Object.getOwnPropertyDescriptor(
     Object.getPrototypeOf(element),
@@ -359,13 +370,17 @@ const write = (
   return run(() => {
     setter?.call(element, value);
     element.dispatchEvent(new Event('input', { bubbles: true }));
-    element.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    if (blur)
+      element.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
   });
 };
 const field = (index: number, name: string) =>
   items()[index].querySelector(`[name="${name}"]`) as HTMLInputElement;
 const type = (index: number, name: string, value: string) =>
   write(field(index, name), value);
+// Typed on, the cursor still in the field.
+const typeOn = (index: number, name: string, value: string) =>
+  write(field(index, name), value, false);
 const noteArea = (index: number) =>
   items()[index].querySelector('textarea:not([name])') as HTMLTextAreaElement;
 const note = async (index: number, text: string) => {
@@ -424,6 +439,7 @@ beforeEach(() => {
   mockSent.length = 0;
   mockWallet.reject = false;
   mockWallet.signed = 0;
+  mockDropdown.asText = false;
   mockData.assets = mockMakeAssets();
   mockData.loaded = true;
   host = document.createElement('div');
@@ -493,6 +509,83 @@ describe.each([
     await type(0, 'metadata', 'hello');
 
     expect(await sendOne()).toEqual([{ types: [11], data: [dataOf('hello')] }]);
+  });
+
+  it('hands over what its fields show when the text was typed on without leaving the field', async () => {
+    await open({ contract: 'AssetTriggerContract' });
+    await type(0, 'triggerType', '8');
+    await pick(0, asset);
+    if (name) await type(0, 'name', 'su');
+    await type(0, 'metadata', 'hel');
+    if (name) await typeOn(0, 'name', name);
+    await typeOn(0, 'metadata', 'hello');
+
+    expect(shownText(0)).toBe('hello');
+    expect(await sendOne()).toEqual([{ types: [11], data: [dataOf('hello')] }]);
+  });
+
+  it('hands over a text the field was never left with', async () => {
+    await open({ contract: 'AssetTriggerContract' });
+    await type(0, 'triggerType', '8');
+    await pick(0, asset);
+    if (name) await typeOn(0, 'name', name);
+    await typeOn(0, 'metadata', 'hello');
+
+    expect(await sendOne()).toEqual([{ types: [11], data: [dataOf('hello')] }]);
+  });
+
+  it('hands over what its fields show when the text was typed on after the mode switch', async () => {
+    await open(link);
+    await multi();
+    if (name) await type(0, 'name', 'su');
+    await type(0, 'metadata', 'hel');
+    if (name) await typeOn(0, 'name', name);
+    await typeOn(0, 'metadata', 'hello');
+
+    expect(shownText(0)).toBe('hello');
+    expect(await send()).toEqual([{ types: [11], data: [dataOf('hello')] }]);
+  });
+
+  it('shows its fields and builds the data for a trigger type handed over as the text "8"', async () => {
+    mockDropdown.asText = true;
+    await open({ contract: 'AssetTriggerContract' });
+    await type(0, 'triggerType', '8');
+    await pick(0, asset);
+
+    expect(field(0, 'metadata')).not.toBeNull();
+    expect(items()[0].textContent).toContain('Asset ID');
+    if (name) await type(0, 'name', name);
+    await type(0, 'metadata', 'hello');
+    expect(await sendOne()).toEqual([{ types: [11], data: [dataOf('hello')] }]);
+    expect(mockSent[0].payloads[0].payload.triggerType).toBe(8);
+  });
+});
+
+describe('an Asset Trigger without a trigger type', () => {
+  const typeError = () =>
+    items()[0].querySelector('[data-error]')?.getAttribute('data-error');
+
+  it.each([
+    ['an empty text', ''],
+    ['a text that is no number', 'abc'],
+  ])(
+    'is refused at its trigger type for %s, and hands nothing over',
+    async (_label, value) => {
+      mockDropdown.asText = true;
+      await open(linkOf({ collection: 'NFT-AB12', metadata: 'link text' }));
+      await type(0, 'triggerType', value);
+
+      expect(await sendOne()).toEqual([]);
+      expect(typeError()).toBe('This field is required');
+      expect(mockWallet.signed).toBe(0);
+    },
+  );
+
+  it('is not refused at its trigger type for a number', async () => {
+    await open(linkOf({ collection: 'NFT-AB12', metadata: 'link text' }));
+
+    expect(await sendOne()).toHaveLength(1);
+    expect(typeError()).toBe('');
   });
 });
 

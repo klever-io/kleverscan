@@ -40,6 +40,13 @@ export interface IMetadataOptions {
   setMetadata: (metadata: string) => void;
 }
 
+// The dropdown can hand over "8" for 8. Anything else is no trigger type.
+const triggerTypeOf = (value: unknown): number | undefined => {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && /^\d+$/.test(value)) return Number(value);
+  return undefined;
+};
+
 // The data of an Update Metadata: typing and submit build it the same way.
 // A form without an asset shows no text.
 const metadataData = (
@@ -144,9 +151,11 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
   formKey,
   handleFormSubmit,
 }) => {
-  const { handleSubmit, watch, reset } = useFormContext<IAssetTrigger>();
+  const { handleSubmit, watch, reset, getValues } =
+    useFormContext<IAssetTrigger>();
   const { walletAddress } = useExtension();
   const triggerType = watch('triggerType');
+  const triggerKind = triggerTypeOf(triggerType);
 
   const { metadata, setMetadata: setItemMetadata, queue } = useMulticontract();
   // Every queue form stays mounted: a hidden one writes to its own item.
@@ -169,9 +178,11 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
 
   const onSubmit = async (data: IAssetTrigger) => {
     const dataDeepCopy = deepCopyObject(data);
+    // Everything below compares, and the node reads, the number.
+    dataDeepCopy.triggerType = triggerTypeOf(data.triggerType);
     parseURIs(data);
     // A mode switch empties the item under a form that still shows its text.
-    if (data.triggerType === 8) {
+    if (dataDeepCopy.triggerType === 8) {
       setMetadata(
         metadataData(collection, data.name || '', data.metadata || ''),
       );
@@ -197,14 +208,18 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
           zIndex={4}
           options={assetTriggerTypes}
           required
+          propsValidate={() =>
+            triggerTypeOf(getValues('triggerType')) !== undefined ||
+            'This field is required'
+          }
         />
       </FormSection>
-      <KDASelect required key={triggerType} assetTriggerType={triggerType} />
+      <KDASelect required key={triggerType} assetTriggerType={triggerKind} />
 
-      {triggerType !== undefined &&
+      {triggerKind !== undefined &&
         collection &&
         getAssetTriggerForm(
-          triggerType,
+          triggerKind,
           collection,
           walletAddress,
           metadataProps,
@@ -254,7 +269,7 @@ const UpdateMetadataForm: React.FC<{
   walletAddress: string;
   setMetadata: (metadata: string) => void;
 }> = ({ collection, walletAddress, setMetadata }) => {
-  const { getValues } = useFormContext<any>();
+  const { getValues, setValue } = useFormContext<any>();
   const metadataState = React.useRef({ name: '', metadata: '' });
 
   const writeMetadata = () => {
@@ -270,6 +285,9 @@ const UpdateMetadataForm: React.FC<{
   const handleNameChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => {
+    // onChange below replaces the form's own handler: without this the form
+    // learns the text on blur only, and submit sends what it knew then.
+    setValue('name', e.target.value);
     metadataState.current.name = e.target.value;
     writeMetadata();
   };
@@ -277,6 +295,7 @@ const UpdateMetadataForm: React.FC<{
   const handleMetadataChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => {
+    setValue('metadata', e.target.value);
     metadataState.current.metadata = e.target.value;
     writeMetadata();
   };

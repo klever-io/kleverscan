@@ -147,10 +147,11 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
 
   const [options, setOptions] = useState<IDropdownItem[]>([]);
 
+  const usesOwnedAssets =
+    kAssetContracts.includes(contractType) && assetTriggerType !== 1;
+
   const assetsList = useMemo(() => {
-    return kAssetContracts.includes(contractType) && assetTriggerType !== 1
-      ? kAssetsList || []
-      : accountAssetsList || [];
+    return usesOwnedAssets ? kAssetsList || [] : accountAssetsList || [];
   }, [accountAssetsList, kAssetsList, contractType, assetTriggerType]);
 
   useEffect(() => {
@@ -266,34 +267,30 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
       showAssetIdInput(contractType, assetTriggerType, kind),
     );
 
-  // The picker shows nothing for an asset its item does not hold: that one
-  // is not sent. A wallet without assets lists no KLV, and KLV has no id.
+  // Only an asset id no input has shown is refused. The lists miss assets a
+  // sender may use (another owner or sender, past 100): those go without one.
   const assetRefusal = (value: unknown, formValues: any) => {
     if (neverShowsAssetId || !value) return undefined;
-    if (value === 'KLV' && !formValues?.collectionAssetId) return undefined;
+    if (!formValues?.collectionAssetId && !String(value).includes('/'))
+      return undefined;
 
     const held = ownItem?.collection;
     if (held?.value === value || held?.assetId === value) return undefined;
 
-    return assetsList.length === 0
+    return (usesOwnedAssets ? kAssetsFetching : assetsFetching)
       ? 'This asset is not loaded yet'
       : 'This asset is not in the list';
   };
 
   useCollectionField(register, required, assetRefusal);
 
-  // An asset the list still has to resolve has shown no input so far: its id
-  // waits. Any other id without an input would reach the payload unseen.
+  // An asset the item has not resolved has shown no input so far: its id
+  // waits and the rule above refuses it. Dropped, the asset went without it.
   const assetPending =
     !neverShowsAssetId &&
     !!watchCollection &&
     selectedCollection?.value !== watchCollection &&
-    selectedCollection?.assetId !== watchCollection &&
-    (assetsList.length === 0 ||
-      assetsList.some(
-        (asset: ICollectionList) =>
-          asset.value === watchCollection || asset.assetId === watchCollection,
-      ));
+    selectedCollection?.assetId !== watchCollection;
 
   // Before the link effect: that one writes an id this one has not seen yet.
   useEffect(() => {

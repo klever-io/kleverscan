@@ -21,7 +21,7 @@ export const useOpenListings = ({ poll = false }: { poll?: boolean } = {}): {
   pending: boolean;
   failed: boolean;
 } => {
-  const { data, isPending, isError } = useQuery({
+  const { data, isPending, isError, errorUpdateCount } = useQuery({
     queryKey: OPEN_LISTINGS_QUERY_KEY,
     queryFn: openListingsCall,
     retry: false,
@@ -31,5 +31,11 @@ export const useOpenListings = ({ poll = false }: { poll?: boolean } = {}): {
     refetchInterval: query =>
       poll && !settled(query.state.data) ? OPEN_LISTINGS_RETRY_INTERVAL : false,
   });
-  return { data, pending: isPending, failed: isError };
+  // Without data, every refetch goes back to pending: only the first one loads.
+  const failedBefore = isPending && errorUpdateCount > 0;
+  return {
+    data,
+    pending: isPending && !failedBefore,
+    failed: isError || failedBefore,
+  };
 };

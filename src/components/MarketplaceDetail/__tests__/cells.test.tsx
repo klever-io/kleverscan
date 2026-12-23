@@ -109,12 +109,16 @@ describe('status cell', () => {
   it.each([
     ['created', NOW + 100, 'Open'],
     ['created', NOW - 100, 'Expired'],
+    ['created', NOW - 100, 'Ended', { marketType: 'Auction', currentBid: 1 }],
     ['fulfilled', NOW + 100, 'Sold'],
     ['canceled', NOW + 100, 'Canceled'],
-  ])('%s ending at %d reads %s', (status, endTime, label) => {
+  ])('%s ending at %d reads %s', (status, endTime, label, extra = {}) => {
     renderCell(
       <>
-        {orderCells(order({ status: status as never, endTime }), NOW).status()}
+        {orderCells(
+          order({ status: status as never, endTime, ...extra }),
+          NOW,
+        ).status()}
       </>,
     );
     expect(screen.getByTestId('order-status')).toHaveTextContent(label);
@@ -211,21 +215,28 @@ describe('price cell naming', () => {
     return screen.getByTestId('order-price');
   };
 
-  it('carries Current bid as hidden text before a bid amount', () => {
+  it('shows Current bid as visible text before a bid amount', () => {
     const cell = priceOf({ marketType: 'Auction', currentBid: 4_000_000 });
     expect(cell).toHaveTextContent('Current bid 4 KLV');
-    expect(cell.querySelector('span')).toHaveTextContent('Current bid');
+    const label = screen.getByText('Current bid');
+    expect(label.closest('[data-testid="order-price"]')).toBe(cell);
+    expect(getComputedStyle(label).position).not.toBe('absolute');
+    expect(screen.getAllByText(/Current bid/)).toHaveLength(1);
   });
 
-  it('carries Reserve price as hidden text before a reserve amount', () => {
+  it('shows Reserve price as visible text before a reserve amount', () => {
     const cell = priceOf({ marketType: 'Auction', reservePrice: 1_000_000 });
     expect(cell).toHaveTextContent('Reserve price 1 KLV');
+    const label = screen.getByText('Reserve price');
+    expect(getComputedStyle(label).position).not.toBe('absolute');
+    expect(screen.getAllByText(/Reserve price/)).toHaveLength(1);
   });
 
   it('carries no extra words for a BuyItNow price', () => {
     const cell = priceOf();
     expect(cell).toHaveTextContent(/^12,500 KLV$/);
-    expect(cell.querySelector('span')).toBeNull();
+    expect(screen.queryByText('Current bid')).toBeNull();
+    expect(screen.queryByText('Reserve price')).toBeNull();
   });
 });
 

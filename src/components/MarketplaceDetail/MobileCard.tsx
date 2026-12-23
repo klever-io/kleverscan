@@ -10,6 +10,7 @@ import { IMarketplaceOrderRow } from '@/types/marketplaces';
 import { useTranslation } from 'next-i18next';
 import React from 'react';
 import { BuyButton } from './BuyCell';
+import { buyDefaults } from './buyDefaults';
 import {
   NftCell,
   priceText,
@@ -84,7 +85,7 @@ const OrdersMobileCard: React.FC<IOrdersMobileCardProps> = ({
       {state === 'open' && item.marketType !== 'Auction' && (
         <MobileBuySlot data-testid="order-buy">
           <BuyButton
-            orderId={item.orderId}
+            defaults={buyDefaults(item)}
             nft={nftId(item.collectionId, item.assetId)}
           />
         </MobileBuySlot>

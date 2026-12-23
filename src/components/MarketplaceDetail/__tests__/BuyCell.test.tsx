@@ -24,7 +24,7 @@ jest.mock('@/contexts/contractModal', () => ({
 }));
 
 import { NOW, order } from '../__mocks__/order';
-import BuyCell from '../BuyCell';
+import BuyCell, { BuyButton } from '../BuyCell';
 
 const Button = ({ children }: React.PropsWithChildren) => (
   <button data-testid="buy-button">
@@ -37,6 +37,16 @@ beforeEach(() => {
   mockGetInteractionsButtons.mockReset();
   mockGetInteractionsButtons.mockReturnValue([Button]);
 });
+
+const LISTING = {
+  orderId: 'c0ffee0000000001',
+  currencyId: 'TESTCUR-WXYZ',
+  price: 12_500_000_000,
+  precision: 6,
+};
+
+const lastDefaults = () =>
+  mockGetInteractionsButtons.mock.calls.at(-1)?.[0][0].defaultValues;
 
 const renderCell = (overrides = {}, now = NOW) =>
   render(
@@ -51,16 +61,47 @@ describe('BuyCell', () => {
     expect(screen.getByTestId('buy-button')).toBeInTheDocument();
   });
 
-  it('asks the contract modal for exactly the old buy contract defaults', () => {
-    renderCell({ orderId: 'order-77' });
+  it('prefills the order id, the currency and the display price', () => {
+    renderCell(LISTING);
     expect(mockGetInteractionsButtons).toHaveBeenCalledTimes(1);
     expect(mockGetInteractionsButtons).toHaveBeenCalledWith([
       {
         title: 'Place Buy Order',
         contractType: 'BuyContract',
-        defaultValues: { buyType: 1, id: 'order-77' },
+        defaultValues: {
+          buyType: 1,
+          id: 'c0ffee0000000001',
+          currencyId: 'TESTCUR-WXYZ',
+          amount: 12500,
+        },
       },
     ]);
+  });
+
+  it('prefills no price when the precision is unknown', () => {
+    renderCell({ ...LISTING, precision: undefined });
+    expect(lastDefaults()).toStrictEqual({
+      buyType: 1,
+      id: 'c0ffee0000000001',
+      currencyId: 'TESTCUR-WXYZ',
+    });
+  });
+
+  it('prefills no price for a zero price', () => {
+    renderCell({ ...LISTING, price: 0 });
+    expect(lastDefaults()).toStrictEqual({
+      buyType: 1,
+      id: 'c0ffee0000000001',
+      currencyId: 'TESTCUR-WXYZ',
+    });
+  });
+
+  it('prefills no currency when the order has none', () => {
+    renderCell({ ...LISTING, currencyId: '' });
+    expect(lastDefaults()).toStrictEqual({
+      buyType: 1,
+      id: 'c0ffee0000000001',
+    });
   });
 
   it('does not render the button for an expired order', () => {
@@ -98,6 +139,32 @@ describe('BuyCell', () => {
     );
     expect(screen.getByTestId('buy-button')).toBe(first);
     expect(mockGetInteractionsButtons).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['price', { price: 9_000_000 }, { amount: 9 }],
+    ['precision', { precision: 8 }, { amount: 125 }],
+    [
+      'currency',
+      { currencyId: 'TESTCUR-QRST' },
+      { currencyId: 'TESTCUR-QRST' },
+    ],
+    ['order id', { orderId: 'c0ffee0000000002' }, { id: 'c0ffee0000000002' }],
+  ])('rebuilds the button when the %s changes', (_name, change, expected) => {
+    const view = renderCell(LISTING);
+    view.rerender(
+      <ThemeProvider theme={theme}>
+        <BuyCell order={order({ ...LISTING, ...change })} nowSeconds={NOW} />
+      </ThemeProvider>,
+    );
+    expect(mockGetInteractionsButtons).toHaveBeenCalledTimes(2);
+    expect(lastDefaults()).toStrictEqual({
+      buyType: 1,
+      id: 'c0ffee0000000001',
+      currencyId: 'TESTCUR-WXYZ',
+      amount: 12500,
+      ...expected,
+    });
   });
 });
 

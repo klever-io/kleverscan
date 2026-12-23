@@ -5,7 +5,6 @@ import {
   BadgeVariant,
   NumericCell,
   RowActions,
-  VisuallyHidden,
 } from '@/components/DataList/styles';
 import { AddressLine } from '@/components/MarketplacesList/cells';
 import { EMPTY_MARKER } from '@/components/MarketplacesList/format';
@@ -33,11 +32,12 @@ import {
   priceDigits,
   STATE_LABEL_KEYS,
 } from './format';
-import { NftLink } from './styles';
+import { NftLink, PriceLabel, PriceStack } from './styles';
 
 export const STATE_VARIANTS: Record<MarketplaceOrderState, BadgeVariant> = {
   open: 'success',
   expired: 'neutral',
+  ended: 'accent',
   sold: 'accent',
   canceled: 'neutral',
 };
@@ -83,14 +83,14 @@ export const PriceCell: React.FC<{ order: IMarketplaceOrderRow }> = ({
   const { kind } = displayAmount(order);
   return (
     <AmountPrimary>
-      <NumericCell data-testid="order-price">
+      <PriceStack data-testid="order-price">
         {kind !== 'price' && (
-          <VisuallyHidden>
-            {t(`marketPlaces:${AMOUNT_LABEL_KEYS[kind]}`)}{' '}
-          </VisuallyHidden>
-        )}
-        {priceText(order)}
-      </NumericCell>
+          <PriceLabel>
+            {t(`marketPlaces:${AMOUNT_LABEL_KEYS[kind]}`)}
+          </PriceLabel>
+        )}{' '}
+        <NumericCell>{priceText(order)}</NumericCell>
+      </PriceStack>
     </AmountPrimary>
   );
 };

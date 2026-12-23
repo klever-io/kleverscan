@@ -4,16 +4,19 @@ import { IMarketplaceOrderRow } from '@/types/marketplaces';
 import { useTranslation } from 'next-i18next';
 import React, { useMemo } from 'react';
 import { VisuallyHidden } from '@/components/DataList/styles';
+import { BuyDefaults, buyDefaults } from './buyDefaults';
 import { nftId } from './format';
 import { BuyActionSlot } from './styles';
 
-export const BuyButton: React.FC<{ orderId: string; nft: string }> = ({
-  orderId,
+export const BuyButton: React.FC<{ defaults: BuyDefaults; nft: string }> = ({
+  defaults,
   nft,
 }) => {
   const { t } = useTranslation(['marketPlaces']);
   const { getInteractionsButtons } = useContractModal();
   const title = t('marketPlaces:Orders.Buy');
+  // A string key: the defaults object is new on every render of the row.
+  const defaultsKey = JSON.stringify(defaults);
 
   const Button = useMemo(
     () =>
@@ -21,10 +24,10 @@ export const BuyButton: React.FC<{ orderId: string; nft: string }> = ({
         {
           title,
           contractType: 'BuyContract',
-          defaultValues: { buyType: 1, id: orderId },
+          defaultValues: JSON.parse(defaultsKey),
         },
       ])[0],
-    [getInteractionsButtons, title, orderId],
+    [getInteractionsButtons, title, defaultsKey],
   );
 
   return (
@@ -43,7 +46,7 @@ const BuyCell: React.FC<{
   return (
     <BuyActionSlot data-testid="order-buy">
       <BuyButton
-        orderId={order.orderId}
+        defaults={buyDefaults(order)}
         nft={nftId(order.collectionId, order.assetId)}
       />
     </BuyActionSlot>

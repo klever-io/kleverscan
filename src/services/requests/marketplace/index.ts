@@ -1,21 +1,61 @@
 import api from '@/services/api';
 import {
+  IMarketplace,
   IMarketplaceOrdersResponse,
   IMarketplaceResponse,
   IMarketplacesResponse,
 } from '@/types/marketplaces';
 import { getPrecision } from '@/utils/precisionFunctions';
 
+export const MARKETPLACES_FETCH_PAGE_SIZE = 100;
+export const MAX_MARKETPLACES_FETCH_PAGES = 5;
+
+const fetchMarketplacesPage = async (
+  page: number,
+): Promise<IMarketplacesResponse> => {
+  const res: IMarketplacesResponse = await api.get({
+    route: 'marketplaces/list',
+    query: { page, limit: MARKETPLACES_FETCH_PAGE_SIZE },
+  });
+  if (res.error) throw new Error(String(res.error));
+  return res;
+};
+
+// The API orders rows differently per request, so paging it would repeat one
+// marketplace and hide another: fetch the list, order it here, then slice.
 export const marketplacesListCall = async (
   page: number,
   limit: number,
 ): Promise<IMarketplacesResponse> => {
-  const res: IMarketplacesResponse = await api.get({
-    route: 'marketplaces/list',
-    query: { page, limit },
-  });
-  if (res.error) throw new Error(String(res.error));
-  return res;
+  const first = await fetchMarketplacesPage(1);
+  const rows: IMarketplace[] = [...(first.data?.marketplaces ?? [])];
+  const totalPages = first.pagination?.totalPages;
+  const lastPage = Number.isInteger(totalPages)
+    ? Math.min(totalPages, MAX_MARKETPLACES_FETCH_PAGES)
+    : 1;
+  for (let next = 2; next <= lastPage; next++) {
+    const res = await fetchMarketplacesPage(next);
+    rows.push(...(res.data?.marketplaces ?? []));
+  }
+
+  const unique = Array.from(
+    new Map(rows.map(row => [row.id, row] as const)).values(),
+  ).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+  const pages = Math.ceil(unique.length / limit);
+  const start = (page - 1) * limit;
+  return {
+    ...first,
+    data: { ...first.data, marketplaces: unique.slice(start, start + limit) },
+    pagination: {
+      self: page,
+      next: Math.min(page + 1, Math.max(pages, 1)),
+      previous: Math.max(page - 1, 1),
+      perPage: limit,
+      totalPages: pages,
+      totalRecords: unique.length,
+    },
+  };
 };
 
 export const marketplacesCountCall = async (): Promise<number | undefined> => {
@@ -54,9 +94,11 @@ export const activeListingsCountCall = async (
 };
 
 export interface IOpenListings {
-  total: number;
+  total: number | undefined;
   byMarketplace: Record<string, number>;
   complete: boolean;
+  // Incomplete, but nothing failed or was skipped: the counts are true minimums.
+  lowerBound: boolean;
   // True only when a page failed: asking again can then complete the tally.
   retryable: boolean;
 }
@@ -78,6 +120,7 @@ const openListingsPage = (page: number) =>
       page,
       limit: OPEN_LISTINGS_PAGE_SIZE,
     },
+    tries: 1,
   });
 
 // One shared request instead of one per row: per-row counts hit HTTP 429.
@@ -85,7 +128,7 @@ export const openListingsCall = async (): Promise<IOpenListings> => {
   const first = await openListingsPage(1);
   if (first?.error) throw new Error('open listings unavailable');
 
-  const orders: { marketplaceId?: unknown }[] = [
+  const rows: { orderId?: unknown; marketplaceId?: unknown }[] = [
     ...(first?.data?.orders ?? []),
   ];
   const totalPages = first?.pagination?.totalPages;
@@ -100,8 +143,16 @@ export const openListingsCall = async (): Promise<IOpenListings> => {
       pageFailed = true;
       break;
     }
-    orders.push(...(next?.data?.orders ?? []));
+    rows.push(...(next?.data?.orders ?? []));
   }
+
+  const seen = new Set<string>();
+  const orders = rows.filter(({ orderId }) => {
+    if (typeof orderId !== 'string') return true;
+    if (seen.has(orderId)) return false;
+    seen.add(orderId);
+    return true;
+  });
 
   const byMarketplace: Record<string, number> = {};
   let ignored = 0;
@@ -115,12 +166,15 @@ export const openListingsCall = async (): Promise<IOpenListings> => {
 
   const reported = first?.pagination?.totalRecords;
   const known = isCount(reported);
-  const total = known ? reported : orders.length;
+  const total = known ? reported : undefined;
+
+  const complete = known && orders.length === total && ignored === 0;
 
   return {
     total,
     byMarketplace,
-    complete: known && orders.length === total && ignored === 0,
+    complete,
+    lowerBound: !complete && !pageFailed && known && ignored === 0,
     retryable: pageFailed,
   };
 };
@@ -139,6 +193,7 @@ export const marketplaceOrdersCall = async (
       page,
       limit,
     },
+    tries: 1,
   });
   if (res.error) throw new Error(String(res.error));
 
@@ -183,4 +238,28 @@ export const getMarketplace = async (
     query: { page },
   });
   return res;
+};
+
+export type MarketplaceLookup =
+  | { status: 'found'; marketplace: IMarketplace }
+  | { status: 'missing' }
+  | { status: 'unavailable' };
+
+export const marketplaceLookup = async (
+  marketplaceId: string,
+): Promise<MarketplaceLookup> => {
+  let res: IMarketplaceResponse | undefined;
+  try {
+    res = await getMarketplace(marketplaceId, 1);
+  } catch {
+    return { status: 'unavailable' };
+  }
+  const marketplace = res?.data?.assets;
+  if (marketplace) return { status: 'found', marketplace };
+  // api.get does not pass the HTTP status through, so the error text decides.
+  const error = res?.error as unknown;
+  if (typeof error === 'string' && /cannot find|not found/i.test(error)) {
+    return { status: 'missing' };
+  }
+  return { status: 'unavailable' };
 };

@@ -14,6 +14,7 @@ const mockCall = jest.fn();
 jest.mock('@/services/requests/marketplace', () => ({
   activeListingsCountCall: (...args: unknown[]) => mockCall(...args),
   activeListingsQueryKey: (id: string) => ['marketplaceActiveListings', id],
+  OPEN_LISTINGS_QUERY_KEY: ['marketplaceOpenListings'],
 }));
 
 import { useActiveListings } from '../useActiveListings';
@@ -111,6 +112,53 @@ describe('useActiveListings does not cache a missing answer', () => {
     first.unmount();
     const second = renderHook('abc', client);
     expect(second.result.current.count).toBe(0);
+    expect(mockCall).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useActiveListings answers from the shared tally', () => {
+  const seed = (complete: boolean) => {
+    const client = new QueryClient();
+    client.setQueryData(['marketplaceOpenListings'], {
+      total: 5,
+      byMarketplace: { abc: 5 },
+      complete,
+      lowerBound: !complete,
+      retryable: false,
+    });
+    return client;
+  };
+
+  it('uses a complete tally without a request', async () => {
+    const { result } = renderHook('abc', seed(true));
+    await waitFor(() => expect(result.current.count).toBe(5));
+    expect(mockCall).not.toHaveBeenCalled();
+  });
+
+  it('answers 0 for an id absent from a complete tally, without a request', async () => {
+    const { result } = renderHook('other', seed(true));
+    await waitFor(() => expect(result.current.pending).toBe(false));
+    expect(result.current.count).toBe(0);
+    expect(mockCall).not.toHaveBeenCalled();
+  });
+
+  it('answers 0, not a prototype member, for the id constructor', async () => {
+    const { result } = renderHook('constructor', seed(true));
+    await waitFor(() => expect(result.current.pending).toBe(false));
+    expect(result.current.count).toBe(0);
+  });
+
+  it('still asks when the cached tally is incomplete', async () => {
+    mockCall.mockResolvedValue(7);
+    const { result } = renderHook('abc', seed(false));
+    await waitFor(() => expect(result.current.count).toBe(7));
+    expect(mockCall).toHaveBeenCalledWith('abc');
+  });
+
+  it('still asks when there is no tally', async () => {
+    mockCall.mockResolvedValue(2);
+    const { result } = renderHook('abc', new QueryClient());
+    await waitFor(() => expect(result.current.count).toBe(2));
     expect(mockCall).toHaveBeenCalledTimes(1);
   });
 });

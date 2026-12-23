@@ -19,3 +19,19 @@ export const listingsFor = (
     ? openListings.byMarketplace[marketplaceId]
     : 0;
 };
+
+export const listingsFigureFor = (
+  openListings: IOpenListings | undefined,
+  marketplaceId: string,
+): { count: number; atLeast: boolean } | undefined => {
+  if (!openListings || (!openListings.complete && !openListings.lowerBound)) {
+    return undefined;
+  }
+  const { byMarketplace } = openListings;
+  return {
+    count: Object.prototype.hasOwnProperty.call(byMarketplace, marketplaceId)
+      ? byMarketplace[marketplaceId]
+      : 0,
+    atLeast: !openListings.complete,
+  };
+};

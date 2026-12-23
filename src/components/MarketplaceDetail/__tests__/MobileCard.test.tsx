@@ -160,6 +160,12 @@ describe('OrdersMobileCard end line by state', () => {
   const cases = [
     ['open with a future end', {}, 'Ends', 'in 8 days'],
     ['expired with a past end', { endTime: NOW - 86400 }, 'Ended', '1 day ago'],
+    [
+      'ended auction with a bid',
+      { endTime: NOW - 86400, marketType: 'Auction', currentBid: 1_000_000 },
+      'Ended',
+      '1 day ago',
+    ],
     ['sold with a future end', { status: 'fulfilled' }, 'Ends', '- -'],
     ['canceled with a future end', { status: 'canceled' }, 'Ends', '- -'],
     [

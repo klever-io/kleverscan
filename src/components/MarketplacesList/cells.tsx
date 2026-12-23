@@ -20,7 +20,7 @@ import {
   MarketplaceLink,
   OwnerAddressLink,
 } from './styles';
-import { formatFigure, listingsFor } from './summaryFigures';
+import { formatFigure, listingsFigureFor } from './summaryFigures';
 import { useOpenListings } from './useOpenListings';
 
 export const ADDRESS_LENGTH = 12;
@@ -150,6 +150,7 @@ export const ReferralCell: React.FC<{
 export const ActiveListingsValue: React.FC<{ marketplaceId: string }> = ({
   marketplaceId,
 }) => {
+  const { t } = useTranslation(['marketPlaces']);
   const { data, pending } = useOpenListings();
   if (pending) {
     return (
@@ -163,7 +164,16 @@ export const ActiveListingsValue: React.FC<{ marketplaceId: string }> = ({
       </>
     );
   }
-  return <>{formatFigure(listingsFor(data, marketplaceId))}</>;
+  const figure = listingsFigureFor(data, marketplaceId);
+  if (!figure?.atLeast) return <>{formatFigure(figure?.count)}</>;
+  return (
+    <>
+      <span aria-hidden="true">{formatFigure(figure.count)}+</span>
+      <VisuallyHidden>
+        {t('marketPlaces:List.AtLeast', { count: figure.count })}
+      </VisuallyHidden>
+    </>
+  );
 };
 
 export const ActiveListingsCell: React.FC<{ marketplaceId: string }> = ({

@@ -15,7 +15,8 @@
     "ActiveListings": "Anúncios ativos",
     "ActiveListingsSub": "ordens abertas em todos os marketplaces",
     "OwnerBadge": "Proprietário",
-    "OwnerBadgeHint": "Este endereço de indicação também é o proprietário"
+    "OwnerBadgeHint": "Este endereço de indicação também é o proprietário",
+    "AtLeast": "pelo menos {{count}}"
   },
   "Common": {
     "CopyId": "Copiar ID do marketplace",
@@ -34,7 +35,10 @@
     "Owner": "Proprietário",
     "Referral": "Indicação",
     "ReferralFee": "Taxa de indicação",
-    "ActiveListings": "Anúncios ativos"
+    "ActiveListings": "Anúncios ativos",
+    "Unavailable": "Não foi possível carregar este marketplace",
+    "UnavailableSub": "A API não respondeu. O marketplace ainda pode existir.",
+    "Retry": "Tentar novamente"
   },
   "Orders": {
     "Heading": "Ordens",
@@ -58,7 +62,8 @@
       "Open": "Aberta",
       "Expired": "Expirada",
       "Sold": "Vendida",
-      "Canceled": "Cancelada"
+      "Canceled": "Cancelada",
+      "Ended": "Encerrado"
     },
     "Type": {
       "BuyItNow": "Compre já",

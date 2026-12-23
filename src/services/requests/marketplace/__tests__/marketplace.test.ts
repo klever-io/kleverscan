@@ -17,7 +17,9 @@ jest.mock('../../assets', () => ({
 import {
   activeListingsCountCall,
   activeListingsQueryKey,
+  MAX_MARKETPLACES_FETCH_PAGES,
   MAX_OPEN_LISTING_PAGES,
+  marketplaceLookup,
   marketplaceOrdersCall,
   marketplacesCountCall,
   marketplacesListCall,
@@ -48,18 +50,98 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('marketplacesListCall', () => {
-  it('sends only page and limit', async () => {
-    mockGet.mockResolvedValue(ok({ data: { marketplaces: [] } }));
+  const row = (id: string) => ({ id, name: `Market ${id}` });
+  const listPage = (rows: unknown[], totalPages = 1) =>
+    ok({ data: { marketplaces: rows }, pagination: { totalPages } });
+  const ids = (res: { data: { marketplaces: { id: string }[] } }) =>
+    res.data.marketplaces.map(m => m.id);
+
+  it('asks for the whole list, not the requested page', async () => {
+    mockGet.mockResolvedValue(listPage([]));
     await marketplacesListCall(3, 20);
     expect(mockGet.mock.calls[0][0]).toEqual({
       route: 'marketplaces/list',
-      query: { page: 3, limit: 20 },
+      query: { page: 1, limit: 100 },
     });
+  });
+
+  it('gives the same pages when the API answers in another row order', async () => {
+    const all = ['e', 'b', 'a', 'd', 'c'].map(row);
+    mockGet.mockResolvedValueOnce(listPage(all));
+    const firstPage1 = await marketplacesListCall(1, 3);
+    mockGet.mockResolvedValueOnce(listPage(all));
+    const firstPage2 = await marketplacesListCall(2, 3);
+    mockGet.mockResolvedValueOnce(listPage([...all].reverse()));
+    const secondPage1 = await marketplacesListCall(1, 3);
+    mockGet.mockResolvedValueOnce(listPage([...all].reverse()));
+    const secondPage2 = await marketplacesListCall(2, 3);
+
+    expect(ids(secondPage1)).toEqual(ids(firstPage1));
+    expect(ids(secondPage2)).toEqual(ids(firstPage2));
+    expect([...ids(firstPage1), ...ids(firstPage2)]).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+      'e',
+    ]);
+  });
+
+  it('removes duplicate rows by id', async () => {
+    mockGet.mockResolvedValue(listPage([row('a'), row('b'), row('a')]));
+    const res = await marketplacesListCall(1, 10);
+    expect(ids(res)).toEqual(['a', 'b']);
+    expect(res.pagination.totalRecords).toBe(2);
+  });
+
+  it('slices the page and computes the pagination itself', async () => {
+    mockGet.mockResolvedValue(listPage(['a', 'b', 'c', 'd', 'e'].map(row)));
+    const res = await marketplacesListCall(2, 2);
+    expect(ids(res)).toEqual(['c', 'd']);
+    expect(res.pagination).toEqual({
+      self: 2,
+      next: 3,
+      previous: 1,
+      perPage: 2,
+      totalPages: 3,
+      totalRecords: 5,
+    });
+  });
+
+  it('answers a page past the end with no rows', async () => {
+    mockGet.mockResolvedValue(listPage(['a', 'b'].map(row)));
+    const res = await marketplacesListCall(4, 10);
+    expect(res.data.marketplaces).toEqual([]);
+    expect(res.pagination.totalPages).toBe(1);
+  });
+
+  it('fetches the second API page when totalPages is 2', async () => {
+    mockGet
+      .mockResolvedValueOnce(listPage([row('b'), row('a')], 2))
+      .mockResolvedValueOnce(listPage([row('c')], 2));
+    const res = await marketplacesListCall(1, 10);
+    expect(mockGet.mock.calls.map(c => c[0].query.page)).toEqual([1, 2]);
+    expect(ids(res)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('stops fetching at the page cap', async () => {
+    mockGet.mockImplementation(async ({ query }) =>
+      listPage([row(`m${query.page}`)], 9),
+    );
+    await marketplacesListCall(1, 10);
+    expect(mockGet).toHaveBeenCalledTimes(MAX_MARKETPLACES_FETCH_PAGES);
   });
 
   it('throws on an error response instead of returning it', async () => {
     mockGet.mockResolvedValue({ error: 'boom', code: 'internal_error' });
     await expect(marketplacesListCall(1, 10)).rejects.toThrow('boom');
+  });
+
+  it('throws when a later API page fails', async () => {
+    mockGet
+      .mockResolvedValueOnce(listPage([row('a')], 2))
+      .mockResolvedValueOnce({ error: 'late', code: 'internal_error' });
+    await expect(marketplacesListCall(1, 10)).rejects.toThrow('late');
   });
 });
 
@@ -165,6 +247,7 @@ describe('marketplaceOrdersCall', () => {
         page: 2,
         limit: 10,
       },
+      tries: 1,
     });
   });
 
@@ -244,6 +327,7 @@ describe('openListingsCall', () => {
     expect(mockGet.mock.calls[0][0]).toEqual({
       route: 'marketplaces/orders/list',
       query: { active: 'true', status: 'created', page: 1, limit: 100 },
+      tries: 1,
     });
     expect(Object.keys(mockGet.mock.calls[0][0].query)).toEqual([
       'active',
@@ -251,7 +335,7 @@ describe('openListingsCall', () => {
       'page',
       'limit',
     ]);
-    expect(mockGet.mock.calls[0][0].tries).toBeUndefined();
+    expect(mockGet.mock.calls[0][0].tries).toBe(1);
   });
 
   it('groups one page by marketplace and reports it complete', async () => {
@@ -260,6 +344,7 @@ describe('openListingsCall', () => {
       total: 3,
       byMarketplace: { a: 2, b: 1 },
       complete: true,
+      lowerBound: false,
       retryable: false,
     });
   });
@@ -270,6 +355,7 @@ describe('openListingsCall', () => {
       total: 0,
       byMarketplace: {},
       complete: true,
+      lowerBound: false,
       retryable: false,
     });
   });
@@ -293,6 +379,7 @@ describe('openListingsCall', () => {
       total: 5,
       byMarketplace: { a: 3, b: 2 },
       complete: true,
+      lowerBound: false,
       retryable: false,
     });
     expect(mockGet.mock.calls.map(c => c[0].query.page)).toEqual([1, 2, 3]);
@@ -302,9 +389,50 @@ describe('openListingsCall', () => {
   it('answers a first page without data as an empty, incomplete result', async () => {
     mockGet.mockResolvedValue(ok({ pagination: { totalPages: 1 } }));
     await expect(openListingsCall()).resolves.toEqual({
-      total: 0,
+      total: undefined,
       byMarketplace: {},
       complete: false,
+      lowerBound: false,
+      retryable: false,
+    });
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['negative', -1],
+    ['fractional', 1.5],
+    ['a string', '2'],
+  ])(
+    'leaves the total undefined, not the row count, when totalRecords is %s',
+    async (_name, totalRecords) => {
+      mockGet.mockResolvedValue(
+        page([order('a'), order('b')], 1, totalRecords),
+      );
+      await expect(openListingsCall()).resolves.toEqual({
+        total: undefined,
+        byMarketplace: { a: 1, b: 1 },
+        complete: false,
+        lowerBound: false,
+        retryable: false,
+      });
+    },
+  );
+
+  it('counts an order repeated between pages once and reports incomplete', async () => {
+    const withId = (orderId: string, marketplaceId: string) => ({
+      orderId,
+      marketplaceId,
+    });
+    mockGet
+      .mockResolvedValueOnce(page([withId('o1', 'a'), withId('o2', 'a')], 2, 4))
+      .mockResolvedValueOnce(
+        page([withId('o2', 'a'), withId('o3', 'b')], 2, 4),
+      );
+    await expect(openListingsCall()).resolves.toEqual({
+      total: 4,
+      byMarketplace: { a: 2, b: 1 },
+      complete: false,
+      lowerBound: true,
       retryable: false,
     });
   });
@@ -317,6 +445,7 @@ describe('openListingsCall', () => {
       total: 1,
       byMarketplace: { a: 1 },
       complete: true,
+      lowerBound: false,
       retryable: false,
     });
     expect(mockGet).toHaveBeenCalledTimes(1);
@@ -330,6 +459,7 @@ describe('openListingsCall', () => {
       total: 3,
       byMarketplace: { a: 1, b: 1 },
       complete: false,
+      lowerBound: true,
       retryable: false,
     });
     expect(mockGet).toHaveBeenCalledTimes(2);
@@ -357,9 +487,27 @@ describe('openListingsCall', () => {
       total: 3,
       byMarketplace: { a: 1 },
       complete: false,
+      lowerBound: false,
       retryable: true,
     });
     expect(mockGet).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a lower bound when the page cap cuts the tally short', async () => {
+    mockGet.mockImplementation(async ({ query }) =>
+      page([order('a')], 9, 9 + query.page),
+    );
+    const result = await openListingsCall();
+    expect(result.complete).toBe(false);
+    expect(result.lowerBound).toBe(true);
+    expect(result.retryable).toBe(false);
+  });
+
+  it('reports no lower bound for a complete tally', async () => {
+    mockGet.mockResolvedValue(page([order('a')], 1, 1));
+    const result = await openListingsCall();
+    expect(result.complete).toBe(true);
+    expect(result.lowerBound).toBe(false);
   });
 
   it('throws when the first page fails', async () => {
@@ -373,18 +521,16 @@ describe('openListingsCall', () => {
     ['negative', -1],
     ['fractional', 1.5],
     ['a string', '1'],
-  ])(
-    'falls back to the received count, incomplete, for %s',
-    async (_n, bad) => {
-      mockGet.mockResolvedValue(page([order('a'), order('a')], 1, bad));
-      await expect(openListingsCall()).resolves.toEqual({
-        total: 2,
-        byMarketplace: { a: 2 },
-        complete: false,
-        retryable: false,
-      });
-    },
-  );
+  ])('leaves the total undefined, incomplete, for %s', async (_n, bad) => {
+    mockGet.mockResolvedValue(page([order('a'), order('a')], 1, bad));
+    await expect(openListingsCall()).resolves.toEqual({
+      total: undefined,
+      byMarketplace: { a: 2 },
+      complete: false,
+      lowerBound: false,
+      retryable: false,
+    });
+  });
 
   it.each([[undefined], [''], [7], [null]])(
     'ignores an order whose marketplaceId is %j, and is then incomplete',
@@ -394,6 +540,7 @@ describe('openListingsCall', () => {
         total: 2,
         byMarketplace: { a: 1 },
         complete: false,
+        lowerBound: false,
         retryable: false,
       });
     },
@@ -406,5 +553,59 @@ describe('openListingsCall', () => {
 
   it('has a stable query key', () => {
     expect(OPEN_LISTINGS_QUERY_KEY).toEqual(['marketplaceOpenListings']);
+  });
+});
+
+describe('marketplaceLookup', () => {
+  const found = { id: 'c0ffee0000000001', ownerAddress: 'klv1owner0000' };
+
+  it('finds a marketplace and sends the detail request', async () => {
+    mockGet.mockResolvedValue(ok({ data: { assets: found } }));
+    await expect(marketplaceLookup('c0ffee0000000001')).resolves.toEqual({
+      status: 'found',
+      marketplace: found,
+    });
+    expect(mockGet.mock.calls[0][0].route).toBe(
+      'marketplaces/c0ffee0000000001',
+    );
+  });
+
+  it.each(['cannot find marketplace in database', 'Marketplace not found'])(
+    'reports missing for the error "%s"',
+    async error => {
+      mockGet.mockResolvedValue({ data: null, error, code: 'internal_error' });
+      await expect(marketplaceLookup('c0ffee0000000001')).resolves.toEqual({
+        status: 'missing',
+      });
+    },
+  );
+
+  it('reports unavailable for a server failure', async () => {
+    mockGet.mockResolvedValue({
+      data: null,
+      error: 'request failed with status 500',
+      code: 'internal_error',
+    });
+    await expect(marketplaceLookup('c0ffee0000000001')).resolves.toEqual({
+      status: 'unavailable',
+    });
+  });
+
+  it('reports unavailable when the request throws', async () => {
+    mockGet.mockRejectedValue(new Error('network down'));
+    await expect(marketplaceLookup('c0ffee0000000001')).resolves.toEqual({
+      status: 'unavailable',
+    });
+  });
+
+  it.each([
+    ['no data and no error', ok()],
+    ['an undefined answer', undefined],
+    ['a non-string error', { data: null, error: { code: 1 } }],
+  ])('reports unavailable for %s', async (_name, answer) => {
+    mockGet.mockResolvedValue(answer);
+    await expect(marketplaceLookup('c0ffee0000000001')).resolves.toEqual({
+      status: 'unavailable',
+    });
   });
 });

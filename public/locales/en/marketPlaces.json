@@ -15,7 +15,8 @@
     "ActiveListings": "Active listings",
     "ActiveListingsSub": "open orders across all marketplaces",
     "OwnerBadge": "Owner",
-    "OwnerBadgeHint": "This referral address is also the owner"
+    "OwnerBadgeHint": "This referral address is also the owner",
+    "AtLeast": "at least {{count}}"
   },
   "Common": {
     "CopyId": "Copy marketplace ID",
@@ -34,7 +35,10 @@
     "Owner": "Owner",
     "Referral": "Referral",
     "ReferralFee": "Referral fee",
-    "ActiveListings": "Active listings"
+    "ActiveListings": "Active listings",
+    "Unavailable": "This marketplace could not be loaded",
+    "UnavailableSub": "The API did not answer. The marketplace may still exist.",
+    "Retry": "Try again"
   },
   "Orders": {
     "Heading": "Orders",
@@ -58,7 +62,8 @@
       "Open": "Open",
       "Expired": "Expired",
       "Sold": "Sold",
-      "Canceled": "Canceled"
+      "Canceled": "Canceled",
+      "Ended": "Ended"
     },
     "Type": {
       "BuyItNow": "Buy it now",

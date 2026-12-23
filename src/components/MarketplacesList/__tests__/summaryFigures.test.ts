@@ -1,4 +1,4 @@
-import { listingsFor } from '../summaryFigures';
+import { listingsFigureFor, listingsFor } from '../summaryFigures';
 
 const tally = (complete: boolean) => ({
   total: 5,
@@ -29,5 +29,31 @@ describe('listingsFor', () => {
 
   it('returns undefined, not 0, for an unlisted marketplace when incomplete', () => {
     expect(listingsFor(tally(false), 'z')).toBeUndefined();
+  });
+});
+
+describe('listingsFigureFor', () => {
+  const base = { total: 9, byMarketplace: { a: 3 }, retryable: false };
+
+  it('returns an exact count for a complete tally, 0 when absent', () => {
+    const t = { ...base, complete: true, lowerBound: false };
+    expect(listingsFigureFor(t, 'a')).toEqual({ count: 3, atLeast: false });
+    expect(listingsFigureFor(t, 'z')).toEqual({ count: 0, atLeast: false });
+  });
+
+  it('returns an at-least count for a lower bound, 0 when absent', () => {
+    const t = { ...base, complete: false, lowerBound: true };
+    expect(listingsFigureFor(t, 'a')).toEqual({ count: 3, atLeast: true });
+    expect(listingsFigureFor(t, 'z')).toEqual({ count: 0, atLeast: true });
+    expect(listingsFigureFor(t, 'constructor')).toEqual({
+      count: 0,
+      atLeast: true,
+    });
+  });
+
+  it('returns undefined when neither complete nor a lower bound, or no data', () => {
+    const t = { ...base, complete: false, lowerBound: false };
+    expect(listingsFigureFor(t, 'a')).toBeUndefined();
+    expect(listingsFigureFor(undefined, 'a')).toBeUndefined();
   });
 });

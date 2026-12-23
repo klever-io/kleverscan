@@ -62,6 +62,22 @@ export const NftLink = styled(AddressLink)`
   }
 `;
 
+export const PriceStack = styled.span`
+  display: flex;
+  flex-direction: column;
+
+  // The table centres every span in a cell; doubled to win over that rule.
+  && {
+    align-items: flex-end;
+  }
+`;
+
+export const PriceLabel = styled.span`
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: ${props => props.theme.darkText};
+`;
+
 export const BuyActionSlot = styled.div`
   display: flex;
   justify-content: flex-end;

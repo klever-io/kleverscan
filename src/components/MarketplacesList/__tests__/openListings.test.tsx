@@ -14,9 +14,18 @@ jest.mock('@/utils/parseValues', () => ({
 jest.mock('react-dom', () =>
   jest.requireActual('../__mocks__/shims').reactDomShim(),
 );
-jest.mock('next-i18next', () =>
-  jest.requireActual('../__mocks__/shims').i18nShim(),
-);
+jest.mock('next-i18next', () => {
+  const shim = jest.requireActual('../__mocks__/shims').i18nShim();
+  return {
+    useTranslation: (...args: unknown[]) => {
+      const { t } = shim.useTranslation(...args);
+      return {
+        t: (key: string, options?: { count?: number }) =>
+          t(key).replace('{{count}}', String(options?.count)),
+      };
+    },
+  };
+});
 jest.mock('next/router', () => ({ useRouter: () => ({ query: {} }) }));
 
 const mockOpen = jest.fn();
@@ -27,6 +36,7 @@ jest.mock('@/services/requests/marketplace', () => ({
 }));
 
 import { ActiveListingsCell } from '../cells';
+import { useOpenListings } from '../useOpenListings';
 import MarketplacesSummary from '../Summary';
 
 const renderWith = (ui: React.ReactNode) =>
@@ -114,6 +124,50 @@ describe('ActiveListingsCell', () => {
       expect(screen.getByTestId('cell-a')).toHaveTextContent('- -'),
     );
     expect(screen.getByTestId('cell-b')).toHaveTextContent('- -');
+  });
+});
+
+describe('ActiveListingsCell with a lower bound', () => {
+  const bounded = {
+    total: 30,
+    byMarketplace: { a: 12 },
+    complete: false,
+    lowerBound: true,
+    retryable: false,
+  };
+
+  it('shows the count with a plus, read as "at least" by assistive tech', async () => {
+    mockOpen.mockResolvedValue(bounded);
+    renderWith(cell('a'));
+    const el = await screen.findByTestId('cell-a');
+    await waitFor(() => expect(el).toHaveTextContent('12+'));
+    expect(el).toHaveTextContent('at least 12');
+    expect(screen.getByText('12+')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('shows 0+ for a marketplace absent from the tally', async () => {
+    mockOpen.mockResolvedValue(bounded);
+    renderWith(cell('z'));
+    await waitFor(() =>
+      expect(screen.getByTestId('cell-z')).toHaveTextContent('0+'),
+    );
+    expect(screen.getByTestId('cell-z')).toHaveTextContent('at least 0');
+  });
+
+  it('shows a plain number, no plus, for a complete tally', async () => {
+    mockOpen.mockResolvedValue({ ...whole, lowerBound: false });
+    renderWith(cell('a'));
+    await waitFor(() =>
+      expect(screen.getByTestId('cell-a')).toHaveTextContent(/^9$/),
+    );
+  });
+
+  it('shows the empty marker when neither complete nor a lower bound', async () => {
+    mockOpen.mockResolvedValue({ ...bounded, lowerBound: false });
+    renderWith(cell('a'));
+    await waitFor(() =>
+      expect(screen.getByTestId('cell-a')).toHaveTextContent('- -'),
+    );
   });
 });
 
@@ -305,5 +359,35 @@ describe('only the summary polls', () => {
     await waitFor(() =>
       expect(screen.getByTestId('cell-a')).toHaveTextContent('9'),
     );
+  });
+});
+
+describe('useOpenListings after a failed first request', () => {
+  const Probe: React.FC = () => {
+    const { pending, failed } = useOpenListings({ poll: true });
+    return <div data-testid="probe">{`${pending}|${failed}`}</div>;
+  };
+
+  it('stays failed, not pending, while the interval refetch is in flight', async () => {
+    jest.useFakeTimers();
+    mockOpen
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockReturnValue(new Promise(() => undefined));
+    renderWith(<Probe />);
+    await waitFor(() =>
+      expect(screen.getByTestId('probe')).toHaveTextContent('false|true'),
+    );
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(RETRY_MS);
+    });
+    expect(mockOpen).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('probe')).toHaveTextContent('false|true');
+  });
+
+  it('is pending during the very first request', () => {
+    mockOpen.mockReturnValue(new Promise(() => undefined));
+    renderWith(<Probe />);
+    expect(screen.getByTestId('probe')).toHaveTextContent('true|false');
   });
 });

@@ -1,9 +1,17 @@
 import { IMarketplaceOrder } from '@/types/marketplaces';
 
-export type MarketplaceOrderState = 'open' | 'expired' | 'sold' | 'canceled';
+export type MarketplaceOrderState =
+  | 'open'
+  | 'expired'
+  | 'ended'
+  | 'sold'
+  | 'canceled';
 
 export const orderState = (
-  order: Pick<IMarketplaceOrder, 'status' | 'endTime'>,
+  order: Pick<
+    IMarketplaceOrder,
+    'status' | 'endTime' | 'marketType' | 'currentBid'
+  >,
   nowSeconds: number,
 ): MarketplaceOrderState => {
   if (order.status === 'fulfilled') return 'sold';
@@ -14,5 +22,9 @@ export const orderState = (
     order.status === 'created' &&
     Number.isFinite(order.endTime) &&
     order.endTime > nowSeconds;
-  return stillRunning ? 'open' : 'expired';
+  if (stillRunning) return 'open';
+  const hasBid = Number.isFinite(order.currentBid) && order.currentBid > 0;
+  const wonByBid =
+    order.status === 'created' && order.marketType === 'Auction' && hasBid;
+  return wonByBid ? 'ended' : 'expired';
 };

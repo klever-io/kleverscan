@@ -108,7 +108,7 @@ interface IListStubs {
 }
 
 /**
- * The list page asks marketplaces/list for the table (with page) and for the
+ * The list page asks marketplaces/list for the table (page 1, limit 100) and for the
  * summary count (limit=1, no page), and orders/list once for every open order.
  */
 const stubListApis = ({
@@ -199,52 +199,52 @@ describe('Marketplaces list page', () => {
     rows.forEach(row => cy.contains(ROW_SELECTOR, row.name));
   });
 
-  it('requests page 2 and shows only the page 2 marketplaces', () => {
-    const pageOne = [
-      marketplace(1, 'Alpha Page One'),
-      marketplace(2, 'Beta Page One'),
-    ];
-    const pageTwo = [
-      marketplace(3, 'Gamma Page Two'),
-      marketplace(4, 'Delta Page Two'),
-    ];
+  it('shows every marketplace once across two pages when the API order changes', () => {
+    const twelve = Array.from({ length: 12 }, (_, index) =>
+      marketplace(index + 1, `Market ${index + 1}`),
+    );
+    let calls = 0;
     stubListApis({
-      table: page =>
-        page === 2
-          ? listBody(pageTwo, paginationFor(2, 2, 4, 2))
-          : listBody(pageOne, paginationFor(1, 2, 4, 2)),
+      // Each answer comes back in the opposite order of the one before it.
+      table: () => listBody(calls++ % 2 === 0 ? twelve : [...twelve].reverse()),
     });
     visitList();
     cy.wait('@marketplacesTable', { timeout: 15000 })
       .then(searchOf)
-      .should(params => expect(params.get('page')).to.eq('1'));
-    cy.contains(ROW_SELECTOR, 'Alpha Page One');
+      .should(params => {
+        expect(params.get('page')).to.eq('1');
+        expect(params.get('limit')).to.eq('100');
+      });
+    cy.get(NAME_LINK).should('have.length', 10);
+    twelve
+      .slice(0, 10)
+      .forEach(row =>
+        cy.contains(ROW_SELECTOR, new RegExp(`${row.name}(?!\\d)`)),
+      );
 
     pageButton(2).click();
 
-    cy.wait('@marketplacesTable', { timeout: 15000 })
-      .then(searchOf)
-      .should(params => expect(params.get('page')).to.eq('2'));
-    cy.contains(ROW_SELECTOR, 'Gamma Page Two');
-    cy.contains(ROW_SELECTOR, 'Delta Page Two');
-    cy.contains('Alpha Page One').should('not.exist');
-    cy.contains('Beta Page One').should('not.exist');
+    cy.wait('@marketplacesTable', { timeout: 15000 });
+    cy.location('search').should('contain', 'page=2');
+    cy.get(NAME_LINK).should('have.length', 2);
+    cy.contains(ROW_SELECTOR, 'Market 11');
+    cy.contains(ROW_SELECTOR, 'Market 12');
   });
 
-  it('sends limit=20 and page=1 when 20 items per page is chosen', () => {
-    stubListApis({ table: () => listBody(rows) });
+  it('shows all rows on one page when 20 items per page is chosen', () => {
+    const twelve = Array.from({ length: 12 }, (_, index) =>
+      marketplace(index + 1, `Market ${index + 1}`),
+    );
+    stubListApis({ table: () => listBody(twelve) });
     visitList();
     cy.wait('@marketplacesTable', { timeout: 15000 });
-    cy.get(NAME_LINK).should('have.length', rows.length);
+    cy.get(NAME_LINK).should('have.length', 10);
 
     cy.contains('span', 'Items per page').parent().contains(/^20$/).click();
 
-    cy.wait('@marketplacesTable', { timeout: 15000 })
-      .then(searchOf)
-      .should(params => {
-        expect(params.get('limit')).to.eq('20');
-        expect(params.get('page')).to.eq('1');
-      });
+    cy.wait('@marketplacesTable', { timeout: 15000 });
+    cy.location('search').should('contain', 'limit=20');
+    cy.get(NAME_LINK).should('have.length', 12);
   });
 
   it('links the name to the marketplace and the owner to the account', () => {
@@ -390,6 +390,8 @@ describe('Marketplace detail page', () => {
     });
   });
 
+  // This suite needs testnet to answer: it skips, rather than fails, when
+  // the live API returns no marketplace.
   beforeEach(function () {
     if (!marketplaceId) {
       cy.log('No marketplace available from the live API');

@@ -21,6 +21,46 @@ describe('orderState', () => {
     );
   });
 
+  describe('ended auctions', () => {
+    const past = { status: 'created', endTime: NOW - 1 };
+    const auction = { ...past, marketType: 'Auction' };
+
+    it('is ended for an auction past its end with a bid above 0', () => {
+      expect(orderState({ ...auction, currentBid: 1 } as never, NOW)).toBe(
+        'ended',
+      );
+    });
+
+    it.each([
+      ['an auction with bid 0', { ...auction, currentBid: 0 }],
+      ['an auction with bid NaN', { ...auction, currentBid: NaN }],
+      ['an auction with a negative bid', { ...auction, currentBid: -1 }],
+      [
+        'a buy-it-now with a stray bid',
+        { ...past, marketType: 'BuyItNow', currentBid: 5 },
+      ],
+      [
+        'an unknown status with a bid',
+        { ...auction, status: 'weird', currentBid: 5 },
+      ],
+    ])('stays expired for %s', (_name, order) => {
+      expect(orderState(order as never, NOW)).toBe('expired');
+    });
+
+    it('is open for an auction with a bid and a future end', () => {
+      const order = { ...auction, endTime: NOW + 10, currentBid: 5 };
+      expect(orderState(order as never, NOW)).toBe('open');
+    });
+
+    it.each([
+      ['fulfilled', 'sold'],
+      ['canceled', 'canceled'],
+    ])('keeps %s as %s for an auction with a bid', (status, expected) => {
+      const order = { ...auction, status, currentBid: 5 };
+      expect(orderState(order as never, NOW)).toBe(expected);
+    });
+  });
+
   it('is sold for fulfilled, even with a future endTime', () => {
     expect(orderState({ status: 'fulfilled', endTime: NOW + 100 }, NOW)).toBe(
       'sold',

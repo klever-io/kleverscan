@@ -17,7 +17,7 @@ jest.mock('next-i18next', () =>
 
 const mockCount = jest.fn();
 const mockListings = jest.fn();
-const open = (total: number, complete = true) => ({
+const open = (total: number | undefined, complete = true) => ({
   total,
   byMarketplace: {},
   complete,
@@ -90,6 +90,34 @@ describe('MarketplacesSummary', () => {
     const card = await screen.findByTestId('marketplaces-summary');
     expect(card).toHaveTextContent('- -');
     expect(card).toHaveTextContent('0');
+  });
+
+  it('shows the empty marker when the API reported no usable total', async () => {
+    mockCount.mockResolvedValue(14);
+    mockListings.mockResolvedValue(open(undefined, false));
+    renderSummary();
+
+    const card = await screen.findByTestId('marketplaces-summary');
+    expect(card).toHaveTextContent('14');
+    expect(card).toHaveTextContent('- -');
+  });
+
+  it('keeps the card on screen while a refetch of a failed figure is in flight', async () => {
+    jest.useFakeTimers();
+    mockCount.mockResolvedValue(14);
+    mockListings
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockReturnValue(new Promise(() => undefined));
+    renderSummary();
+
+    const card = await screen.findByTestId('marketplaces-summary');
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(30_000);
+    });
+    expect(mockListings).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('marketplaces-summary')).toBe(card);
+    expect(card).toHaveTextContent('14');
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
   });
 
   it('keeps the card when both figures fail', async () => {

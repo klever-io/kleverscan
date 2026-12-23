@@ -30,6 +30,7 @@ const USED_KEYS = [
   'Orders.Buy',
   'Orders.Status.Open',
   'Orders.Status.Expired',
+  'Orders.Status.Ended',
   'Orders.Status.Sold',
   'Orders.Status.Canceled',
   'Orders.Type.BuyItNow',

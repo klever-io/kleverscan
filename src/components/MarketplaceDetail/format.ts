@@ -63,6 +63,7 @@ export const orderTypeLabelKey = (marketType: string): string | undefined =>
 export const STATE_LABEL_KEYS: Record<MarketplaceOrderState, string> = {
   open: 'Orders.Status.Open',
   expired: 'Orders.Status.Expired',
+  ended: 'Orders.Status.Ended',
   sold: 'Orders.Status.Sold',
   canceled: 'Orders.Status.Canceled',
 };

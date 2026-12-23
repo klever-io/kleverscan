@@ -43,8 +43,10 @@ const Buy: React.FC<PropsWithChildren<IContractProps>> = ({
   const { handleSubmit, watch } = useFormContext<FormData>();
   const buyType = watch('buyType');
   const id = watch('id');
-  const { setSelectedRoyaltiesFees } = useMulticontract();
+  const { setSelectedRoyaltiesFees, queue, selectedId } = useMulticontract();
   const [ITOFixedFee, setITOFixedFee] = useState(0);
+
+  const queueItem = queue.find(item => item.elementId === formKey);
 
   const onSubmit = async (data: FormData) => {
     dropHiddenFields(data);
@@ -63,21 +65,32 @@ const Buy: React.FC<PropsWithChildren<IContractProps>> = ({
   };
 
   useEffect(() => {
+    // The answer for an id that was replaced since must not win.
+    let outdated = false;
     (async function () {
+      let fee = 0;
       if (idIsAsset(id)) {
-        const res = await getAsset(id);
-        if (!res.error || res.error === '') {
-          const asset = res.data?.asset;
-          if (asset) {
-            setSelectedRoyaltiesFees(calculateITOBuyFixedFee(asset));
-            setITOFixedFee(calculateITOBuyFixedFee(asset));
-          }
-        }
-      } else {
-        setSelectedRoyaltiesFees(0);
+        const res = await getAsset(id).catch(() => undefined);
+        if (outdated) return;
+        const asset = res?.error ? undefined : res?.data?.asset;
+        if (asset) fee = calculateITOBuyFixedFee(asset);
       }
+      setITOFixedFee(fee);
     })();
+    return () => {
+      outdated = true;
+    };
   }, [id]);
+
+  useEffect(() => {
+    // Every queue form stays mounted and the setter writes to the selected
+    // item: a hidden form would write its royalty into another item.
+    if (selectedId !== formKey) return;
+
+    if (queueItem?.royaltiesFeeAmount !== ITOFixedFee) {
+      setSelectedRoyaltiesFees(ITOFixedFee);
+    }
+  }, [ITOFixedFee, selectedId]);
 
   return (
     <FormBody onSubmit={handleSubmit(onSubmit)} key={formKey}>

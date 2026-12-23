@@ -3,8 +3,6 @@ import { useNetworkParams } from '@/contexts/contract/networkParams';
 import { useExtension } from '@/contexts/extension';
 import { ICollectionList } from '@/types';
 import { assetTriggerTypes } from '@/utils/contracts';
-import { isKVMAvailable } from '@/utils/kvm';
-import { getNetwork } from '@/utils/networkFunctions';
 import { deepCopyObject } from '@/utils/objectFunctions';
 import React, { PropsWithChildren, useEffect } from 'react';
 
@@ -19,6 +17,12 @@ import {
 } from '../FormInput/styles';
 import { KDASelect } from '../KDASelect';
 import { FormBody, FormSection, SectionTitle } from '../styles';
+import {
+  showsApr,
+  showsMarketRoyalties,
+  showsRoleTransfer,
+  showsTransferPercentage,
+} from './CreateAsset/hiddenFields';
 import { RoyaltiesSection } from './CreateAsset/RoyaltiesSection';
 import { StakingSection } from './CreateAsset/StakingSection';
 import { URIsSection } from './CreateAsset/URIsSection';
@@ -58,8 +62,6 @@ const showsMintValue = (
 const showsHolder = (collection?: ICollectionList): boolean =>
   !!collection?.isNFT;
 
-const showsRoleTransfer = (): boolean => isKVMAvailable(getNetwork());
-
 const isFPRAsset = (collection?: ICollectionList): boolean =>
   (collection as any)?.staking?.interestType === 'FPRI';
 
@@ -84,7 +86,10 @@ const dropHiddenFields = (
       break;
     case 13:
       // StakingSection shows the APR for neither an FPR asset nor an FPR form.
-      if (!collection || data.staking?.interestType || isFPRAsset(collection)) {
+      if (
+        !collection ||
+        !showsApr(data.staking?.interestType, isFPRAsset(collection))
+      ) {
         delete data.staking?.apr;
       }
       break;
@@ -94,12 +99,12 @@ const dropHiddenFields = (
       const splits: any[] = Array.isArray(royalties?.splitRoyalties)
         ? royalties.splitRoyalties
         : [];
-      if (!collection?.isFungible) {
+      if (!collection || !showsTransferPercentage(collection)) {
         delete data.transferPercentage;
         delete royalties?.transferPercentage;
         splits.forEach(split => delete split?.percentTransferPercentage);
       }
-      if (!collection || collection.isFungible) {
+      if (!collection || !showsMarketRoyalties(collection)) {
         delete royalties?.marketPercentage;
         delete royalties?.marketFixed;
         splits.forEach(split => {

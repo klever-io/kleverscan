@@ -601,6 +601,18 @@ describe('a dropdown in a row that a preset or a link fills', () => {
     ]);
   });
 
+  it('does not send a Proposal whose parameter was never chosen', async () => {
+    await openPopup('ProposalContract', {
+      parameters: [{ label: '', value: '' }],
+    });
+    expect(dd('parameters[0].label')).toBe('nothing|');
+
+    await type('epochsDuration', '4');
+    await type('parameters[0].value', '9');
+
+    expect(await send()).toEqual([]);
+  });
+
   it('shows both parameters of a Proposal link and sends them', async () => {
     await openPage(
       linkOf('ProposalContract', {

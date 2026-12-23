@@ -135,6 +135,7 @@ export const ParametersSection: React.FC<
             title={`Parameter`}
             type="dropdown"
             options={paramsList}
+            required
           />
           <FormInput
             name={`parameters[${index}].value`}

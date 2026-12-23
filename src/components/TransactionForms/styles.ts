@@ -4,6 +4,7 @@ import styled, { css } from 'styled-components';
 import { ReactSelectStyles } from '../Contract/Select/styles';
 import {
   cardSurface,
+  fieldErrorAttr,
   errorColor,
   focusRing,
   formGrid,
@@ -26,6 +27,11 @@ export const FormSection = styled.div<{ inner?: boolean; top?: number }>`
 
   & & {
     padding: 16px;
+  }
+
+  /* Tripled: the nested padding above would outweigh the room for a message. */
+  &&&:has([${fieldErrorAttr}]) {
+    padding-bottom: 40px;
   }
 
   ${props =>

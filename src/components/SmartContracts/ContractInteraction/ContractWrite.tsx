@@ -11,8 +11,10 @@ import {
   validateNestedBytes,
 } from '@/components/TransactionForms/CustomForms/SmartContract/bytesArgument';
 import {
+  STRUCT_ERROR,
   structArgumentName,
   validateStructArgument,
+  validateStructListArgument,
 } from '@/components/TransactionForms/CustomForms/SmartContract/structArgument';
 import { useExtension } from '@/contexts/extension';
 import { ABI, ABIType } from '@/types/contracts';
@@ -74,8 +76,6 @@ const parseAbi = (
     return null;
   }
 };
-
-const STRUCT_ERROR = 'Enter the struct as JSON, for example {"name": 1}';
 
 // As the Create Transaction form reads a struct, also under one Option<. Every
 // other type keeps the type the encoder derives itself.
@@ -255,14 +255,18 @@ function WriteEndpointCard({
         );
       }
 
-      // Without this a missing or mistyped key shifts every field after it.
+      // Without this a missing or mistyped key shifts every field after it,
+      // and a value the encoder throws on leaves its field or list item out.
       for (const input of endpoint.inputs) {
-        const problem = validateStructArgument(
-          args[input.name],
-          structArgumentName(input.type, abiTypes),
-          abiTypes,
-        );
-        if (problem !== true) throw new Error(`${problem} (${input.name})`);
+        const problem = [
+          validateStructArgument(
+            args[input.name],
+            structArgumentName(input.type, abiTypes),
+            abiTypes,
+          ),
+          validateStructListArgument(args[input.name], input.type, abiTypes),
+        ].find(result => result !== true);
+        if (problem) throw new Error(`${problem} (${input.name})`);
       }
 
       const badNested = endpoint.inputs.filter(hasNestedBytesError);

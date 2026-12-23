@@ -487,8 +487,19 @@ describe('a hidden Smart Contract form, the queue sent', () => {
     await open({ contract: 'SmartContract' });
     await multi();
     await type(0, 'scType', '1');
-    // What the file reader of the Contract Binary input writes.
-    await run(() => context.setMetadata('aabb@0500@0506'));
+    // The binary goes in through the input itself: change event and reader.
+    const input = host.querySelector(
+      'input[type="file"][accept=".wasm"]',
+    ) as HTMLInputElement;
+    Object.defineProperty(input, 'files', {
+      value: [new File([new Uint8Array([0xaa, 0xbb])], 'contract.wasm')],
+      configurable: true,
+    });
+    await run(() =>
+      input.dispatchEvent(new Event('change', { bubbles: true })),
+    );
+    await settle();
+    await settle();
     await addTransfer('memo@a@b@c');
 
     const sent = await send();

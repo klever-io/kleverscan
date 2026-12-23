@@ -245,7 +245,8 @@ describe('Smart Contract argument holding bytes in a list or a struct', () => {
     ['hex in an optional list', MAYBE, '["6869"]'],
     ['hex in a struct field', CONFIG, '{"b":"0x6869","n":1}'],
   ])('accepts %s', async (_label, name, value) => {
-    await type(name, '["hello"]');
+    // A list in a struct field is stopped by the JSON rule before this one.
+    await type(name, name === CONFIG ? '{"b":"hello","n":1}' : '["hello"]');
     expect(errorOf(name)).toBe(NESTED_ERROR);
 
     await type(name, value);
@@ -375,13 +376,15 @@ describe('Smart Contract argument holding a struct', () => {
     maybe: { type: 'P', raw_type: 'Option<P>', required: false },
     maybeConfig: { type: 'S', raw_type: 'Option<S>', required: false },
     twice: { type: 'Option', raw_type: 'Option<Option<P>>', required: false },
+    list: { type: 'array', raw_type: 'List<P>', required: false },
   };
-  const [POINT, PAIR, CONFIG, MAYBE, MAYBE_CONFIG, TWICE] = [
-    0, 1, 2, 3, 4, 5,
+  const [POINT, PAIR, CONFIG, MAYBE, MAYBE_CONFIG, TWICE, LIST] = [
+    0, 1, 2, 3, 4, 5, 6,
   ].map(index => `arguments[${index}].value`);
   const NESTED_ERROR =
     'Every bytes value must be hex, for example 0x68656c6c6f';
   const NESTED_HINT = 'Bytes values as hex, with or without 0x';
+  const STRUCT_ERROR = 'Enter the struct as JSON, for example {"name": 1}';
   const P = '{"n":1,"s":"x"}';
 
   const mount = async (hasAbi = true, key = 'struct') => {
@@ -475,6 +478,10 @@ describe('Smart Contract argument holding a struct', () => {
     await type(CONFIG, '{"b":"hello","n":1}');
     expect(errorOf(CONFIG)).toBe(NESTED_ERROR);
     await type(CONFIG, 'not json');
+    expect(errorOf(CONFIG)).toBe(STRUCT_ERROR);
+    await type(CONFIG, '{"b":"hello","n":"abc"}');
+    expect(errorOf(CONFIG)).toBe('Could not encode field "n" in S');
+    await type(CONFIG, '{"b":"hello","n":1}');
     expect(errorOf(CONFIG)).toBe(NESTED_ERROR);
 
     await type(POINT, P);
@@ -522,6 +529,79 @@ describe('Smart Contract argument holding a struct', () => {
     expect(errorOf(MAYBE_CONFIG)).toBe('Missing field "b" in S');
     await type(MAYBE_CONFIG, '{"b":"6869","n":1}');
     expect(errorOf(MAYBE_CONFIG)).toBeNull();
+  });
+
+  // Without the rule each of these went out as an empty or a short argument.
+  it.each([
+    ['a list in an Option<Struct>', MAYBE, '[1,"x"]', STRUCT_ERROR],
+    ['unquoted keys in an Option<Struct>', MAYBE, '{n:1,s:"x"}', STRUCT_ERROR],
+    ['a number in an Option<Struct>', MAYBE, '5', STRUCT_ERROR],
+    ['null in an Option<Struct>', MAYBE, 'null', STRUCT_ERROR],
+    ['a list in a struct', POINT, '[1,"x"]', STRUCT_ERROR],
+    ['a number in a struct', POINT, '5', STRUCT_ERROR],
+    ['unquoted keys in a struct', POINT, '{n:1,s:"x"}', STRUCT_ERROR],
+    [
+      'null in a number field',
+      POINT,
+      '{"n":null,"s":"x"}',
+      'Could not encode field "n" in P',
+    ],
+    [
+      'a text in a number field',
+      POINT,
+      '{"n":"abc","s":"x"}',
+      'Could not encode field "n" in P',
+    ],
+    [
+      'a bad number under an Option',
+      MAYBE,
+      '{"n":"1,5","s":"x"}',
+      'Could not encode field "n" in P',
+    ],
+    [
+      'a list item missing a field',
+      LIST,
+      '[{"n":1}]',
+      'Missing field "s" in P',
+    ],
+    [
+      'a list item with a key in the wrong case',
+      LIST,
+      '[{"n":1,"s":"x"},{"N":2,"s":"y"}]',
+      'Unknown field "N" in P',
+    ],
+    [
+      'a list item with a bad number',
+      LIST,
+      '[{"n":1,"s":"x"},{"n":"abc","s":"y"}]',
+      'Could not encode field "n" in item 2 of List<P>',
+    ],
+    [
+      'a list item that is no struct',
+      LIST,
+      '[[1,"x"]]',
+      'Could not encode item 1 of List<P>',
+    ],
+  ])('refuses %s and submits nothing', async (_label, name, value, error) => {
+    if (name !== POINT) await type(POINT, P);
+    await type(name, value);
+    expect(errorOf(name)).toBe(error);
+
+    await submit();
+    expect(mockSubmit).not.toHaveBeenCalled();
+    expect(errorOf(name)).toBe(error);
+  });
+
+  it('submits a list of complete structs and a number given as text', async () => {
+    await type(POINT, '{"n":"1","s":"x"}');
+    await type(LIST, '[{"n":1,"s":"x"},{"n":2,"s":""}]');
+    expect(errorOf(POINT)).toBeNull();
+    expect(errorOf(LIST)).toBeNull();
+    await submit();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+
+    expect(sent(0)).toBe('000000010000000178');
+    expect(sent(6)).toBe('0000000200000001000000017800000002' + '00000000');
   });
 
   it('has no struct rule under a second Option and while no ABI is loaded', async () => {

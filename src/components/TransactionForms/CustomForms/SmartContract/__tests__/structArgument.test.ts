@@ -1,9 +1,16 @@
 import type { ABIType } from '@/types/contracts';
+import { TextDecoder, TextEncoder } from 'util';
 import {
+  STRUCT_ERROR,
   structArgumentName,
+  structListName,
   validateStruct,
   validateStructArgument,
+  validateStructListArgument,
 } from '../structArgument';
+
+// The encoder writes a text with it, and jsdom has none.
+Object.assign(global, { TextEncoder, TextDecoder });
 
 type Types = Record<string, ABIType>;
 
@@ -69,7 +76,6 @@ describe('validateStruct', () => {
   it.each([
     ['a complete struct', P, 'P'],
     ['a complete struct with zero and empty values', { n: 0, s: '' }, 'P'],
-    ['a required field holding null', { n: null, s: 'x' }, 'P'],
     ['a complete nested struct', outer(), 'Outer'],
     ['a missing Option field', outer({ memo: undefined }), 'Outer'],
     ['a null Option field', outer({ memo: null, maybe: null }), 'Outer'],
@@ -251,13 +257,102 @@ describe('validateStruct', () => {
     expect(validateStruct(value, 'P', types)).toBe(true);
   });
 
-  it('leaves a list field that is not a list and a struct field that is not an object', () => {
-    expect(validateStruct(outer({ items: 5 }), 'Outer', types)).toBe(true);
+  it('refuses a list field that is not a list and a struct field that is not an object', () => {
+    const items = 'Could not encode field "items" in Outer';
+    const inner = 'Could not encode field "inner" in Outer';
+    expect(validateStruct(outer({ items: 5 }), 'Outer', types)).toBe(items);
     expect(validateStruct(outer({ items: { n: 1 } }), 'Outer', types)).toBe(
+      items,
+    );
+    expect(validateStruct(outer({ inner: 5 }), 'Outer', types)).toBe(inner);
+    expect(validateStruct(outer({ inner: [1] }), 'Outer', types)).toBe(inner);
+  });
+
+  // What the encoder throws on would leave the argument short.
+  it.each([
+    ['null in a number field', { n: null, s: 'x' }, 'P', 'n'],
+    ['a text that is no number', { n: 'abc', s: 'x' }, 'P', 'n'],
+    ['a number with a comma', { n: '1,5', s: 'x' }, 'P', 'n'],
+    ['true in a number field', { n: true, s: 'x' }, 'P', 'n'],
+    ['an object in a number field', { n: {}, s: 'x' }, 'P', 'n'],
+    ['null in a text field', { n: 1, s: null }, 'P', 's'],
+    ['a fraction in a u64 field', { x: 1.5, y: 2 }, 'N', 'x'],
+    ['a text in a u64 field', { x: 1, y: 'abc' }, 'N', 'y'],
+    ['a nested struct holding null', outer({ inner: null }), 'Outer', 'inner'],
+    [
+      'a nested struct with a bad number',
+      outer({ inner: { n: 'abc', s: 'x' } }),
+      'Outer',
+      'inner',
+    ],
+    [
+      'a list with a bad struct',
+      outer({ items: [P, { n: null, s: 'x' }] }),
+      'Outer',
+      'items',
+    ],
+    ['a list holding null', outer({ items: [null] }), 'Outer', 'items'],
+    [
+      'an Option field with a bad struct',
+      outer({ maybe: { n: 'abc', s: 'x' } }),
+      'Outer',
+      'maybe',
+    ],
+    [
+      'an Option field that is no struct',
+      outer({ maybe: 5 }),
+      'Outer',
+      'maybe',
+    ],
+  ])('refuses %s', (_label, value, type, field) => {
+    expect(validateStruct(value, type, types)).toBe(
+      `Could not encode field "${field}" in ${type}`,
+    );
+    expect(validateStruct(value, `Option<${type}>`, types)).toBe(
+      `Could not encode field "${field}" in ${type}`,
+    );
+  });
+
+  // The encoder takes these without a throw, so the rule does too.
+  it.each([
+    ['a number as text', { n: '5', s: 'x' }, 'P'],
+    ['an empty text as a number', { n: '', s: 'x' }, 'P'],
+    ['a fraction in a u32 field', { n: 1.5, s: 'x' }, 'P'],
+    ['a negative number in a u32 field', { n: -1, s: 'x' }, 'P'],
+    ['a number above u32', { n: 4294967296, s: 'x' }, 'P'],
+    ['a number in a text field', { n: 1, s: 5 }, 'P'],
+    ['a u64 as text', { x: '18446744073709551615', y: '0' }, 'N'],
+    ['a number above 2^53 in a u64 field', { x: 2 ** 60, y: 0 }, 'N'],
+    ['a negative number in a u64 field', { x: -1, y: 0 }, 'N'],
+  ])('accepts %s, as the encoder does', (_label, value, type) => {
+    expect(validateStruct(value, type, types)).toBe(true);
+  });
+
+  it('names a missing and an unknown field before one that does not encode', () => {
+    expect(validateStruct({ n: null }, 'P', types)).toBe(
+      'Missing field "s" in P',
+    );
+    expect(validateStruct({ n: null, s: 'x', z: 1 }, 'P', types)).toBe(
+      'Unknown field "z" in P',
+    );
+    expect(
+      validateStruct(outer({ id: 'abc', inner: { n: 1 } }), 'Outer', types),
+    ).toBe('Missing field "s" in P');
+  });
+
+  it('names the first field that does not encode', () => {
+    expect(validateStruct({ n: 'abc', s: null }, 'P', types)).toBe(
+      'Could not encode field "n" in P',
+    );
+  });
+
+  it('encodes the bytes as the form sends them', () => {
+    const value = { id: 1, inner: P, items: [], memo: '0x68' };
+    expect(validateStruct(value, 'Outer', types)).toBe(true);
+    // Bytes that are no hex are left to the bytes rule.
+    expect(validateStruct({ ...value, memo: 'hello' }, 'Outer', types)).toBe(
       true,
     );
-    expect(validateStruct(outer({ inner: 5 }), 'Outer', types)).toBe(true);
-    expect(validateStruct(outer({ inner: [1] }), 'Outer', types)).toBe(true);
   });
 
   const malformed = {
@@ -273,6 +368,8 @@ describe('validateStruct', () => {
     },
     NullField: { type: 'struct', fields: [null, { name: 'n', type: 'u32' }] },
     Ghost: { type: 'struct', fields: [{ name: 'g', type: 'Nowhere' }] },
+    Holder: { type: 'struct', fields: [{ name: 'h', type: 'NoFields' }] },
+    Wide: { type: 'struct', fields: [{ name: 'w', type: 'List<Ghost>' }] },
     Nothing: null,
     Text: 'struct',
   } as unknown as Types;
@@ -289,6 +386,11 @@ describe('validateStruct', () => {
     ['a type that is null', { z: 1 }, 'Nothing'],
     ['a type that is a text', { z: 1 }, 'Text'],
     ['an enum', { z: 1 }, 'E'],
+    // A type the encoder cannot read tells nothing about the value.
+    ['a value of a type in no table', { g: null }, 'Ghost'],
+    ['a value next to a field without a type', { a: 'x', n: 1 }, 'NoType'],
+    ['a field of a struct without fields', { h: 5 }, 'Holder'],
+    ['a field of a struct with a field in no table', { w: 5 }, 'Wide'],
   ])('does not complain about %s', (_label, value, type) => {
     expect(validateStruct(value, type, malformed)).toBe(true);
     expect(validateStruct(value, type, { ...types, ...malformed })).toBe(true);
@@ -362,20 +464,149 @@ describe('validateStructArgument', () => {
 
   it.each([
     ['', 'P'],
-    ['not json', 'P'],
-    ['{"s":"x"', 'P'],
-    ['null', 'P'],
-    ['5', 'P'],
-    ['[{"s":"x"}]', 'P'],
+    ['', 'Option<P>'],
     ['{"s":"x"}', 'Nowhere'],
+    ['not json', 'Nowhere'],
+    ['not json', 'List<P>'],
+    ['not json', 'Option<Option<P>>'],
   ])('leaves %s read as %s to the other rules', (text, type) => {
     expect(validateStructArgument(text, type, types)).toBe(true);
   });
 
-  it('leaves a value that is not a text', () => {
+  // An Option<Struct> that is not a JSON object would go out as no value.
+  it.each([
+    ['not json'],
+    ['{"s":"x"'],
+    ['{n:1,s:"x"}'],
+    ['null'],
+    ['5'],
+    ['"x"'],
+    ['true'],
+    ['[1,"x"]'],
+    ['[{"s":"x"}]'],
+    [' '],
+  ])('wants %s to be a JSON object', text => {
+    expect(validateStructArgument(text, 'P', types)).toBe(STRUCT_ERROR);
+    expect(validateStructArgument(text, 'Option<P>', types)).toBe(STRUCT_ERROR);
+  });
+
+  it('reads no value as an empty input and refuses any other that is no text', () => {
     expect(validateStructArgument(undefined, 'P', types)).toBe(true);
-    expect(validateStructArgument({ s: 'x' }, 'P', types)).toBe(true);
-    expect(validateStructArgument(NaN, 'P', types)).toBe(true);
+    expect(validateStructArgument(null, 'Option<P>', types)).toBe(true);
+    expect(validateStructArgument({ s: 'x' }, 'P', types)).toBe(STRUCT_ERROR);
+    expect(validateStructArgument(NaN, 'P', types)).toBe(STRUCT_ERROR);
+    expect(validateStructArgument(5, 'Option<P>', types)).toBe(STRUCT_ERROR);
+  });
+
+  it('names the JSON rule, then the fields, then what does not encode', () => {
+    expect(validateStructArgument('{"n":null', 'P', types)).toBe(STRUCT_ERROR);
+    expect(validateStructArgument('{"n":null}', 'P', types)).toBe(
+      'Missing field "s" in P',
+    );
+    expect(validateStructArgument('{"n":null,"s":"x"}', 'P', types)).toBe(
+      'Could not encode field "n" in P',
+    );
+    expect(
+      validateStructArgument('{"n":null,"s":"x"}', 'Option<P>', types),
+    ).toBe('Could not encode field "n" in P');
+  });
+
+  it('never throws', () => {
+    const hostile = new Proxy(
+      {},
+      {
+        get: () => {
+          throw new Error('boom');
+        },
+      },
+    ) as unknown as Types;
+    expect(validateStructArgument('{"n":1}', 'P', hostile)).toBe(true);
+    expect(validateStructListArgument('[{"n":1}]', 'List<P>', hostile)).toBe(
+      true,
+    );
+  });
+});
+
+describe('validateStructListArgument', () => {
+  const list = (text: unknown, type = 'List<P>') =>
+    validateStructListArgument(text, type, types);
+
+  it.each([
+    ['[{"n":1,"s":"x"}]', 'List<P>'],
+    ['[{"n":"5","s":"x"},{"n":2,"s":""}]', 'List<P>'],
+    ['[{"n":1,"s":"x"}]', 'Option<List<P>>'],
+    ['[{"a":null,"p":null}]', 'List<O>'],
+    ['[]', 'List<P>'],
+    ['', 'Option<List<P>>'],
+    // What is no list of structs has no rule here.
+    ['not json', 'List<P>'],
+    ['{"n":1}', 'List<P>'],
+    ['["abc"]', 'List<u32>'],
+    ['[{"n":1}]', 'Vec<P>'],
+    ['[{"n":1}]', 'List<Option<P>>'],
+    ['[{"n":1}]', 'List<Nowhere>'],
+    ['[{"n":1}]', 'P'],
+  ])('accepts %s read as %s', (text, type) => {
+    expect(list(text, type)).toBe(true);
+  });
+
+  it.each([
+    ['[{"n":1}]', 'List<P>', 'Missing field "s" in P'],
+    ['[{"s":"x"}]', 'List<P>', 'Missing field "n" in P'],
+    ['[{"n":1,"s":"x"},{"N":2,"s":"y"}]', 'List<P>', 'Unknown field "N" in P'],
+    ['[{"n":1}]', 'Option<List<P>>', 'Missing field "s" in P'],
+    // The encoder reads the struct of an item itself: every key has to be there.
+    ['[{"a":null}]', 'List<O>', 'Missing field "p" in O'],
+    ['[{}]', 'List<O>', 'Missing field "a" in O'],
+    [
+      '[{"n":null,"s":"x"}]',
+      'List<P>',
+      'Could not encode field "n" in item 1 of List<P>',
+    ],
+    [
+      '[{"n":1,"s":"x"},{"n":"abc","s":"y"}]',
+      'List<P>',
+      'Could not encode field "n" in item 2 of List<P>',
+    ],
+    [
+      '[{"n":1,"s":"x"},{"n":2,"s":null}]',
+      'Option<List<P>>',
+      'Could not encode field "s" in item 2 of Option<List<P>>',
+    ],
+    ['[[1,"x"]]', 'List<P>', 'Could not encode item 1 of List<P>'],
+    ['[{"n":1,"s":"x"},null]', 'List<P>', 'Could not encode item 2 of List<P>'],
+    ['[5]', 'Option<List<P>>', 'Could not encode item 1 of Option<List<P>>'],
+    // A missing field in a later item before a bad value in an earlier one.
+    ['[{"n":"abc","s":"x"},{"n":1}]', 'List<P>', 'Missing field "s" in P'],
+  ])('refuses %s read as %s', (text, type, error) => {
+    expect(list(text, type)).toBe(error);
+  });
+
+  it('reads the list type as the form does', () => {
+    expect(structListName('List<P>', types)).toBe('P');
+    expect(structListName('Option<List<P>>', types)).toBe('P');
+    expect(structListName('List<P>', types, 'array')).toBe('P');
+    expect(structListName('List<P>', types, 'string')).toBeUndefined();
+    expect(structListName('List<u32>', types)).toBeUndefined();
+    expect(structListName('List<String>', types)).toBeUndefined();
+    expect(structListName('P', types)).toBeUndefined();
+    expect(structListName(undefined, types)).toBeUndefined();
+    expect(structListName('List<P>', undefined)).toBeUndefined();
+  });
+
+  it('does not complain about an item type the encoder cannot read', () => {
+    const ghost = {
+      ...types,
+      Ghost: { type: 'struct', fields: [{ name: 'g', type: 'Nowhere' }] },
+    } as Types;
+    expect(
+      validateStructListArgument('[{"g":null},5]', 'List<Ghost>', ghost),
+    ).toBe(true);
+  });
+
+  it('leaves a value that is not a text', () => {
+    expect(list(undefined)).toBe(true);
+    expect(list([{ n: 1 }])).toBe(true);
   });
 });
 

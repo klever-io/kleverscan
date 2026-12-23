@@ -129,6 +129,13 @@ export const hasValidNestedBytes = (
   return valid;
 };
 
+// The encoder wants real bytes: a string comes out as garbage. A value
+// with a bytes text that is not hex goes on as it is, the form refuses it.
+export const withBytes = <T>(value: T, type: string, types?: Types): T =>
+  hasValidNestedBytes(value, type, types)
+    ? (convertNestedBytes(value, type, types) as T)
+    : value;
+
 // The type parseArgument encodes a JSON argument by, when it holds bytes.
 // It reads a list item type up to the first '>', so that is repeated here.
 export const nestedBytesType = (

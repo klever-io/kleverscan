@@ -12,11 +12,7 @@ import { FormBody, FormSection } from '../../styles';
 import { IContractProps } from '../index';
 import { smartContractTooltips as tooltip } from '../utils/tooltips';
 import { ArgumentsSection } from './ArgumentsSection';
-import {
-  convertNestedBytes,
-  hasValidNestedBytes,
-  nestedBytesType,
-} from './bytesArgument';
+import { nestedBytesType, withBytes } from './bytesArgument';
 import { CallValueSection } from './CallValueSection';
 import { PropertiesSection } from './PropertiesSection';
 import { structArgumentName } from './structArgument';
@@ -57,17 +53,6 @@ const encodeLengthPlusData = (
     return length + dataHex;
   }
 };
-
-// The encoder wants real bytes: a string comes out as garbage. A value
-// with a bytes text that is not hex goes on as it is, the form refuses it.
-const withBytes = <T,>(
-  value: T,
-  type: string,
-  types?: Record<string, ABIType>,
-): T =>
-  hasValidNestedBytes(value, type, types)
-    ? (convertNestedBytes(value, type, types) as T)
-    : value;
 
 interface Argument {
   value: string | number | any[] | Record<string, any>;
@@ -110,69 +95,30 @@ export interface ABIFunctionArguments {
   };
 }
 
-const parseFunctionArguments = (
-  data: FormData,
-  setMetadata: any,
+const BINARY_ERROR = 'Choose the contract binary, a .wasm file';
+
+// The data of the form, for a live write and for the submit alike. A Deploy
+// is code@0500@properties, an Upgrade upgradeContract@code@properties.
+const buildData = (
+  values: FormData,
   abi: ABIMap | null,
   scType: number | string,
-  metadata: string,
-) => {
-  const { arguments: args } = data;
-
-  const { function: functionName } = data;
-
-  delete data.arguments;
-  delete data.function;
-
-  const parsedArgsString = getParsedArgumentsString(args, abi);
-  if (scType === 1) {
-    // Deploy
-    if (metadata?.length === 0) {
-      return;
-    }
-
-    let contractBinaryAndParams = metadata.split('@').slice(0, 3).join('@');
-
-    if (parsedArgsString?.length > 0) {
-      contractBinaryAndParams += `@${parsedArgsString}`;
-    }
-
-    setMetadata(contractBinaryAndParams);
-
-    return;
-  } else if (scType === 2) {
-    // Upgrade
-    if (metadata?.length === 0) {
-      return;
-    }
-
-    let contractBinaryAndParams = metadata.split('@').slice(0, 3).join('@');
-
-    contractBinaryAndParams = contractBinaryAndParams.startsWith(
-      'upgradeContract@',
-    )
-      ? (contractBinaryAndParams = `${contractBinaryAndParams}`)
-      : (contractBinaryAndParams = `upgradeContract@${contractBinaryAndParams}`);
-    if (parsedArgsString?.length > 0) {
-      contractBinaryAndParams += `@${parsedArgsString}`;
-    }
-
-    setMetadata(contractBinaryAndParams);
-    return;
-  } else {
-    // Invoke
-    if (parsedArgsString?.length === 0) {
-      setMetadata(functionName);
-      return;
-    }
-    const parsedData = `${functionName}@${parsedArgsString}`;
-
-    delete data.arguments;
-    delete data.function;
-
-    setMetadata(parsedData);
-    return;
+  binary: string,
+  propertiesString: string,
+): string | undefined => {
+  const parsedArgs = getParsedArgumentsString(values.arguments, abi);
+  if (scType !== 1 && scType !== 2) {
+    return parsedArgs ? `${values.function}@${parsedArgs}` : values.function;
   }
+  if (!binary) return '';
+  const properties = parseInt(propertiesString, 2)
+    .toString(16)
+    .padStart(4, '0');
+  const code =
+    scType === 1
+      ? `${binary}@0500@${properties}`
+      : `upgradeContract@${binary}@${properties}`;
+  return parsedArgs ? `${code}@${parsedArgs}` : code;
 };
 
 const parseAbiStructs = (abi: string): Record<string, ABIType> => {
@@ -406,13 +352,13 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
   handleFormSubmit,
 }) => {
   const { handleSubmit, watch, getValues } = useFormContext<FormData>();
-  const { queue, setMetadata: setItemMetadata } = useMulticontract();
+  const { setMetadata: setItemMetadata } = useMulticontract();
   // Every queue form stays mounted: a hidden one works on its own item.
-  const metadata =
-    queue.find(item => item.elementId === formKey)?.metadata ?? '';
-  const setMetadata = (value: string) => setItemMetadata(value, formKey);
+  const setMetadata = (value?: string) =>
+    setItemMetadata(value as string, formKey);
 
   const [fileData, setFileData] = React.useState<string>('');
+  const [binaryError, setBinaryError] = React.useState(false);
   const [abi, setAbi] = React.useState<ABIMap | null>(null);
   const [propertiesString, setPropertiesString] = React.useState<string>(
     (0x506).toString(2),
@@ -421,8 +367,20 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
 
   const scType: number | string = watch('scType') as number | string;
 
+  // The item can be emptied under a mounted form, so nothing is read back
+  // from it: the data comes from what the form holds.
+  const dataOf = (
+    values: FormData,
+    binary = fileData,
+    properties = propertiesString,
+  ) => buildData(values, abi, scType, binary, properties);
+
   useDidUpdateEffect(() => {
-    setMetadata('');
+    // The file input leaves with an Invoke, so its binary goes as well.
+    const binary = scType === 1 || scType === 2 ? fileData : '';
+    setFileData(binary);
+    setBinaryError(false);
+    setMetadata(binary ? dataOf(getValues(), binary) : '');
   }, [scType]);
 
   const functions = useMemo(() => abi?.functions || undefined, [abi]);
@@ -439,11 +397,18 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
   const onSubmit = async (dataRef: FormData) => {
     const data = JSON.parse(JSON.stringify(dataRef));
 
+    if ((scType === 1 || scType === 2) && !fileData) {
+      setBinaryError(true);
+      return;
+    }
+
     if (data.scType === 2) {
       data.scType = 0;
     }
 
-    parseFunctionArguments(data, setMetadata, abi, scType, metadata);
+    setMetadata(dataOf(data));
+    delete data.arguments;
+    delete data.function;
     parseCallValue(data);
     await handleFormSubmit(data);
   };
@@ -478,7 +443,7 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
   };
 
   const handleInputChange = (e: React.FocusEvent<HTMLInputElement>) => {
-    parseFunctionArguments(getValues(), setMetadata, abi, scType, metadata);
+    setMetadata(dataOf(getValues()));
   };
 
   const showAddressCondition = scType !== 1;
@@ -546,19 +511,9 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
                 onChange={(e: any) => {
                   const reader = new FileReader();
                   reader.onload = (e: any) => {
-                    const fileBytes = e.target.result;
-
-                    const hex = Buffer.from(fileBytes).toString('hex');
-
-                    const propertiesHex = parseInt(propertiesString, 2)
-                      .toString(16)
-                      .padStart(4, '0');
-                    if (scType === 1) {
-                      setMetadata(hex + '@0500@' + propertiesHex);
-                    } else {
-                      setMetadata(hex + '@' + propertiesHex);
-                    }
+                    const hex = Buffer.from(e.target.result).toString('hex');
                     setFileData(hex);
+                    setMetadata(dataOf(getValues(), hex));
                   };
                   reader.readAsArrayBuffer(e.target.files[0]);
                 }}
@@ -568,12 +523,16 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
                 required
                 span={2}
                 tooltip={tooltip.data}
+                apiError={binaryError && !fileData ? BINARY_ERROR : null}
               />
             )}
             {scType !== 0 && fileData?.length > 0 && (
               <PropertiesSection
                 propertiesString={propertiesString}
-                setPropertiesString={setPropertiesString}
+                setPropertiesString={properties => {
+                  setPropertiesString(properties);
+                  setMetadata(dataOf(getValues(), fileData, properties));
+                }}
               />
             )}
             {showAbiAndArgumentsCondition && (

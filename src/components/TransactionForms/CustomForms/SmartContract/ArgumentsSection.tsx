@@ -28,7 +28,12 @@ import {
   validateBytes,
   validateNestedBytes,
 } from './bytesArgument';
-import { structArgumentName, validateStructArgument } from './structArgument';
+import {
+  structArgumentName,
+  structListName,
+  validateStructArgument,
+  validateStructListArgument,
+} from './structArgument';
 import { smartContractTooltips as tooltip } from '../utils/tooltips';
 
 const ReactSelect = dynamic(() => import('react-select'), {
@@ -167,6 +172,9 @@ export const ArgumentsSection: React.FC<PropsWithChildren<IArguments>> = ({
               structName ? 'struct' : field.type,
             )
           : undefined;
+        const listName = hasAbi
+          ? structListName(field.raw_type, types, field.type)
+          : undefined;
 
         const inputType = field.type === 'enum' ? 'dropdown' : field.type;
 
@@ -206,17 +214,23 @@ export const ArgumentsSection: React.FC<PropsWithChildren<IArguments>> = ({
               propsValidate={
                 isBytes
                   ? () => validateBytes(getValues(name))
-                  : structName || nestedType
+                  : structName || nestedType || listName
                     ? () => {
                         const value = getValues(name);
-                        const fields = validateStructArgument(
-                          value,
-                          structName,
-                          types,
+                        // In this order: JSON object, fields, encoding, bytes.
+                        const problem = [
+                          validateStructArgument(value, structName, types),
+                          validateStructListArgument(
+                            value,
+                            field.raw_type,
+                            types,
+                            field.type,
+                          ),
+                        ].find(result => result !== true);
+                        return (
+                          problem ??
+                          validateNestedBytes(value, nestedType, types)
                         );
-                        return fields !== true
-                          ? fields
-                          : validateNestedBytes(value, nestedType, types);
                       }
                     : undefined
               }

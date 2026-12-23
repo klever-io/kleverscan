@@ -671,6 +671,57 @@ describe('ContractWriteTab bytes arguments', () => {
     );
   });
 
+  // Without the rule each of these went out with a field or an item missing.
+  it.each([
+    ['P', '{"n":null,"s":"x"}', 'Could not encode field "n" in P'],
+    ['P', '{"n":"1,5","s":"x"}', 'Could not encode field "n" in P'],
+    ['P', '{"n":"abc","s":"x"}', 'Could not encode field "n" in P'],
+    ['Option<P>', '{"n":null,"s":"x"}', 'Could not encode field "n" in P'],
+    ['List<P>', '[{"n":1}]', 'Missing field "s" in P'],
+    ['List<P>', '[{"n":1,"s":"x"},{"N":2,"s":"y"}]', 'Unknown field "N" in P'],
+    [
+      'List<P>',
+      '[{"n":1,"s":"x"},{"n":"abc","s":"y"}]',
+      'Could not encode field "n" in item 2 of List<P>',
+    ],
+    ['List<P>', '[[1,"x"]]', 'Could not encode item 1 of List<P>'],
+    [
+      'Option<List<P>>',
+      '[{"n":null,"s":"x"}]',
+      'Could not encode field "n" in item 1 of Option<List<P>>',
+    ],
+  ])(
+    'refuses %s holding %s that does not encode and sends nothing',
+    async (type, value, message) => {
+      openEndpoint([{ name: 'data', type }], TYPES);
+      fireEvent.change(screen.getByRole('textbox'), { target: { value } });
+
+      await refused(`${message} (data)`);
+    },
+  );
+
+  it('sends a list of complete structs and a number given as text', async () => {
+    openEndpoint(
+      [
+        { name: 'point', type: 'P' },
+        { name: 'list', type: 'List<P>' },
+      ],
+      TYPES,
+    );
+    fireEvent.change(screen.getByPlaceholderText(P_PLACEHOLDER), {
+      target: { value: '{"n":"1","s":"x"}' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('List<P>'), {
+      target: { value: '[{"n":1,"s":"x"},{"n":2,"s":""}]' },
+    });
+
+    write();
+
+    expect(await sentMetadata()).toBe(
+      'setData@000000010000000178@000000020000000100000001780000000200000000',
+    );
+  });
+
   it('names the first argument with a bad struct, after the JSON rule', async () => {
     openEndpoint(
       [

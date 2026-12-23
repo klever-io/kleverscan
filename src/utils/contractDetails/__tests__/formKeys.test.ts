@@ -13,7 +13,7 @@ const cases: [string, string | null, string][] = [
   ['WithdrawContract', 'withdrawType', 'receiver'],
   ['ClaimContract', 'claimType', 'collection'],
   ['UnjailContract', null, 'amount'],
-  ['AssetTriggerContract', 'triggerType', 'ticker'],
+  ['AssetTriggerContract', 'collection', 'ticker'],
   ['SetAccountNameContract', 'name', 'receiver'],
   ['ProposalContract', 'parameters', 'amount'],
   ['VoteContract', 'proposalId', 'collection'],
@@ -24,7 +24,7 @@ const cases: [string, string | null, string][] = [
   ['CreateMarketplaceContract', 'referralAddress', 'marketplaceId'],
   ['ConfigMarketplaceContract', 'marketplaceId', 'collection'],
   ['DepositContract', 'depositType', 'receiver'],
-  ['ITOTriggerContract', 'triggerType', 'receiver'],
+  ['ITOTriggerContract', 'collection', 'receiver'],
   ['UpdateAccountPermissionContract', 'permissions', 'amount'],
   ['SmartContract', 'callValue', 'collection'],
 ];
@@ -103,5 +103,111 @@ describe('pickFormKeys', () => {
     pickFormKeys('FreezeContract', details);
 
     expect(details).toEqual({ amount: 1, stray: 2 });
+  });
+});
+
+// [type, trigger type, the fields that trigger type shows]
+const triggerCases: [string, number, string[]][] = [
+  ['AssetTriggerContract', 0, ['receiver', 'amount', 'value']],
+  ['AssetTriggerContract', 1, ['amount']],
+  ['AssetTriggerContract', 2, ['receiver', 'amount']],
+  ['AssetTriggerContract', 3, []],
+  ['AssetTriggerContract', 4, []],
+  ['AssetTriggerContract', 5, ['receiver']],
+  ['AssetTriggerContract', 6, ['role']],
+  ['AssetTriggerContract', 7, ['receiver']],
+  ['AssetTriggerContract', 8, ['mime', 'receiver', 'name', 'metadata']],
+  ['AssetTriggerContract', 9, []],
+  ['AssetTriggerContract', 10, ['logo']],
+  ['AssetTriggerContract', 11, ['uris']],
+  ['AssetTriggerContract', 12, ['receiver']],
+  ['AssetTriggerContract', 13, ['staking']],
+  ['AssetTriggerContract', 14, ['royalties', 'transferPercentage']],
+  ['AssetTriggerContract', 15, ['kdaPool']],
+  ['AssetTriggerContract', 16, []],
+  ['AssetTriggerContract', 17, []],
+  ['ITOTriggerContract', 0, ['packInfo']],
+  ['ITOTriggerContract', 1, ['status']],
+  ['ITOTriggerContract', 2, ['receiverAddress']],
+  ['ITOTriggerContract', 3, ['maxAmount']],
+  ['ITOTriggerContract', 4, ['defaultLimitPerAddress']],
+  ['ITOTriggerContract', 5, ['startTime', 'endTime']],
+  ['ITOTriggerContract', 6, ['whitelistStatus']],
+  ['ITOTriggerContract', 7, ['whitelistInfo']],
+  ['ITOTriggerContract', 8, ['whitelistInfo']],
+  ['ITOTriggerContract', 9, ['whitelistStartTime', 'whitelistEndTime']],
+];
+
+// A link that carries every key any trigger type of its form has.
+const fullLink = (type: string, triggerType: unknown) => ({
+  ...Object.fromEntries(contractFormKeys[type].map(key => [key, 'x'])),
+  triggerType,
+  stray: 1,
+});
+
+describe('pickFormKeys on a trigger form', () => {
+  it.each(['AssetTriggerContract', 'ITOTriggerContract'])(
+    'has a case for every field of %s',
+    type => {
+      const covered = triggerCases
+        .filter(([caseType]) => caseType === type)
+        .flatMap(([, , own]) => own);
+
+      expect(
+        [
+          ...new Set([
+            'collection',
+            'collectionAssetId',
+            'triggerType',
+            ...covered,
+          ]),
+        ].sort(),
+      ).toEqual([...contractFormKeys[type]].sort());
+    },
+  );
+
+  it.each(triggerCases)(
+    '%s of trigger type %i keeps the asset, the type and its own fields only',
+    (type, triggerType, own) => {
+      const picked = pickFormKeys(type, fullLink(type, triggerType));
+
+      expect(Object.keys(picked).sort()).toEqual(
+        ['collection', 'collectionAssetId', 'triggerType', ...own].sort(),
+      );
+      expect(picked.triggerType).toBe(triggerType);
+    },
+  );
+
+  const unknownTypes: [string, unknown][] = [
+    ['a number no trigger type has', 99],
+    ['a negative number', -1],
+    ['a fraction', 1.5],
+    ['a number as text', '8'],
+    ['an Object.prototype name', 'constructor'],
+    ['null', null],
+    ['a list', [8]],
+    ['an object', { valueOf: 8 }],
+    ['true', true],
+  ];
+
+  describe.each(['AssetTriggerContract', 'ITOTriggerContract'])('%s', type => {
+    it('keeps only the asset of a link without a trigger type', () => {
+      const { triggerType: _none, ...link } = fullLink(type, undefined);
+
+      expect(pickFormKeys(type, link)).toEqual({
+        collection: 'x',
+        collectionAssetId: 'x',
+      });
+    });
+
+    it.each(unknownTypes)(
+      'keeps only the asset when the trigger type is %s',
+      (_label, triggerType) => {
+        expect(pickFormKeys(type, fullLink(type, triggerType))).toEqual({
+          collection: 'x',
+          collectionAssetId: 'x',
+        });
+      },
+    );
   });
 });

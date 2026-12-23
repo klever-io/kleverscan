@@ -62,16 +62,19 @@ const Filter: React.FC<PropsWithChildren<IFilter>> = ({
     if (name === undefined) return;
 
     customOnChange && customOnChange(selected);
+    setSelected(selected);
+    setValue(name, selected.value, { shouldValidate: true });
+
     const e = {
       target: {
         name,
         value: selected.value,
       },
     } as React.ChangeEvent<HTMLInputElement>;
-    onChangeWrapper(isMultiContract, router, getValues, name)(e);
-
-    setSelected(selected);
-    setValue(name, selected.value, { shouldValidate: true });
+    // The form holds the pick by now. Given a nested name as well, the link
+    // would repeat it as a flat key, which no form has a field for.
+    const flatName = /[.[]/.test(name) ? '' : name;
+    onChangeWrapper(isMultiContract, router, getValues, flatName)(e);
   };
 
   useEffect(() => {

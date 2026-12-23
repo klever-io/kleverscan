@@ -186,6 +186,12 @@ const Table = <TCard,>({
   // rows and the loaded rows cannot each pick a different one.
   const showCards = useBelowWidth(cardBreakpoint) || isMobile || isTablet;
   const limits = [10, 20, 50];
+  // The contract form keeps its draft in the URL; it does not affect the list.
+  const {
+    contract: _contract,
+    contractDetails: _contractDetails,
+    ...listQuery
+  } = router.query ?? {};
   const [scrollTop, setScrollTop] = useState<boolean>(false);
 
   const tableRef = React.useRef<HTMLDivElement>(null);
@@ -228,7 +234,7 @@ const Table = <TCard,>({
   } = useQuery({
     queryKey: [
       dataName || 'items',
-      JSON.stringify(router.query),
+      JSON.stringify(listQuery),
       router.pathname,
       refreshKey,
     ],

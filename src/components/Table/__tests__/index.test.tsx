@@ -603,3 +603,49 @@ describe('Table empty message', () => {
     expect(screen.getByText('Retry')).toBeInTheDocument();
   });
 });
+
+describe('Table query key', () => {
+  const settle = () =>
+    act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
+
+  it('does not ask again when only the contract form draft changes', async () => {
+    const request = jest.fn(async () => makeResponse([{ id: 1 }]));
+    const { rerenderTable } = renderTable(<Table {...makeProps(request)} />);
+    await screen.findByTestId('stateful-cell');
+    const before = request.mock.calls.length;
+
+    mockRouter.query = { contract: 'TransferContract' };
+    rerenderTable(<Table {...makeProps(request)} />);
+    await settle();
+    mockRouter.query = {
+      contract: 'TransferContract',
+      contractDetails: '{"amount":1}',
+    };
+    rerenderTable(<Table {...makeProps(request)} />);
+    await settle();
+
+    expect(request.mock.calls.length).toBe(before);
+  });
+
+  it('still asks again when the page or another param changes', async () => {
+    const request = jest.fn(async () => makeResponse([{ id: 1 }]));
+    const { rerenderTable } = renderTable(<Table {...makeProps(request)} />);
+    await screen.findByTestId('stateful-cell');
+    const before = request.mock.calls.length;
+
+    mockRouter.query = { page: '2' };
+    rerenderTable(<Table {...makeProps(request)} />);
+    await waitFor(() =>
+      expect(request.mock.calls.length).toBeGreaterThan(before),
+    );
+    const afterPage = request.mock.calls.length;
+
+    mockRouter.query = { page: '2', asset: 'TESTCOL-ABCD' };
+    rerenderTable(<Table {...makeProps(request)} />);
+    await waitFor(() =>
+      expect(request.mock.calls.length).toBeGreaterThan(afterPage),
+    );
+  });
+});

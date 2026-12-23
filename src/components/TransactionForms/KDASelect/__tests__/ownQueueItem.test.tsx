@@ -520,8 +520,8 @@ describe('an asset id the form shows no input for', () => {
 
     expect(shown()).toEqual(['']);
     expect(idInput()).toBeNull();
-    const data = await submitted();
-    expect(data.collectionAssetId || '').toBe('');
+    // An asset the list does not hold is refused as a whole now.
+    expect(await submitted()).toBeUndefined();
   });
 
   it('goes when a link switches the form from an NFT to a fungible asset', async () => {

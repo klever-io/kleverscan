@@ -247,8 +247,6 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
     collectionError = null;
   }
 
-  useCollectionField(register, required);
-
   useEffect(() => {
     refetch();
   }, [senderAccount]);
@@ -267,6 +265,22 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
     !assetKinds.some(kind =>
       showAssetIdInput(contractType, assetTriggerType, kind),
     );
+
+  // The picker shows nothing for an asset its item does not hold: that one
+  // is not sent. A wallet without assets lists no KLV, and KLV has no id.
+  const assetRefusal = (value: unknown, formValues: any) => {
+    if (neverShowsAssetId || !value) return undefined;
+    if (value === 'KLV' && !formValues?.collectionAssetId) return undefined;
+
+    const held = ownItem?.collection;
+    if (held?.value === value || held?.assetId === value) return undefined;
+
+    return assetsList.length === 0
+      ? 'This asset is not loaded yet'
+      : 'This asset is not in the list';
+  };
+
+  useCollectionField(register, required, assetRefusal);
 
   // An asset the list still has to resolve has shown no input so far: its id
   // waits. Any other id without an input would reach the payload unseen.
@@ -321,6 +335,11 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
       }
     }
   }, [router, assetsList]);
+
+  // After the link effect: a refusal is checked again on what that one left.
+  useEffect(() => {
+    if (errors?.collection) trigger('collection');
+  }, [assetsList, selectedCollection?.value]);
 
   const onChangeHandler = async (value: ICollectionList) => {
     setCollectionValue(value);

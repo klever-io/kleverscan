@@ -6,6 +6,7 @@ import { UseFormRegister } from 'react-hook-form';
 export const useCollectionField = (
   register: UseFormRegister<any>,
   required?: boolean,
+  refusal?: (value: unknown, formValues: any) => string | undefined,
 ): void => {
   useEffect(() => {
     register('collection', {
@@ -13,6 +14,8 @@ export const useCollectionField = (
         value: required || false,
         message: 'This field is required',
       },
+      // The refusal of this render: it reads the picker as it is now.
+      validate: (value, formValues) => refusal?.(value, formValues) || true,
     });
   });
 };

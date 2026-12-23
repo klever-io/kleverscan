@@ -340,14 +340,14 @@ describe('an asset id of a link, while the asset list is empty', () => {
     ['an NFT Transfer', 'TransferContract', NFT_ID],
     ['a Burn trigger', 'AssetTriggerContract', { triggerType: 1, ...NFT_ID }],
   ])(
-    'is kept by %s until the list tells the kind of asset',
+    'is kept by %s, unsent, until the list tells the kind of asset',
     async (_label, contract, details) => {
       await openLink(contract, details);
 
       expect(idInput()).toBeNull();
-      const waiting = await submitted();
-      expect(waiting.collection).toBe('NFT-AB12');
-      expect(waiting.collectionAssetId).toBe('7');
+      // The picker has not resolved the asset: nothing reaches the send step.
+      expect(await submitted()).toBeUndefined();
+      expect(host.textContent).toContain('This asset is not loaded yet');
 
       await assetsArrive();
 

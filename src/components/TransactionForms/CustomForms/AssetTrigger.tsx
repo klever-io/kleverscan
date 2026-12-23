@@ -40,6 +40,20 @@ export interface IMetadataOptions {
   setMetadata: (metadata: string) => void;
 }
 
+// The data of an Update Metadata: typing and submit build it the same way.
+// A form without an asset shows no text.
+const metadataData = (
+  collection: ICollectionList | undefined,
+  name: string,
+  text: string,
+): string => {
+  if (!collection) return '';
+  if (collection.isNFT) return text;
+  return (
+    Buffer.from(name).toString('hex') + '@' + Buffer.from(text).toString('hex')
+  );
+};
+
 // Update Metadata: the node reads the text from the transaction data only.
 const parseMetadata = (data: any) => {
   if (data.triggerType !== 8) return;
@@ -156,6 +170,12 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
   const onSubmit = async (data: IAssetTrigger) => {
     const dataDeepCopy = deepCopyObject(data);
     parseURIs(data);
+    // A mode switch empties the item under a form that still shows its text.
+    if (data.triggerType === 8) {
+      setMetadata(
+        metadataData(collection, data.name || '', data.metadata || ''),
+      );
+    }
     dropHiddenFields(dataDeepCopy, collection);
     parseAssetTrigger(dataDeepCopy);
     await handleFormSubmit(dataDeepCopy);
@@ -237,30 +257,28 @@ const UpdateMetadataForm: React.FC<{
   const { getValues } = useFormContext<any>();
   const metadataState = React.useRef({ name: '', metadata: '' });
 
-  const updateNonNFTMetadata = () => {
-    const parsedMetadataString =
-      Buffer.from(metadataState.current.name).toString('hex') +
-      '@' +
-      Buffer.from(metadataState.current.metadata).toString('hex');
-    setMetadata(parsedMetadataString);
+  const writeMetadata = () => {
+    setMetadata(
+      metadataData(
+        collection,
+        metadataState.current.name,
+        metadataState.current.metadata,
+      ),
+    );
   };
 
   const handleNameChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => {
     metadataState.current.name = e.target.value;
-    updateNonNFTMetadata();
+    writeMetadata();
   };
 
   const handleMetadataChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => {
-    if (collection.isNFT) {
-      setMetadata(e.target.value);
-    } else {
-      metadataState.current.metadata = e.target.value;
-      updateNonNFTMetadata();
-    }
+    metadataState.current.metadata = e.target.value;
+    writeMetadata();
   };
 
   React.useEffect(() => {
@@ -272,11 +290,7 @@ const UpdateMetadataForm: React.FC<{
     metadataState.current.name = currentName;
 
     if (currentMetadata) {
-      if (collection.isNFT) {
-        setMetadata(currentMetadata);
-      } else {
-        updateNonNFTMetadata();
-      }
+      writeMetadata();
     }
   }, [collection.isNFT, collection.value]);
 

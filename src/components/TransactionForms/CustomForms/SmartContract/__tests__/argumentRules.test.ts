@@ -448,3 +448,20 @@ describe('the kind an argument is read and drawn as', () => {
     expect(argumentKind(rawType, types)).toBe(kind);
   });
 });
+
+describe('an integer handed over as a number above 2^53', () => {
+  // An old link holds such a number; its digits were lost when it was made.
+  it.each([
+    ['u64', 12345678901234567890],
+    ['BigUint', 1e30],
+  ])('refuses it for %s, where its text would be exact', (type, value) => {
+    expect(typeof validateIntegerArgument(value, type)).toBe('string');
+    expect(validateIntegerArgument(String(BigInt(2) ** BigInt(60)), type)).toBe(
+      true,
+    );
+  });
+
+  it('still takes a number that is exact', () => {
+    expect(validateIntegerArgument(9007199254740991, 'u64')).toBe(true);
+  });
+});

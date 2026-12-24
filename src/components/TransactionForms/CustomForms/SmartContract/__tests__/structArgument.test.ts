@@ -320,7 +320,6 @@ describe('validateStruct', () => {
   it.each([
     ['a number as text', { n: '5', s: 'x' }, 'P'],
     ['a u64 as text', { x: '18446744073709551615', y: '0' }, 'N'],
-    ['a number above 2^53 in a u64 field', { x: 2 ** 60, y: 0 }, 'N'],
   ])('accepts %s, as the encoder does', (_label, value, type) => {
     expect(validateStruct(value, type, types)).toBe(true);
   });
@@ -332,6 +331,14 @@ describe('validateStruct', () => {
     ['a negative number in a u32 field', { n: -1, s: 'x' }, 'P', 'n', 'u32'],
     ['a number above u32', { n: 4294967296, s: 'x' }, 'P', 'n', 'u32'],
     ['a negative number in a u64 field', { x: -1, y: 0 }, 'N', 'x', 'u64'],
+    // A number this large has lost digits already: only its text is exact.
+    [
+      'a number above 2^53 in a u64 field',
+      { x: 2 ** 60, y: 0 },
+      'N',
+      'x',
+      'u64',
+    ],
   ])('refuses %s', (_label, value, type, field, integer) => {
     const max = integer === 'u32' ? '4294967295' : '18446744073709551615';
     expect(validateStruct(value, type, types)).toBe(

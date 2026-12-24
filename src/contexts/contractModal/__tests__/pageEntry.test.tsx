@@ -391,9 +391,9 @@ describe('entering the create-transaction page', () => {
   });
 
   it.each([
-    ['closes a warning left open and drops what it would send', true, 1],
-    ['touches no warning when none is open', false, 0],
-  ])('%s when its popup closes', (_label, open, calls) => {
+    ['closes a warning left open and drops what it would send', true],
+    ['drops what it collected and touches no warning that is not open', false],
+  ])('%s when its popup closes', (_label, open) => {
     mockWarningOpen = open;
     mockSetWarningOpen.mockClear();
     mockResetFormsData.mockClear();
@@ -404,7 +404,7 @@ describe('entering the create-transaction page', () => {
     navigate(PAGE, {});
 
     expect(popup()).toBeNull();
-    expect(mockResetFormsData).toHaveBeenCalledTimes(calls);
+    expect(mockResetFormsData).toHaveBeenCalledTimes(1);
     expect(mockSetWarningOpen.mock.calls).toEqual(open ? [[false]] : []);
     mockWarningOpen = false;
   });

@@ -443,6 +443,9 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     if (!fresh || fresh === known) return true;
     if (!exceeds(refetched?.data, fresh)) return true;
 
+    // The form that asked is gone (its popup closed during the refetch).
+    if (formsData.current !== formPayloads) return false;
+
     // A wizard has no warning dialog on its page: say it, keep nothing armed.
     if (sentType !== null) {
       resetFormsData();

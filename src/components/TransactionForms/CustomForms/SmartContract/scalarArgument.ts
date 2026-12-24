@@ -34,8 +34,10 @@ export const isVariadicArgument = (
 // Where a blank is no value while an empty text would be one.
 const OPTIONAL_TEXT = [
   'Option<String>',
+  'Option<&str>',
   'Option<ManagedBuffer>',
   'Option<TokenIdentifier>',
+  'Option<Address>',
 ];
 export const EMPTY_OPTION_HINT = 'An empty field sends no value';
 

@@ -69,11 +69,10 @@ const ModalContract: React.FC<PropsWithChildren<IModalContract>> = ({
     return () => {
       document.documentElement.style.overflow = 'unset';
       setIsModal(false);
-      // A warning left open would show over the next form and send this one.
-      if (warningShown.current) {
-        setWarningOpen(false);
-        resetFormsData();
-      }
+      // What this popup collected, and a warning left open for it, would
+      // show over the next form and send this one.
+      if (warningShown.current) setWarningOpen(false);
+      resetFormsData?.();
     };
   }, []);
 

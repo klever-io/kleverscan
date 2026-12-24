@@ -23,8 +23,9 @@ export const isIntegerType = (type?: string): boolean =>
 
 // A number or its decimal text, compared as a BigInt: no float in between.
 const wholeNumber = (value: unknown): bigint | undefined => {
+  // Above 2^53 a number has already lost digits: only its text is exact.
   if (typeof value === 'number') {
-    return Number.isInteger(value) ? BigInt(value) : undefined;
+    return Number.isSafeInteger(value) ? BigInt(value) : undefined;
   }
   if (typeof value !== 'string') return undefined;
   const text = value.trim();

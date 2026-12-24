@@ -299,6 +299,45 @@ describe('the balance check of a form of the queue', () => {
     expect(warned()).toBe(true);
   });
 
+  it('opens no warning when its popup closed while the balance was looked up again', async () => {
+    mockTotalFees = 9000;
+    holding(100 * KLV);
+    let answer: (value: unknown) => void = () => {};
+    const held = new Promise(resolve => {
+      answer = resolve;
+    });
+    let hold = false;
+    const listed = { data: { account: listedAccount() }, error: '' };
+    mockedGet.mockImplementation(async ({ route }: { route: string }) => {
+      if (route !== 'address/klv1wallet') {
+        return { data: { account: { Nonce: 0 }, assets: [] }, error: '' };
+      }
+      // Held: the fresh lookup the check waits for.
+      return hold ? held.then(() => listed) : listed;
+    });
+
+    mountProvider();
+    let sending: Promise<void> = Promise.resolve();
+    await act(async () => {
+      hold = true;
+      sending = context.handleSubmit(
+        { name: 'Invented' },
+        '',
+        'TransferContract',
+        0,
+      );
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    act(() => context.resetFormsData());
+    await act(async () => {
+      answer(undefined);
+      await sending;
+    });
+
+    expect(dialogOpened()).toBe(false);
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
+
   it('adds the royalties of the queue again after a wizard sent', async () => {
     mockKappFees = { ConfigITOContract: 2 };
     mockRoyalties = { KLV: { totalFee: '9000', precision: 6 } };

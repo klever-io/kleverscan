@@ -3,7 +3,7 @@ import { controlLoading } from '@/components/TransactionForms/ControlSkeleton';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/router';
 import React, { PropsWithChildren, useEffect, useState } from 'react';
-import { useFormContext } from 'react-hook-form';
+import { FieldValues, get, useFormContext, Validate } from 'react-hook-form';
 import { onChangeWrapper } from '..';
 import { Container, HiddenInput } from './styles';
 
@@ -32,6 +32,13 @@ const sameChoice = (a: unknown, b: unknown) =>
 const findOption = (options: IDropdownItem[] | undefined, value: unknown) =>
   options?.find(item => item.value === value) ??
   options?.find(item => sameChoice(item.value, value));
+
+export const NOT_IN_LIST = 'This value is not in the list';
+
+// FormInput registers its own rule under the name first, and a second
+// `validate` replaces it: the rule of a dropdown, and the one it hands on to.
+type Rule = Validate<unknown, FieldValues>;
+const fieldRules = new WeakMap<Rule, Rule | undefined>();
 
 // The option on show and the form value it stands for. A selectFilter can
 // rewrite the option's own value, and a defaultValue stands for none.
@@ -72,7 +79,15 @@ const Filter: React.FC<PropsWithChildren<IFilter>> = ({
   defaultValue,
   ...rest
 }) => {
-  const { register, setValue, getValues, watch } = useFormContext<any>();
+  const {
+    register,
+    setValue,
+    getValues,
+    watch,
+    control,
+    trigger,
+    getFieldState,
+  } = useFormContext<any>();
 
   const { isMultiContract } = useMulticontract();
 
@@ -87,6 +102,38 @@ const Filter: React.FC<PropsWithChildren<IFilter>> = ({
     shown && (shown.always || (!isEmpty(held) && sameChoice(shown.of, held)))
       ? shown.option
       : undefined;
+
+  // A list that is searched or paged shows a part of itself, and one that
+  // is empty or loading none yet: neither tells that a value is not in it.
+  const whole =
+    !loading && !!options?.length && !onInputChange && !handleScrollBottom;
+  // Nothing on show stands for the value, so it would be sent unseen. A
+  // creatable list shows any text; a whole one shows all it can hold.
+  const unlisted = (candidate: unknown) =>
+    !isEmpty(candidate) &&
+    !findOption(options, candidate) &&
+    !(
+      shown &&
+      sameChoice(shown.always ? shown.option.value : shown.of, candidate)
+    ) &&
+    (creatable ? typeof candidate === 'object' : whole);
+  const refused = unlisted(held);
+
+  const registered: unknown = name
+    ? get(control._fields, name)?._f?.validate
+    : undefined;
+  const ownRule = typeof registered === 'function' && (registered as Rule);
+  const fieldRule =
+    ownRule && fieldRules.has(ownRule)
+      ? fieldRules.get(ownRule)
+      : ownRule || undefined;
+  // The rule of the field speaks first: it knows more than the list does.
+  const validate: Rule = async (incoming, values) => {
+    const told = fieldRule ? await fieldRule(incoming, values) : true;
+    if (told !== true && told !== undefined) return told;
+    return unlisted(incoming) ? NOT_IN_LIST : true;
+  };
+  fieldRules.set(validate, fieldRule);
 
   const handleSelect = (selected: any) => {
     if (name === undefined) return;
@@ -110,7 +157,16 @@ const Filter: React.FC<PropsWithChildren<IFilter>> = ({
   useEffect(() => {
     if (isEmpty(held)) return;
     const match = findOption(options, held);
-    if (!match) return;
+    if (!match) {
+      // A creatable list takes a value it does not have, as one typed in.
+      if (creatable && typeof held !== 'object')
+        setShown(prev =>
+          prev && !prev.always && Object.is(prev.of, held)
+            ? prev
+            : { option: { label: String(held), value: held }, of: held },
+        );
+      return;
+    }
     const own = match.value;
     const option: IDropdownItem = selectFilter ? selectFilter(match) : match;
     if (!option) return;
@@ -140,6 +196,12 @@ const Filter: React.FC<PropsWithChildren<IFilter>> = ({
     setValue(name, current);
   });
 
+  // A refusal is taken back once the list or the form no longer earns it.
+  useEffect(() => {
+    if (!name || refused) return;
+    if (getFieldState(name).error?.message === NOT_IN_LIST) trigger(name);
+  }, [refused]);
+
   // A row that mounts or shifts under a name brings its value, and the
   // unmount of the row that had the name drops it: it goes back.
   useEffect(() => {
@@ -158,6 +220,14 @@ const Filter: React.FC<PropsWithChildren<IFilter>> = ({
     }
   }, [defaultValue]);
 
+  // The label and the message belong to the box the user sees.
+  const {
+    id,
+    'aria-describedby': describedBy,
+    'aria-invalid': invalid,
+    ...hiddenRest
+  } = rest;
+
   return (
     <Container $error={error} isOpenMenu={isSelectOpen}>
       <BaseSelect
@@ -175,17 +245,22 @@ const Filter: React.FC<PropsWithChildren<IFilter>> = ({
         creatable={creatable}
         isLoading={loading}
         loadingMessage={() => 'Loading...'}
+        inputId={id}
+        // react-select writes its own aria-describedby.
+        aria-errormessage={describedBy}
+        aria-invalid={invalid}
       />
 
       {name && (
         <HiddenInput
-          {...rest}
+          {...hiddenRest}
           type="text"
           value={selected?.value !== undefined ? selected.value : ''}
           {...register(name, {
             // The input holds text: the form takes the option's own value.
             setValueAs: (incoming: unknown) =>
               (findOption(options, incoming) ?? { value: incoming }).value,
+            validate,
           })}
         />
       )}

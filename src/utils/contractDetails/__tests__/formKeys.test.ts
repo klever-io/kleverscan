@@ -1,4 +1,11 @@
-import { contractFormKeys, pickFormKeys } from '../formKeys';
+import { contractFormKeys, nestedFormKeys, pickFormKeys } from '../formKeys';
+
+// A key that holds an object or a list keeps a value of that kind only.
+const filled = (key: string, leaf: string): unknown => {
+  const shape = nestedFormKeys[key];
+  if (!shape) return leaf;
+  return shape.list ? [] : {};
+};
 
 // [type, a field of its form, a key its form has no field for]
 const cases: [string, string | null, string][] = [
@@ -40,9 +47,11 @@ describe('pickFormKeys', () => {
     '%s keeps its own field %s and drops %s',
     (type, own, foreign) => {
       const details: Record<string, unknown> = { [foreign]: 'x', stray: 1 };
-      if (own) details[own] = 'kept';
+      if (own) details[own] = filled(own, 'kept');
 
-      expect(pickFormKeys(type, details)).toEqual(own ? { [own]: 'kept' } : {});
+      expect(pickFormKeys(type, details)).toEqual(
+        own ? { [own]: filled(own, 'kept') } : {},
+      );
     },
   );
 
@@ -59,7 +68,7 @@ describe('pickFormKeys', () => {
     ).toEqual({ collection: 'KLV', collectionAssetId: '3', amount: 1.5 });
   });
 
-  it('passes what sits under an allowed key unchanged', () => {
+  it('passes of what sits under an allowed key what has an input', () => {
     const packInfo = [
       { currencyId: 'KLV', packs: [{ amount: 1, price: 2, extra: true }] },
     ];
@@ -68,8 +77,13 @@ describe('pickFormKeys', () => {
     const itoLink = pickFormKeys('ConfigITOContract', { packInfo });
     const assetLink = pickFormKeys('CreateAssetContract', { royalties });
 
-    expect(itoLink.packInfo).toBe(packInfo);
-    expect(assetLink.royalties).toBe(royalties);
+    expect(itoLink.packInfo).toEqual([
+      { currencyId: 'KLV', packs: [{ amount: 1, price: 2 }] },
+    ]);
+    expect(assetLink.royalties).toEqual({
+      address: 'klv1x',
+      splitRoyalties: [{}],
+    });
   });
 
   it.each([
@@ -140,7 +154,9 @@ const triggerCases: [string, number, string[]][] = [
 
 // A link that carries every key any trigger type of its form has.
 const fullLink = (type: string, triggerType: unknown) => ({
-  ...Object.fromEntries(contractFormKeys[type].map(key => [key, 'x'])),
+  ...Object.fromEntries(
+    contractFormKeys[type].map(key => [key, filled(key, 'x')]),
+  ),
   triggerType,
   stray: 1,
 });

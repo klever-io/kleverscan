@@ -1,4 +1,5 @@
 import { PropsWithChildren } from 'react';
+import { useAssetPrecision } from '@/components/Contract/utils';
 import { useContract } from '@/contexts/contract';
 import { useMulticontract } from '@/contexts/contract/multicontract';
 import { getAsset } from '@/services/requests/asset';
@@ -20,6 +21,10 @@ type FormData = {
   currencyAmount?: number;
   amount: number;
 };
+
+// parseBuy sends both ids in upper case, so those are the ones looked up.
+const sentId = (id: unknown): string =>
+  typeof id === 'string' ? id.toUpperCase() : '';
 
 // The form below asks this to show the input and submit asks it again, so
 // the currency amount of a buy that shows no input for it is not sent.
@@ -43,6 +48,10 @@ const Buy: React.FC<PropsWithChildren<IContractProps>> = ({
   const { handleSubmit, watch } = useFormContext<FormData>();
   const buyType = watch('buyType');
   const id = watch('id');
+  const currencyId = watch('currencyId');
+  // A market buy has an order id there, and its price is in the currency.
+  const assetPrecision = useAssetPrecision(buyType ? '' : sentId(id));
+  const currencyPrecision = useAssetPrecision(sentId(currencyId));
   const { setSelectedRoyaltiesFees, queue, selectedId } = useMulticontract();
   const [ITOFixedFee, setITOFixedFee] = useState(0);
 
@@ -111,6 +120,7 @@ const Buy: React.FC<PropsWithChildren<IContractProps>> = ({
           name="amount"
           title={buyType ? 'Price' : 'Amount'}
           type="number"
+          precision={buyType ? currencyPrecision : assetPrecision}
           required
         />
         {showsCurrencyAmount(buyType) && (
@@ -118,6 +128,7 @@ const Buy: React.FC<PropsWithChildren<IContractProps>> = ({
             name="currencyAmount"
             title={'Currency Amount'}
             type="number"
+            precision={currencyPrecision}
             required
           />
         )}

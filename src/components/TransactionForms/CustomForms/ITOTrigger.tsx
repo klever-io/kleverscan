@@ -167,9 +167,12 @@ const getITOTriggerForm = (
         </FormSection>
       );
     case 7:
-      return <WhitelistSection />;
     case 8:
-      return <WhitelistSection />;
+      return (
+        <WhitelistSection
+          precision={collection?.isNFT ? 0 : collection?.precision}
+        />
+      );
     case 9:
       return (
         <FormSection>

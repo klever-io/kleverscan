@@ -258,7 +258,12 @@ const MintForm: React.FC<{
         required
       />
       {showsMintValue(collection, watchCollectionAssetId) ? (
-        <FormInput name="value" title="Max Amount for new ID" type="number" />
+        <FormInput
+          name="value"
+          title="Max Amount for new ID"
+          type="number"
+          precision={collection.precision}
+        />
       ) : null}
     </FormSection>
   );
@@ -361,7 +366,13 @@ const getAssetTriggerForm = (
     case 1:
       return (
         <FormSection>
-          <FormInput name="amount" title="Amount" type="number" required />
+          <FormInput
+            name="amount"
+            title="Amount"
+            type="number"
+            precision={collection.precision}
+            required
+          />
         </FormSection>
       );
     case 2:
@@ -374,7 +385,13 @@ const getAssetTriggerForm = (
             dynamicInitialValue={walletAddress}
             tooltip={tooltip.receiver}
           />
-          <FormInput name="amount" title="Amount" type="number" required />
+          <FormInput
+            name="amount"
+            title="Amount"
+            type="number"
+            precision={collection.precision}
+            required
+          />
         </FormSection>
       );
     case 3:
@@ -487,6 +504,7 @@ const KDAFeePoolForm: React.FC<{
         name="kdaPool.quotient"
         title="KDA per KLV Rate"
         type="number"
+        precision={collection.precision}
         required
         tooltip={tooltip.updateKdaPool.quotient}
         helperText={helperText}

@@ -79,12 +79,21 @@ describe('precisionParse amounts', () => {
     expect(oct.amount).toBe(12345678);
   });
 
-  it('rounds inexact float products to the nearest integer', async () => {
+  it('sends an inexact float product as the exact integer', async () => {
     const run = async (amount: number) =>
       (await precisionParse({ kda: 'TKN', amount }, 'TransferContract')).amount;
-    expect(await run(1.005)).toBe(100); // 1.005 * 100 = 100.49999999999999
-    expect(await run(0.07)).toBe(7);
-    expect(await run(4.35)).toBe(435);
+    expect(await run(0.07)).toBe(7); // 0.07 * 100 = 7.000000000000001
+    expect(await run(4.35)).toBe(435); // 434.99999999999994
+    expect(await run(1.15)).toBe(115); // 114.99999999999999
+  });
+
+  it('refuses a third decimal instead of rounding it away', async () => {
+    // 1.005 * 100 = 100.49999999999999, which used to be sent as 100.
+    await expect(
+      precisionParse({ kda: 'TKN', amount: 1.005 }, 'TransferContract'),
+    ).rejects.toThrow(
+      'Amount 1.005 has too many decimals, TKN allows at most 2',
+    );
   });
 
   it('scales staking apr and kdaPool ratios on transfer-like contracts', async () => {
@@ -589,12 +598,12 @@ describe('precisionParse pack decimals', () => {
     expect(out.packInfo.KLV.packs[0].amount).toBe(136);
   });
 
-  it('leaves the other contract types rounding as before', async () => {
-    const out = await precisionParse(
-      { kda: 'TKN', amount: 1.126 },
-      'TransferContract',
+  it('refuses too many decimals on the other contract types too', async () => {
+    await expect(
+      precisionParse({ kda: 'TKN', amount: 1.126 }, 'TransferContract'),
+    ).rejects.toThrow(
+      'Amount 1.126 has too many decimals, TKN allows at most 2',
     );
-    expect(out.amount).toBe(113);
   });
 });
 
@@ -662,5 +671,560 @@ describe('precisionParse pack info with a precision that is not known', () => {
       'ITOTriggerContract',
     );
     expect(out.packInfo).toEqual({});
+  });
+});
+
+describe('precisionParse asset amounts are never rounded', () => {
+  const tooMany = (label: string, value: number, asset: string, max: number) =>
+    `${label} ${value} has too many decimals, ${asset} allows at most ${max}`;
+  const royalties = (fields: Record<string, unknown>) => ({
+    kda: 'TKN',
+    royalties: fields,
+  });
+
+  // One row per amount: [name, contract type, payload, refusal].
+  const REFUSED: [string, string, Record<string, unknown>, string][] = [
+    [
+      'a Transfer amount of an NFT',
+      'TransferContract',
+      { kda: 'NFT', amount: 1.5 },
+      tooMany('Amount', 1.5, 'NFT', 0),
+    ],
+    [
+      'a Freeze amount',
+      'FreezeContract',
+      { kda: 'KLV', amount: 1.1234567 },
+      tooMany('Amount', 1.1234567, 'KLV', 6),
+    ],
+    [
+      'a Burn amount of an NFT',
+      'AssetTriggerContract',
+      { triggerType: 1, kda: 'NFT', amount: 1.5 },
+      tooMany('Amount', 1.5, 'NFT', 0),
+    ],
+    [
+      'a Wipe amount',
+      'AssetTriggerContract',
+      { triggerType: 2, kda: 'OCT', amount: 0.123456789 },
+      tooMany('Amount', 0.123456789, 'OCT', 8),
+    ],
+    [
+      'a Mint max amount',
+      'AssetTriggerContract',
+      { triggerType: 0, kda: 'TKN', amount: 1, value: 1.005 },
+      tooMany('Max amount', 1.005, 'TKN', 2),
+    ],
+    [
+      'a KDA pool rate',
+      'AssetTriggerContract',
+      { kda: 'NFT', kdaPool: { fRatioKDA: 1.5, fRatioKLV: 1 } },
+      tooMany('KDA per KLV rate', 1.5, 'NFT', 0),
+    ],
+    [
+      'a KDA pool KLV ratio',
+      'AssetTriggerContract',
+      { kda: 'TKN', kdaPool: { fRatioKDA: 1, fRatioKLV: 1.1234567 } },
+      tooMany('KLV ratio', 1.1234567, 'KLV', 6),
+    ],
+    [
+      'a transfer fixed royalty',
+      'AssetTriggerContract',
+      royalties({ transferFixed: 1.1234567 }),
+      tooMany('Transfer fixed royalty', 1.1234567, 'KLV', 6),
+    ],
+    [
+      'a market fixed royalty',
+      'AssetTriggerContract',
+      royalties({ marketFixed: 1.1234567 }),
+      tooMany('Market fixed royalty', 1.1234567, 'KLV', 6),
+    ],
+    [
+      'an ITO fixed royalty',
+      'AssetTriggerContract',
+      royalties({ itoFixed: 1.1234567 }),
+      tooMany('ITO fixed royalty', 1.1234567, 'KLV', 6),
+    ],
+    [
+      'a transfer royalty amount',
+      'AssetTriggerContract',
+      royalties({ transferPercentage: [{ amount: 1.005, percentage: 1 }] }),
+      tooMany('Transfer royalty amount', 1.005, 'TKN', 2),
+    ],
+    [
+      'a Vote amount',
+      'VoteContract',
+      { amount: 1.1234567 },
+      tooMany('Amount', 1.1234567, 'KFI', 6),
+    ],
+    [
+      'an initial supply',
+      'CreateAssetContract',
+      { ticker: 'TST', precision: 2, initialSupply: 1.005, maxSupply: 10 },
+      tooMany('Initial supply', 1.005, 'TST', 2),
+    ],
+    [
+      'a max supply of an asset without decimals',
+      'CreateAssetContract',
+      { initialSupply: 1, maxSupply: 1.5 },
+      tooMany('Max supply', 1.5, 'this asset', 0),
+    ],
+    [
+      'a royalty amount of a new asset',
+      'CreateAssetContract',
+      {
+        ticker: 'TST',
+        precision: 2,
+        royalties: { transferPercentage: [{ amount: 1.005, percentage: 1 }] },
+      },
+      tooMany('Transfer royalty amount', 1.005, 'TST', 2),
+    ],
+    [
+      'a max delegation amount',
+      'CreateValidatorContract',
+      { commission: 5, maxDelegationAmount: 1.1234567 },
+      tooMany('Max delegation amount', 1.1234567, 'KLV', 6),
+    ],
+    [
+      'a max delegation amount of a validator config',
+      'ValidatorConfigContract',
+      { commission: 5, maxDelegationAmount: 1.1234567 },
+      tooMany('Max delegation amount', 1.1234567, 'KLV', 6),
+    ],
+    [
+      'an ITO max amount',
+      'ConfigITOContract',
+      { kda: 'TKN', maxAmount: 1.005 },
+      tooMany('Max amount', 1.005, 'TKN', 2),
+    ],
+    [
+      'an ITO default limit',
+      'ITOTriggerContract',
+      { kda: 'NFT', defaultLimitPerAddress: 1.5 },
+      tooMany('Default limit per address', 1.5, 'NFT', 0),
+    ],
+    [
+      'a whitelist limit',
+      'ConfigITOContract',
+      { kda: 'NFT', whitelistInfo: { one: { limit: 1 }, two: { limit: 1.5 } } },
+      tooMany('Whitelist limit', 1.5, 'NFT', 0),
+    ],
+    [
+      'a whitelist limit of an ITO trigger',
+      'ITOTriggerContract',
+      { kda: 'KLV', whitelistInfo: { one: { limit: 1.1234567 } } },
+      tooMany('Whitelist limit', 1.1234567, 'KLV', 6),
+    ],
+    [
+      'an ITO Buy amount of an NFT',
+      'BuyContract',
+      { buyType: 0, id: 'NFT', amount: 1.5, currencyId: 'KLV' },
+      tooMany('Amount', 1.5, 'NFT', 0),
+    ],
+    [
+      'an ITO Buy currency amount',
+      'BuyContract',
+      {
+        buyType: 0,
+        id: 'NFT',
+        amount: 2,
+        currencyId: 'KLV',
+        currencyAmount: 1.1234567,
+      },
+      tooMany('Currency amount', 1.1234567, 'KLV', 6),
+    ],
+    [
+      'a Market Buy price',
+      'BuyContract',
+      { buyType: 1, id: 'order', amount: 0.123456789, currencyId: 'OCT' },
+      tooMany('Price', 0.123456789, 'OCT', 8),
+    ],
+    [
+      'a Sell price',
+      'SellContract',
+      { currencyId: 'KLV', price: 1.1234567 },
+      tooMany('Price', 1.1234567, 'KLV', 6),
+    ],
+    [
+      'a Sell reserve price',
+      'SellContract',
+      { currencyId: 'NFT', price: 1, reservePrice: 1.5 },
+      tooMany('Reserve price', 1.5, 'NFT', 0),
+    ],
+    [
+      'a Withdraw amount',
+      'WithdrawContract',
+      { currencyId: 'OCT', amount: 0.123456789 },
+      tooMany('Amount', 0.123456789, 'OCT', 8),
+    ],
+    [
+      'a Deposit amount',
+      'DepositContract',
+      { currencyId: 'KLV', amount: 1.1234567 },
+      tooMany('Amount', 1.1234567, 'KLV', 6),
+    ],
+    [
+      'a call value',
+      'SmartContract',
+      { callValue: { KLV: 1, NFT: 1.5 } },
+      tooMany('Call value', 1.5, 'NFT', 0),
+    ],
+  ];
+
+  it.each(REFUSED)('refuses %s', async (_name, type, payload, message) => {
+    await expect(precisionParse(payload, type)).rejects.toThrow(message);
+  });
+
+  it('refuses a whitelist and a buy before it scales anything', async () => {
+    const whitelist = {
+      kda: 'TKN',
+      whitelistInfo: { one: { limit: 1.5 }, two: { limit: 1.005 } },
+    };
+    const buy = {
+      buyType: 0,
+      id: 'TKN',
+      amount: 1.5,
+      currencyId: 'KLV',
+      currencyAmount: 1.1234567,
+    };
+    for (const [payload, type] of [
+      [whitelist, 'ITOTriggerContract'],
+      [buy, 'BuyContract'],
+    ] as const) {
+      const before = JSON.parse(JSON.stringify(payload));
+      await expect(precisionParse(payload, type)).rejects.toThrow(
+        'has too many decimals',
+      );
+      expect(payload).toEqual(before);
+    }
+  });
+
+  // The same amounts within the precision: [name, type, payload, sent].
+  const SENT: [string, string, Record<string, unknown>, unknown][] = [
+    [
+      'a whole Transfer amount of an NFT',
+      'TransferContract',
+      { kda: 'NFT', amount: 2 },
+      { amount: 2 },
+    ],
+    [
+      'a Freeze amount at six decimals',
+      'FreezeContract',
+      { kda: 'KLV', amount: 1.123456 },
+      { amount: 1123456 },
+    ],
+    [
+      'a Burn amount of an NFT',
+      'AssetTriggerContract',
+      { triggerType: 1, kda: 'NFT', amount: 3 },
+      { amount: 3 },
+    ],
+    [
+      'a Wipe amount at eight decimals',
+      'AssetTriggerContract',
+      { triggerType: 2, kda: 'OCT', amount: 0.12345678 },
+      { amount: 12345678 },
+    ],
+    [
+      'a Mint max amount',
+      'AssetTriggerContract',
+      { triggerType: 0, kda: 'TKN', amount: 1, value: 1.15 },
+      { amount: 100, value: 115 },
+    ],
+    [
+      'a KDA pool rate',
+      'AssetTriggerContract',
+      { kda: 'OCT', kdaPool: { fRatioKDA: 0.12345678, fRatioKLV: 1 } },
+      { kdaPool: { fRatioKDA: 12345678, fRatioKLV: 1000000 } },
+    ],
+    [
+      'fixed royalties and a royalty amount',
+      'AssetTriggerContract',
+      royalties({
+        transferFixed: 1.123456,
+        marketFixed: 0.000001,
+        itoFixed: 2,
+        transferPercentage: [{ amount: 4.35, percentage: 1 }],
+      }),
+      {
+        royalties: {
+          transferFixed: 1123456,
+          marketFixed: 1,
+          itoFixed: 2000000,
+          transferPercentage: [{ amount: 435, percentage: 100 }],
+        },
+      },
+    ],
+    [
+      'a Vote amount',
+      'VoteContract',
+      { amount: 1.123456 },
+      { amount: 1123456 },
+    ],
+    [
+      'supplies of a new asset',
+      'CreateAssetContract',
+      { ticker: 'TST', precision: 8, initialSupply: 0.12345678, maxSupply: 5 },
+      { initialSupply: 12345678, maxSupply: 500000000 },
+    ],
+    [
+      'a max delegation amount',
+      'CreateValidatorContract',
+      { commission: 5, maxDelegationAmount: 1.123456 },
+      { maxDelegationAmount: 1123456 },
+    ],
+    [
+      'ITO limits and a whitelist of an NFT',
+      'ConfigITOContract',
+      {
+        kda: 'NFT',
+        maxAmount: 10,
+        defaultLimitPerAddress: 2,
+        whitelistInfo: { one: { limit: 3 }, two: { limit: 0 } },
+      },
+      {
+        maxAmount: 10,
+        defaultLimitPerAddress: 2,
+        whitelistInfo: { one: { limit: 3 }, two: { limit: 0 } },
+      },
+    ],
+    [
+      'a whitelist limit at eight decimals',
+      'ITOTriggerContract',
+      { kda: 'OCT', whitelistInfo: { one: { limit: 0.12345678 } } },
+      { whitelistInfo: { one: { limit: 12345678 } } },
+    ],
+    [
+      'an ITO Buy of an NFT',
+      'BuyContract',
+      {
+        buyType: 0,
+        id: 'NFT',
+        amount: 2,
+        currencyId: 'KLV',
+        currencyAmount: 1.123456,
+      },
+      { amount: 2, currencyAmount: 1123456 },
+    ],
+    [
+      'a Market Buy price at eight decimals',
+      'BuyContract',
+      { buyType: 1, id: 'order', amount: 0.12345678, currencyId: 'OCT' },
+      { amount: 12345678 },
+    ],
+    [
+      'Sell prices at six decimals',
+      'SellContract',
+      { currencyId: 'KLV', price: 1.123456, reservePrice: 0.000001 },
+      { price: 1123456, reservePrice: 1 },
+    ],
+    [
+      'a Withdraw amount at eight decimals',
+      'WithdrawContract',
+      { currencyId: 'OCT', amount: 0.12345678 },
+      { amount: 12345678 },
+    ],
+    [
+      'a Deposit amount of an asset without decimals',
+      'DepositContract',
+      { currencyId: 'NFT', amount: 4 },
+      { amount: 4 },
+    ],
+    [
+      'call values',
+      'SmartContract',
+      { callValue: { KLV: 1.123456, OCT: 0.12345678, NFT: 2 } },
+      { callValue: { KLV: 1123456, OCT: 12345678, NFT: 2 } },
+    ],
+  ];
+
+  it.each(SENT)(
+    'sends %s as the exact integer',
+    async (_n, type, payload, sent) => {
+      expect(await precisionParse(payload, type)).toMatchObject(sent as object);
+    },
+  );
+
+  it('shows the refusal in the toast word for word', async () => {
+    const refusal = await precisionParse(
+      { currencyId: 'KLV', price: 1.1234567 },
+      'SellContract',
+    ).catch(error => error);
+    expect(mapTransactionError(refusal)).toBe(
+      'Price 1.1234567 has too many decimals, KLV allows at most 6',
+    );
+  });
+
+  describe('floating point', () => {
+    const transfer = async (kda: string, amount: number) =>
+      (await precisionParse({ kda, amount }, 'TransferContract')).amount;
+
+    beforeAll(() => {
+      mockPrecisions.ONE = 1;
+      mockPrecisions.FIVE = 5;
+    });
+    afterAll(() => {
+      delete mockPrecisions.ONE;
+      delete mockPrecisions.FIVE;
+    });
+
+    it('accepts a computed amount that only carries noise', async () => {
+      expect(String(0.1 + 0.2)).toBe('0.30000000000000004');
+      expect(await transfer('ONE', 0.1 + 0.2)).toBe(3);
+      expect(await transfer('TKN', 0.1 + 0.2)).toBe(30);
+      expect(await transfer('TKN', 0.7 + 0.1)).toBe(80);
+    });
+
+    it('refuses a typed digit the fifteen digit form would hide', async () => {
+      // toPrecision(15) reads this as 1234567890.12346, five decimals.
+      await expect(transfer('KLV', 1234567890.1234567)).rejects.toThrow(
+        'Amount 1234567890.1234567 has too many decimals, KLV allows at most 6',
+      );
+    });
+
+    it('refuses an amount in exponent notation below the precision', async () => {
+      await expect(transfer('KLV', 1e-7)).rejects.toThrow(
+        'KLV allows at most 6',
+      );
+      expect(await transfer('OCT', 1e-8)).toBe(1);
+    });
+
+    it('sends the largest safe integer as it is', async () => {
+      expect(await transfer('NFT', 9007199254740991)).toBe(9007199254740991);
+      expect(await transfer('FIVE', 90071992547.40991)).toBe(9007199254740991);
+      expect(await transfer('KLV', 123456789.123456)).toBe(123456789123456);
+    });
+  });
+
+  describe('with a precision that did not load', () => {
+    const GONE = 'Could not load the precision of GONE';
+
+    const refused = async (payload: Record<string, unknown>, type: string) => {
+      const before = JSON.parse(JSON.stringify(payload));
+      await expect(precisionParse(payload, type)).rejects.toThrow(GONE);
+      expect(payload).toEqual(before);
+    };
+
+    it.each([['ConfigITOContract'], ['ITOTriggerContract']])(
+      '%s refuses a whitelist limit instead of sending it unscaled',
+      async type => {
+        await refused(
+          { kda: 'GONE', whitelistInfo: { one: { limit: 5 } } },
+          type,
+        );
+      },
+    );
+
+    it('sends a whitelist without a limit, which needs no precision', async () => {
+      const out = await precisionParse(
+        { kda: 'GONE', whitelistInfo: { one: { limit: 0 } } },
+        'ITOTriggerContract',
+      );
+      expect(out.whitelistInfo).toEqual({ one: { limit: 0 } });
+    });
+
+    it('refuses an ITO Buy of an asset it cannot scale', async () => {
+      await refused(
+        { buyType: 0, id: 'GONE', amount: 2, currencyId: 'KLV' },
+        'BuyContract',
+      );
+    });
+
+    it('refuses an ITO Buy in a currency it cannot scale', async () => {
+      await refused(
+        {
+          buyType: 0,
+          id: 'TKN',
+          amount: 2,
+          currencyId: 'GONE',
+          currencyAmount: 3,
+        },
+        'BuyContract',
+      );
+    });
+
+    it('refuses a Market Buy in a currency it cannot scale', async () => {
+      await refused(
+        { buyType: 1, id: 'order', amount: 2, currencyId: 'GONE' },
+        'BuyContract',
+      );
+    });
+
+    it('sends an ITO Buy that has no currency amount to scale', async () => {
+      const out = await precisionParse(
+        { buyType: 0, id: 'TKN', amount: 1.5, currencyId: 'GONE' },
+        'BuyContract',
+      );
+      expect(out.amount).toBe(150);
+      expect(out.currencyAmount).toBeNaN();
+    });
+
+    it.each([
+      ['TransferContract', { kda: 'GONE', amount: 5 }],
+      ['AssetTriggerContract', { kda: 'GONE', kdaPool: { fRatioKDA: 5 } }],
+      [
+        'AssetTriggerContract',
+        {
+          kda: 'GONE',
+          royalties: { transferPercentage: [{ amount: 5, percentage: 1 }] },
+        },
+      ],
+      ['ConfigITOContract', { kda: 'GONE', maxAmount: 5 }],
+      ['ITOTriggerContract', { kda: 'GONE', defaultLimitPerAddress: 5 }],
+      ['SellContract', { currencyId: 'GONE', price: 5 }],
+      ['WithdrawContract', { currencyId: 'GONE', amount: 5 }],
+      ['DepositContract', { currencyId: 'GONE', amount: 5 }],
+      ['SmartContract', { callValue: { GONE: 5 } }],
+    ])(
+      '%s refuses %j instead of dropping the amount',
+      async (type, payload) => {
+        await expect(precisionParse(payload, type)).rejects.toThrow(GONE);
+      },
+    );
+
+    it.each([['6'], [NaN], [-1], [1.5], [Infinity], [null]])(
+      'refuses an amount when the precision is %p',
+      async precision => {
+        mockPrecisions.GONE = precision as number;
+        try {
+          await refused({ kda: 'GONE', amount: 5 }, 'TransferContract');
+          await refused(
+            { kda: 'GONE', whitelistInfo: { one: { limit: 5 } } },
+            'ITOTriggerContract',
+          );
+        } finally {
+          delete mockPrecisions.GONE;
+        }
+      },
+    );
+  });
+
+  // Not asset amounts: a percentage keeps its two decimal rounding.
+  it('still rounds percentages', async () => {
+    const validator = await precisionParse(
+      { commission: 5.556, maxDelegationAmount: 1 },
+      'CreateValidatorContract',
+    );
+    const market = await precisionParse(
+      { referralPercentage: 2.506 },
+      'ConfigMarketplaceContract',
+    );
+    const asset = await precisionParse(
+      {
+        kda: 'NFT',
+        staking: { apr: 12.346 },
+        royalties: {
+          itoPercentage: 1.256,
+          marketPercentage: 0.076,
+          transferPercentage: [{ amount: 1, percentage: 4.356 }],
+        },
+      },
+      'AssetTriggerContract',
+    );
+    expect(validator.commission).toBe(556);
+    expect(market.referralPercentage).toBe(251);
+    expect(asset.staking.apr).toBe(1235);
+    expect(asset.royalties.itoPercentage).toBe(126);
+    expect(asset.royalties.marketPercentage).toBe(8);
+    expect(asset.royalties.transferPercentage[0].percentage).toBe(436);
   });
 });

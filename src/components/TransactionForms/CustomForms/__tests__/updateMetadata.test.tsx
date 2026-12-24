@@ -33,8 +33,12 @@ jest.mock('@/utils', () => ({ setQueryAndRouter: jest.fn() }));
 jest.mock('@/utils/precisionFunctions', () => ({ getPrecision: jest.fn() }));
 jest.mock('@/utils/contracts', () => ({
   assetTriggerTypes: [
+    { label: 'Mint (0)', value: 0 },
+    { label: 'Add Role (6)', value: 6 },
     { label: 'Update Metadata (8)', value: 8 },
     { label: 'Update Logo (10)', value: 10 },
+    { label: 'Update Royalties (13)', value: 13 },
+    { label: 'Update KDA Fee Pool (14)', value: 14 },
   ],
 }));
 jest.mock('@/utils/kvm', () => ({ isKVMAvailable: () => mockKvm.available }));

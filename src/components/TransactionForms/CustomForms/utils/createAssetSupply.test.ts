@@ -87,10 +87,14 @@ describe('create asset supply', () => {
   });
 
   // The form rejects these; this pins what would be sent if one got through.
-  it('rounds input the form validation should have stopped', async () => {
-    const extra = await send({ type: 0, precision: 2, maxSupply: 1.23456 });
+  it('refuses a supply with more decimals than the asset has', async () => {
+    await expect(
+      send({ type: 0, precision: 2, maxSupply: 1.23456 }),
+    ).rejects.toThrow(/Max supply 1\.23456 has too many decimals/);
+  });
+
+  it('scales a negative supply the form validation should have stopped', async () => {
     const negative = await send({ type: 0, precision: 2, maxSupply: -1.5 });
-    expect(extra.maxSupply).toBe(123);
     expect(negative.maxSupply).toBe(-150);
   });
 

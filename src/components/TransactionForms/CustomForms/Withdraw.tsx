@@ -1,4 +1,5 @@
 import { PropsWithChildren } from 'react';
+import { useAssetPrecision } from '@/components/Contract/utils';
 import { withdrawTypes } from '@/utils/contracts';
 import React from 'react';
 import { useFormContext } from 'react-hook-form';
@@ -32,6 +33,7 @@ const Withdraw: React.FC<PropsWithChildren<IContractProps>> = ({
 }) => {
   const { handleSubmit, watch } = useFormContext<FormData>();
   const withdrawType: number = watch('withdrawType');
+  const currencyPrecision = useAssetPrecision(watch('currencyId'));
 
   const onSubmit = async (data: FormData) => {
     dropHiddenFields(data);
@@ -59,6 +61,7 @@ const Withdraw: React.FC<PropsWithChildren<IContractProps>> = ({
                 name="amount"
                 title="Amount"
                 type="number"
+                precision={currencyPrecision}
                 required
                 tooltip="Amount to be withdrawn from the pool"
               />

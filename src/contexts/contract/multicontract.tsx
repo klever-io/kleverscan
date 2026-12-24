@@ -314,8 +314,10 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
     };
 
     // A link is outside input and keeps only the keys of its form; an
-    // opener's own defaults are code and pass as they are.
-    const linkDetails = router.query?.contractDetails;
+    // opener's own defaults are code, pass as they are and win over a link.
+    const linkDetails = defaultValues
+      ? undefined
+      : router.query?.contractDetails;
     const formDefaults = linkDetails
       ? pickFormKeys(
           contractTypeProps.contractType,

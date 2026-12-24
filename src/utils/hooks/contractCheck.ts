@@ -7,6 +7,7 @@ import {
 import api from '@/services/api';
 import { ValidationJob } from '@/types/smart-contract';
 import { mapTransactionError } from '@/utils/transactionError';
+import { toastIfMultisigPaymentPending } from '@/utils/multisign/toast';
 import {
   checkMessage,
   checkSignatureWindow,
@@ -255,14 +256,16 @@ export function useContractCheck() {
           Transaction.fromTransaction(unsignedTx),
         );
       } catch (err) {
-        toast.error(
-          mapTransactionError(
-            err,
-            undefined,
-            undefined,
-            'Wallet signing was rejected or failed',
-          ),
-        );
+        if (!toastIfMultisigPaymentPending(err)) {
+          toast.error(
+            mapTransactionError(
+              err,
+              undefined,
+              undefined,
+              'Wallet signing was rejected or failed',
+            ),
+          );
+        }
         setSubmitting(false);
         setStatusText(null);
         return;

@@ -56,11 +56,12 @@ const RECEIVER =
   'klv1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqpgm89z';
 
 let queue: IQueue[] = [];
+let resetForms: ReturnType<typeof useMulticontract>['resetForms'];
 let root: Root;
 let consoleError: jest.SpyInstance;
 
 const Capture: React.FC = () => {
-  queue = useMulticontract().queue;
+  ({ queue, resetForms } = useMulticontract());
   return null;
 };
 
@@ -127,5 +128,21 @@ describe('MulticontractProvider with a contractDetails link', () => {
     expect(thrown).toBeUndefined();
     expect(queue).toHaveLength(1);
     expect(defaultsOf(queue[0])).toEqual({ amount: 1.5, receiver: RECEIVER });
+  });
+
+  it('gives the values of a clicked button over a draft still in the URL', () => {
+    mountWith(JSON.stringify({ amount: 99, receiver: RECEIVER }));
+
+    act(() => resetForms({ amount: 12.5 }, 'TransferContract'));
+
+    expect(defaultsOf(queue[0])).toEqual({ amount: 12.5 });
+  });
+
+  it('gives an opener with empty values an empty form, not the draft', () => {
+    mountWith(JSON.stringify({ amount: 99 }));
+
+    act(() => resetForms({}, 'TransferContract'));
+
+    expect(defaultsOf(queue[0])).toEqual({});
   });
 });

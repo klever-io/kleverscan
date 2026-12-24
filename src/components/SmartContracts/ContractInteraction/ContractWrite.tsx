@@ -20,6 +20,7 @@ import { useExtension } from '@/contexts/extension';
 import { ABI, ABIType } from '@/types/contracts';
 import { ContractInfo } from '@/types/smart-contract';
 import { mapTransactionError } from '@/utils/transactionError';
+import { toastIfMultisigPending } from '@/utils/multisign/toast';
 import { getPrecision } from '@/utils/precisionFunctions';
 
 import { buildTransaction } from '@/components/Contract/utils';
@@ -332,6 +333,7 @@ function WriteEndpointCard({
         ),
       );
     } catch (err: any) {
+      if (toastIfMultisigPending(err)) return;
       const failed = t(
         'ContractInteraction.status.failed',
         'Transaction failed',

@@ -1,0 +1,52 @@
+{
+  "data": {
+    "proposals": [
+      {
+        "proposalId": 20,
+        "proposer": "klv1proposersixqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        "txHash": "14ababababababababababababababababababababababababababababababab",
+        "proposalStatus": "ApprovedProposal",
+        "parameters": {
+          "0": "2000000"
+        },
+        "description": "Older proposal on page two",
+        "epochStart": 200,
+        "epochEnd": 211,
+        "votes": {
+          "0": 60000000,
+          "1": 0
+        },
+        "timestamp": 1700000000000,
+        "totalStaked": 100000000
+      },
+      {
+        "proposalId": 19,
+        "proposer": "klv1proposersevenqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        "txHash": "13ababababababababababababababababababababababababababababababab",
+        "proposalStatus": "DeniedProposal",
+        "parameters": {
+          "3": "7"
+        },
+        "description": "Another older proposal",
+        "epochStart": 180,
+        "epochEnd": 191,
+        "votes": {
+          "0": 3000000,
+          "1": 40000000
+        },
+        "timestamp": 1700000000000,
+        "totalStaked": 100000000
+      }
+    ]
+  },
+  "pagination": {
+    "self": 2,
+    "next": 2,
+    "previous": 1,
+    "perPage": 10,
+    "totalPages": 2,
+    "totalRecords": 7
+  },
+  "error": "",
+  "code": "successful"
+}

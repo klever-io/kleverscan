@@ -1,6 +1,7 @@
 import theme from '@/styles/theme';
 import type { ContractInfo } from '@/types/smart-contract';
 import { buildTransaction } from '@/components/Contract/utils';
+import { MULTISIGN_PENDING_MESSAGE } from '@/utils/multisign';
 import { getPrecision } from '@/utils/precisionFunctions';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TextDecoder, TextEncoder } from 'util';
@@ -204,6 +205,36 @@ beforeEach(() => {
 });
 
 describe('ContractWriteTab', () => {
+  it('reports success and no failure when the wallet hands the call to Multisign', async () => {
+    mockWallet.signTransaction.mockRejectedValue(
+      new Error('Failed to sign transaction: MULTISIG_PENDING'),
+    );
+    const contractInfo = buildContractInfo({
+      name: 'TestContract',
+      constructor: { inputs: [], outputs: [] },
+      endpoints: [
+        { name: 'claim', mutability: 'mutable', inputs: [], outputs: [] },
+      ],
+      types: {},
+    });
+
+    renderWithTheme(
+      <ContractWriteTab
+        contractAddress={contractInfo.contractAddress}
+        contractInfo={contractInfo}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /claim/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Write' }));
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(MULTISIGN_PENDING_MESSAGE),
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(mockWallet.broadcastTransactions).not.toHaveBeenCalled();
+    expect(screen.queryByText(/MULTISIG_PENDING/)).toBeNull();
+  });
+
   it('builds transaction metadata with ABI-encoded arguments', async () => {
     const contractInfo = buildContractInfo({
       name: 'TestContract',

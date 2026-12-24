@@ -1,80 +1,64 @@
-import { PropsWithChildren } from 'react';
 import { Proposals as Icon } from '@/assets/title-icons';
 import Title from '@/components/Layout/Title';
+import NetworkParamsTab from '@/components/NetworkParamsList/NetworkParamsTab';
+import ProposalsTab from '@/components/ProposalsList/ProposalsTab';
+import { ProposalsPageContainer } from '@/components/ProposalsList/styles';
+import ProposalsSummary from '@/components/ProposalsList/Summary';
+import {
+  queryForTab,
+  tabFromQuery,
+  type ProposalsTab as TabKey,
+} from '@/components/ProposalsList/tabState';
 import Tabs, { ITabs } from '@/components/Tabs';
-import NetworkParams from '@/components/Tabs/NetworkParams';
-import ProposalsTab from '@/components/Tabs/Proposals';
-import { requestProposals } from '@/services/requests/proposals';
-import { Card, Container, Header } from '@/styles/common';
+import { Header } from '@/styles/common';
 import { setQueryAndRouter } from '@/utils';
-import { CardContainer } from '@/views/proposals';
 import { GetServerSideProps } from 'next';
 import { useTranslation } from 'next-i18next';
 import { serverSideTranslations } from 'next-i18next/serverSideTranslations';
 import { useRouter } from 'next/router';
-import { useEffect, useState } from 'react';
+import React, { PropsWithChildren, ReactNode } from 'react';
 import nextI18nextConfig from '../../../next-i18next.config';
+
+const TAB_ORDER: TabKey[] = ['proposals', 'parameters'];
 
 const Proposals: React.FC<PropsWithChildren> = () => {
   const { t } = useTranslation(['common', 'proposals']);
   const router = useRouter();
-  const tableHeaders = [
-    `${t('common:Titles.Proposals')}`,
-    `${t('proposals:NetworkParameters')}`,
-  ];
-  const [selectedTab, setSelectedTab] = useState(tableHeaders[0]);
 
-  useEffect(() => {
-    if (!router.isReady) return;
-    setQueryAndRouter({ ...router.query }, router);
-    setSelectedTab((router.query.tab as string) || tableHeaders[0]);
-  }, [router.isReady]);
+  // Null until the router has read the address bar: no tab painted on a guess.
+  const activeTab: TabKey | null = router.isReady
+    ? tabFromQuery(router.query.tab)
+    : null;
 
-  const CardContent: React.FC<PropsWithChildren> = () => {
-    return (
-      <Card>
-        <div>
-          <span>{t('proposals:ProposalsInfo')}</span>
-        </div>
-      </Card>
-    );
+  const tabProps: ITabs = {
+    headers: [t('common:Titles.Proposals'), t('proposals:NetworkParameters')],
+    selectedIndex: activeTab === null ? -1 : TAB_ORDER.indexOf(activeTab),
+    onClick: (_header, index) =>
+      setQueryAndRouter(queryForTab(router.query, TAB_ORDER[index]), router),
   };
 
-  const SelectedTabComponent: React.FC<PropsWithChildren> = () => {
-    switch (selectedTab) {
-      case `${t('proposals:NetworkParameters')}`:
-        return <NetworkParams />;
-      case `${t('common:Titles.Proposals')}`:
-        return (
-          <>
-            <ProposalsTab request={requestProposals} />
-          </>
-        );
+  // Elements, not a component defined in render: a new identity remounts the tab.
+  const renderSelectedTab = (): ReactNode => {
+    switch (activeTab) {
+      case 'proposals':
+        return <ProposalsTab />;
+      case 'parameters':
+        return <NetworkParamsTab />;
       default:
-        return <div />;
+        return null;
     }
   };
 
-  const tabProps: ITabs = {
-    headers: tableHeaders,
-    onClick: header => {
-      setSelectedTab(header),
-        setQueryAndRouter({ ...router.query, tab: header }, router);
-    },
-  };
-
   return (
-    <Container>
+    <ProposalsPageContainer>
       <Header>
         <Title title={t('common:Titles.Proposals')} Icon={Icon} />
       </Header>
-      <CardContainer>
-        <CardContent />
-      </CardContainer>
-      <Tabs {...tabProps}>
-        <SelectedTabComponent />
-      </Tabs>
-    </Container>
+
+      <ProposalsSummary />
+
+      <Tabs {...tabProps}>{renderSelectedTab()}</Tabs>
+    </ProposalsPageContainer>
   );
 };
 
@@ -83,7 +67,7 @@ export const getServerSideProps: GetServerSideProps = async ({
 }) => {
   const props = await serverSideTranslations(
     locale,
-    ['common', 'proposals'],
+    ['common', 'proposals', 'table'],
     nextI18nextConfig,
     ['en'],
   );

@@ -17,6 +17,7 @@ import {
 } from '@/types/index';
 import { cleanPayload } from '@/utils/cleanPayload';
 import { mapTransactionError } from '@/utils/transactionError';
+import { toastIfMultisigPending } from '@/utils/multisign/toast';
 import { contractOptions as allContractOptions } from '@/utils/contracts';
 import { KLV_PRECISION } from '@/utils/globalVariables';
 import { gtagEvent } from '@/utils/gtag';
@@ -521,6 +522,7 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
         });
       }
     } catch (e) {
+      if (toastIfMultisigPending(e)) return;
       console.warn(`%c ${e}`, 'color: red');
 
       toast.error(

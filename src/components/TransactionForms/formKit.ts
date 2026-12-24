@@ -50,6 +50,9 @@ export const focusRing = css`
 `;
 
 export const fieldErrorAttr = 'data-field-error';
+export const fieldHelperAttr = 'data-field-helper';
+const fieldMessage = `[${fieldErrorAttr}], [${fieldHelperAttr}]`;
+export const hasFieldMessage = `:has(${fieldMessage})`;
 
 export const cardSurface = css`
   background-color: ${({ theme }) => theme.white};
@@ -59,7 +62,7 @@ export const cardSurface = css`
   padding: 20px;
 
   /* A message hangs 20px below its field; keep the normal padding under it */
-  &:has([${fieldErrorAttr}]) {
+  &${hasFieldMessage} {
     padding-bottom: 40px;
   }
 `;

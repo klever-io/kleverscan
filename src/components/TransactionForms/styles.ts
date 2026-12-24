@@ -4,7 +4,7 @@ import styled, { css } from 'styled-components';
 import { ReactSelectStyles } from '../Contract/Select/styles';
 import {
   cardSurface,
-  fieldErrorAttr,
+  hasFieldMessage,
   errorColor,
   focusRing,
   formGrid,
@@ -30,7 +30,7 @@ export const FormSection = styled.div<{ inner?: boolean; top?: number }>`
   }
 
   /* Tripled: the nested padding above would outweigh the room for a message. */
-  &&&:has([${fieldErrorAttr}]) {
+  &&&${hasFieldMessage} {
     padding-bottom: 40px;
   }
 
@@ -77,6 +77,7 @@ export const SectionTitle = styled.div`
   }
 
   > svg {
+    order: 1;
     margin-left: auto;
     font-size: 1.25rem;
     color: ${errorColor};

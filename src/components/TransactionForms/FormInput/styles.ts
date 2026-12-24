@@ -5,6 +5,7 @@ import {
   accentText,
   errorColor,
   fieldErrorAttr,
+  fieldHelperAttr,
   fieldSurface,
   focusRing,
   labelText,
@@ -441,7 +442,9 @@ export const ErrorMessage = styled.span.attrs(
     `}
 `;
 
-export const HelperText = styled.span`
+export const HelperText = styled.span.attrs(
+  () => ({ [fieldHelperAttr]: '' }) as Record<string, string>,
+)`
   && {
     ${reservedMessage}
     color: ${({ theme }) => theme.darkText};

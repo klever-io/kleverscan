@@ -1,9 +1,12 @@
 import type { ABIType } from '@/types/contracts';
 import { TextDecoder, TextEncoder } from 'util';
 import {
+  LIST_ERROR,
   STRUCT_ERROR,
   structArgumentName,
   structListName,
+  UNSUPPORTED_ERROR,
+  validateListArgument,
   validateStruct,
   validateStructArgument,
   validateStructListArgument,
@@ -316,16 +319,24 @@ describe('validateStruct', () => {
   // The encoder takes these without a throw, so the rule does too.
   it.each([
     ['a number as text', { n: '5', s: 'x' }, 'P'],
-    ['an empty text as a number', { n: '', s: 'x' }, 'P'],
-    ['a fraction in a u32 field', { n: 1.5, s: 'x' }, 'P'],
-    ['a negative number in a u32 field', { n: -1, s: 'x' }, 'P'],
-    ['a number above u32', { n: 4294967296, s: 'x' }, 'P'],
-    ['a number in a text field', { n: 1, s: 5 }, 'P'],
     ['a u64 as text', { x: '18446744073709551615', y: '0' }, 'N'],
     ['a number above 2^53 in a u64 field', { x: 2 ** 60, y: 0 }, 'N'],
-    ['a negative number in a u64 field', { x: -1, y: 0 }, 'N'],
   ])('accepts %s, as the encoder does', (_label, value, type) => {
     expect(validateStruct(value, type, types)).toBe(true);
+  });
+
+  // The encoder takes these without a throw and sends another number.
+  it.each([
+    ['an empty text as a number', { n: '', s: 'x' }, 'P', 'n', 'u32'],
+    ['a fraction in a u32 field', { n: 1.5, s: 'x' }, 'P', 'n', 'u32'],
+    ['a negative number in a u32 field', { n: -1, s: 'x' }, 'P', 'n', 'u32'],
+    ['a number above u32', { n: 4294967296, s: 'x' }, 'P', 'n', 'u32'],
+    ['a negative number in a u64 field', { x: -1, y: 0 }, 'N', 'x', 'u64'],
+  ])('refuses %s', (_label, value, type, field, integer) => {
+    const max = integer === 'u32' ? '4294967295' : '18446744073709551615';
+    expect(validateStruct(value, type, types)).toBe(
+      `Field "${field}" in ${type} must be a whole number from 0 to ${max} (${integer})`,
+    );
   });
 
   it('names a missing and an unknown field before one that does not encode', () => {
@@ -687,5 +698,261 @@ describe('validateStruct on a type that refers to itself or to an enum', () => {
 
   it('leaves a field whose enum has no variants array unchecked', () => {
     expect(validateStruct({ n: 1, mode: null }, 'BadHolder', own)).toBe(true);
+  });
+});
+
+describe('validateStruct on a field of the wrong JSON type', () => {
+  const flagTypes: Types = {
+    F: {
+      type: 'struct',
+      fields: [
+        { name: 'flag', type: 'bool' },
+        { name: 's', type: 'String' },
+        { name: 'maybe', type: 'Option<bool>' },
+        { name: 'list', type: 'List<TokenIdentifier>' },
+      ],
+    },
+    Holder: { type: 'struct', fields: [{ name: 'f', type: 'F' }] },
+  };
+  const f = (change: Record<string, unknown> = {}) => ({
+    flag: true,
+    s: 'x',
+    maybe: null,
+    list: ['TST-AAAA'],
+    ...change,
+  });
+  const BOOL = 'must be true or false';
+  const TEXT = 'must be text in quotes';
+
+  // The encoder sends any text as true and an object as "[object Object]".
+  it.each([
+    [{ flag: 'false' }, `Field "flag" in F ${BOOL}`],
+    [{ flag: 2 }, `Field "flag" in F ${BOOL}`],
+    [{ s: { x: 1 } }, `Field "s" in F ${TEXT}`],
+    [{ s: 5 }, `Field "s" in F ${TEXT}`],
+    [{ s: true }, `Field "s" in F ${TEXT}`],
+    [{ maybe: 'false' }, `Field "maybe" in F ${BOOL}`],
+    [{ list: ['TST-AAAA', 5] }, `Field "list" in F ${TEXT}`],
+  ])('refuses %j at the top and in a nested struct', (change, message) => {
+    expect(validateStruct(f(change), 'F', flagTypes)).toBe(message);
+    expect(validateStruct({ f: f(change) }, 'Holder', flagTypes)).toBe(message);
+    expect(
+      validateStructListArgument(
+        JSON.stringify([f(), f(change)]),
+        'List<F>',
+        flagTypes,
+      ),
+    ).toBe(message.replace(' in F ', ' in item 2 of List<F> '));
+  });
+
+  it('refuses a number in a text field, which went out as its digits', () => {
+    expect(validateStruct({ n: 1, s: 5 }, 'P', types)).toBe(
+      'Field "s" in P must be text in quotes',
+    );
+    expect(validateStruct({ n: 1, s: '5' }, 'P', types)).toBe(true);
+  });
+
+  it('accepts the right JSON types', () => {
+    expect(validateStruct(f(), 'F', flagTypes)).toBe(true);
+    expect(
+      validateStruct(
+        f({ flag: false, s: '', maybe: true, list: [] }),
+        'F',
+        flagTypes,
+      ),
+    ).toBe(true);
+    expect(validateStruct({ f: f() }, 'Holder', flagTypes)).toBe(true);
+    expect(
+      validateStructListArgument(JSON.stringify([f()]), 'List<F>', flagTypes),
+    ).toBe(true);
+  });
+});
+
+describe('validateListArgument', () => {
+  it.each(['1,2,3', '5', '{"a":1}', '[1,2', '"x"', 'null', ' '])(
+    'refuses "%s", which is no JSON list',
+    text => {
+      expect(validateListArgument(text, 'List<u64>', types)).toBe(LIST_ERROR);
+      expect(validateListArgument(text, 'List<P>', types, 'array')).toBe(
+        LIST_ERROR,
+      );
+      expect(validateListArgument(text, 'Option<List<u64>>', types)).toBe(
+        LIST_ERROR,
+      );
+    },
+  );
+
+  it('accepts a JSON list, an empty list and no value', () => {
+    ['[1,2]', '["3"]', '[]', '', undefined, null, []].forEach(value => {
+      expect(validateListArgument(value, 'List<u64>', types)).toBe(true);
+      expect(validateListArgument(value, 'Option<List<u64>>', types)).toBe(
+        true,
+      );
+    });
+  });
+
+  // parseArgument reads the item type up to the first '>': none encodes.
+  it.each([
+    'List<List<u64>>',
+    'List<Vec<u8>>',
+    'List<Option<bytes>>',
+    'Option<List<List<u64>>>',
+    'tuple<u8,u16>',
+  ])('refuses the type %s whatever it holds', type => {
+    expect(validateListArgument('[1]', type, types)).toBe(UNSUPPORTED_ERROR);
+    expect(validateListArgument('not json', type, types)).toBe(
+      UNSUPPORTED_ERROR,
+    );
+    expect(validateListArgument('', type, types)).toBe(true);
+  });
+
+  it('leaves a type that is no list alone', () => {
+    expect(validateListArgument('abc', 'u64', types)).toBe(true);
+    expect(validateListArgument('abc', 'Vec<u8>', types)).toBe(true);
+    expect(validateListArgument('abc', 'P', types, 'struct')).toBe(true);
+    expect(validateListArgument('abc', undefined, types)).toBe(true);
+  });
+
+  it('names an item that does not encode or has the wrong JSON type', () => {
+    expect(validateListArgument('[1,"a"]', 'List<u32>', types)).toBe(
+      'Could not encode item 2 of List<u32>',
+    );
+    expect(validateListArgument('[null]', 'List<ManagedBuffer>', types)).toBe(
+      'Could not encode item 1 of List<ManagedBuffer>',
+    );
+    expect(validateListArgument('["false"]', 'List<bool>', types)).toBe(
+      'Item 1 of List<bool> must be true or false',
+    );
+    expect(validateListArgument('[{"x":1}]', 'List<String>', {})).toBe(
+      'Item 1 of List<String> must be text in quotes',
+    );
+    expect(validateListArgument('[true,false]', 'List<bool>', types)).toBe(
+      true,
+    );
+  });
+
+  it('leaves a list of structs and a list of bad bytes to their own rules', () => {
+    expect(validateListArgument('[{"n":1}]', 'List<P>', types)).toBe(true);
+    expect(validateListArgument('["hello"]', 'List<bytes>', types)).toBe(true);
+    expect(validateListArgument('[5]', 'List<bytes>', types)).toBe(true);
+  });
+});
+
+import {
+  validateListArgument as checkList,
+  validateStruct as checkStruct,
+  validateStructListArgument as checkStructList,
+} from '../structArgument';
+
+describe('an integer in a struct or a list', () => {
+  const T = {
+    Q: {
+      type: 'struct',
+      fields: [
+        { name: 'a', type: 'u8' },
+        { name: 'b', type: 'i8' },
+        { name: 'c', type: 'Option<u16>' },
+        { name: 'd', type: 'List<u8>' },
+      ],
+    },
+  };
+  const q = (over: Record<string, unknown> = {}) => ({
+    a: 1,
+    b: -1,
+    c: null,
+    d: [],
+    ...over,
+  });
+  const U8 = 'must be a whole number from 0 to 255 (u8)';
+
+  it.each([
+    ['a number above its range', { a: 300 }, `Field "a" in Q ${U8}`],
+    ['a fraction', { a: 1.5 }, `Field "a" in Q ${U8}`],
+    ['an empty text', { a: '' }, `Field "a" in Q ${U8}`],
+    [
+      'a negative number in an unsigned type',
+      { a: -1 },
+      `Field "a" in Q ${U8}`,
+    ],
+    [
+      'a signed number above its range',
+      { b: 200 },
+      'Field "b" in Q must be a whole number from -128 to 127 (i8)',
+    ],
+    [
+      'a number above its range under an Option',
+      { c: 70000 },
+      'Field "c" in Q must be a whole number from 0 to 65535 (u16)',
+    ],
+    [
+      'a list with a number above its range',
+      { d: [1, 256] },
+      `Field "d" in Q ${U8}`,
+    ],
+  ])('refuses a field holding %s', (_label, over, message) => {
+    expect(checkStruct(q(over), 'Q', T)).toBe(message);
+  });
+
+  it('accepts every field inside its range, as a number or as text', () => {
+    expect(
+      checkStruct(q({ a: 255, b: -128, c: 65535, d: [0, 255] }), 'Q', T),
+    ).toBe(true);
+    expect(checkStruct(q({ a: '7', b: '-5' }), 'Q', T)).toBe(true);
+  });
+
+  it.each([
+    ['List<u8>', '[1,300]', `Item 2 of List<u8> ${U8}`],
+    ['List<u8>', '[1.5]', `Item 1 of List<u8> ${U8}`],
+    ['List<u8>', '[""]', `Item 1 of List<u8> ${U8}`],
+    [
+      'List<i8>',
+      '[200]',
+      'Item 1 of List<i8> must be a whole number from -128 to 127 (i8)',
+    ],
+    [
+      'Option<List<u16>>',
+      '[-1]',
+      'Item 1 of Option<List<u16>> must be a whole number from 0 to 65535 (u16)',
+    ],
+    [
+      'List<BigUint>',
+      '[-5]',
+      'Item 1 of List<BigUint> must be a whole number, not negative (BigUint)',
+    ],
+    [
+      'List<BigInt>',
+      '[-5]',
+      'Item 1 of List<BigInt> cannot be negative, a negative BigInt is not supported yet',
+    ],
+  ])('refuses %s holding %s', (type, text, message) => {
+    expect(checkList(text, type, {}, 'array')).toBe(message);
+  });
+
+  it('accepts a list inside its range', () => {
+    expect(checkList('[0,255]', 'List<u8>', {}, 'array')).toBe(true);
+    expect(checkList('[-128,127,"-5"]', 'List<i8>', {}, 'array')).toBe(true);
+    expect(
+      checkList('["18446744073709551615"]', 'List<u64>', {}, 'array'),
+    ).toBe(true);
+    expect(checkList('[5]', 'List<BigInt>', {}, 'array')).toBe(true);
+  });
+
+  it('names the item of a list of structs and accepts one inside its range', () => {
+    expect(
+      checkStructList(
+        '[{"a":300,"b":0,"c":null,"d":[]}]',
+        'List<Q>',
+        T,
+        'array',
+      ),
+    ).toBe(`Field "a" in item 1 of List<Q> ${U8}`);
+    expect(
+      checkStructList(
+        '[{"a":255,"b":0,"c":null,"d":[]}]',
+        'List<Q>',
+        T,
+        'array',
+      ),
+    ).toBe(true);
   });
 });

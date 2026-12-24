@@ -231,7 +231,6 @@ describe('Smart Contract argument holding bytes in a list or a struct', () => {
     ['plain text in a list', ITEMS, '["hello"]'],
     ['an odd length in a list', ITEMS, '["0x686"]'],
     ['a number in a list', ITEMS, '[5]'],
-    ['a list that is not JSON', ITEMS, '0x6869'],
     ['plain text in an optional list', MAYBE, '["hello"]'],
     ['plain text in a struct field', CONFIG, '{"b":"hello","n":1}'],
   ])('refuses %s', async (_label, name, value) => {
@@ -261,16 +260,28 @@ describe('Smart Contract argument holding bytes in a list or a struct', () => {
     expect(errorOf(MAYBE)).toBeNull();
   });
 
-  it('keeps a list without bytes and a list of lists free of the rule', async () => {
+  it('holds a list without bytes and a list of lists to their own rules, not the bytes rule', async () => {
     await type(ITEMS, '["hello"]');
     expect(errorOf(ITEMS)).toBe(NESTED_ERROR);
 
     await type(NUMBERS, '["hello"]');
-    expect(errorOf(NUMBERS)).toBeNull();
+    expect(errorOf(NUMBERS)).toBe('Could not encode item 1 of List<u32>');
     await type(NUMBERS, 'not json');
+    expect(errorOf(NUMBERS)).toBe('Enter the list as JSON, for example [1, 2]');
+    await type(NUMBERS, '[1,2]');
     expect(errorOf(NUMBERS)).toBeNull();
     await type(PAIRS, '[["hello"]]');
-    expect(errorOf(PAIRS)).toBeNull();
+    expect(errorOf(PAIRS)).toBe(
+      'This argument type cannot be sent from this form yet',
+    );
+  });
+
+  it('names the list rule, not the bytes rule, for a bytes list that is no JSON list', async () => {
+    await type(ITEMS, '0x6869');
+    expect(errorOf(ITEMS)).toBe('Enter the list as JSON, for example [1, 2]');
+
+    await submit();
+    expect(mockSubmit).not.toHaveBeenCalled();
   });
 
   it('shows the hint where bytes are converted and nowhere else', () => {
@@ -298,7 +309,9 @@ describe('Smart Contract argument holding bytes in a list or a struct', () => {
     expect(errorOf(TWICE)).toBeNull();
   });
 
-  it('has no rule and no hint while no ABI is loaded', async () => {
+  // Without an ABI no list or struct is encoded: it went out as an empty
+  // argument, so it is refused, not by the bytes rule.
+  it('has no bytes rule and no hint while no ABI is loaded', async () => {
     await type(ITEMS, '["hello"]');
     expect(errorOf(ITEMS)).toBe(NESTED_ERROR);
 
@@ -306,9 +319,9 @@ describe('Smart Contract argument holding bytes in a list or a struct', () => {
     expect(textOf(ITEMS)).not.toContain(NESTED_HINT);
     expect(textOf(CONFIG)).not.toContain(NESTED_HINT);
     await type(ITEMS, '["hello"]');
-    expect(errorOf(ITEMS)).toBeNull();
+    expect(errorOf(ITEMS)).toBe('Could not encode this value as List<bytes>');
     await type(CONFIG, '{"b":"hello","n":1}');
-    expect(errorOf(CONFIG)).toBeNull();
+    expect(errorOf(CONFIG)).toBe('Could not encode this value as S');
   });
 
   it('does not submit plain text in a list and submits hex as bytes', async () => {
@@ -604,16 +617,439 @@ describe('Smart Contract argument holding a struct', () => {
     expect(sent(6)).toBe('0000000200000001000000017800000002' + '00000000');
   });
 
+  // None of these is encoded as a struct: each went out as an empty argument.
   it('has no struct rule under a second Option and while no ABI is loaded', async () => {
     await type(TWICE, '{"s":"x"}');
-    expect(errorOf(TWICE)).toBeNull();
+    expect(errorOf(TWICE)).toBe(
+      'Could not encode this value as Option<Option<P>>',
+    );
     await type(POINT, '{"s":"x"}');
     expect(errorOf(POINT)).toBe('Missing field "n" in P');
 
     await mount(false, 'no-abi');
     await type(POINT, '{"s":"x"}');
-    expect(errorOf(POINT)).toBeNull();
+    expect(errorOf(POINT)).toBe('Could not encode this value as P');
     await type(MAYBE, '{"s":"x"}');
+    expect(errorOf(MAYBE)).toBe('Could not encode this value as Option<P>');
+  });
+});
+
+describe('Smart Contract argument that is a list, an address or a mistyped field', () => {
+  const TYPES: Record<string, ABIType> = {
+    P: {
+      type: 'struct',
+      fields: [
+        { name: 'n', type: 'u32' },
+        { name: 's', type: 'ManagedBuffer' },
+      ],
+    },
+    F: {
+      type: 'struct',
+      fields: [
+        { name: 'flag', type: 'bool' },
+        { name: 's', type: 'ManagedBuffer' },
+      ],
+    },
+  };
+  const RULE_ARGS: Args = {
+    numbers: { type: 'array', raw_type: 'List<u64>', required: false },
+    maybe: { type: 'array', raw_type: 'Option<List<u64>>', required: false },
+    points: { type: 'array', raw_type: 'List<P>', required: false },
+    vecs: { type: 'array', raw_type: 'List<Vec<u8>>', required: false },
+    options: {
+      type: 'array',
+      raw_type: 'List<Option<bytes>>',
+      required: false,
+    },
+    owner: { type: 'string', raw_type: 'Address', required: false },
+    heir: { type: 'string', raw_type: 'Option<Address>', required: false },
+    flags: { type: 'struct', raw_type: 'F', required: false },
+  };
+  const [NUMBERS, MAYBE, POINTS, VECS, OPTIONS, OWNER, HEIR, FLAGS] = [
+    0, 1, 2, 3, 4, 5, 6, 7,
+  ].map(index => `arguments[${index}].value`);
+  const LIST_ERROR = 'Enter the list as JSON, for example [1, 2]';
+  const UNSUPPORTED = 'This argument type cannot be sent from this form yet';
+  const ADDRESS_ERROR = 'Enter a valid Klever address';
+  const ZERO_ADDRESS =
+    'klv1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqpgm89z';
+
+  const mount = async (hasAbi = true, key = 'rules') => {
+    await act(async () => {
+      root.render(
+        <Harness key={key} args={RULE_ARGS} types={TYPES} hasAbi={hasAbi} />,
+      );
+    });
+  };
+
+  beforeEach(() => mount());
+
+  const sent = (index: number) => {
+    const argument = mockSubmit.mock.calls[0][0].arguments[index];
+    return parseArgument(
+      argument.value,
+      argument.raw_type,
+      { types: TYPES },
+      argument.type,
+    );
+  };
+
+  // Without the rule each of these went out as an empty argument.
+  it.each([
+    ['numbers with commas', NUMBERS, '1,2,3'],
+    ['one number', NUMBERS, '5'],
+    ['a list that is not closed', NUMBERS, '[1,2'],
+    ['one number in an optional list', MAYBE, '5'],
+    ['one struct in a list of structs', POINTS, '{"n":1,"s":"x"}'],
+  ])('refuses %s and submits nothing', async (_label, name, value) => {
+    await type(name, value);
+    expect(errorOf(name)).toBe(LIST_ERROR);
+
+    await submit();
+    expect(mockSubmit).not.toHaveBeenCalled();
+    expect(errorOf(name)).toBe(LIST_ERROR);
+  });
+
+  it('submits a JSON list, an empty list and an untouched optional list', async () => {
+    await type(NUMBERS, '5');
+    expect(errorOf(NUMBERS)).toBe(LIST_ERROR);
+    await type(NUMBERS, '[1,2]');
+    await type(POINTS, '[]');
+    [NUMBERS, MAYBE, POINTS].forEach(name => expect(errorOf(name)).toBeNull());
+    await submit();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+
+    expect(sent(0)).toBe('0000000200000000000000010000000000000002');
+    expect(sent(1)).toBe('');
+    expect(sent(2)).toBe('');
+  });
+
+  it('submits an explicit empty list under an Option as a value', async () => {
+    await type(MAYBE, '[]');
     expect(errorOf(MAYBE)).toBeNull();
+    await submit();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+
+    expect(sent(1)).toBe('0100000000');
+  });
+
+  // Each of these passed every rule and went out as a count without items.
+  it.each([
+    ['a list of Vec', VECS, '["6869"]'],
+    ['a list of Option', OPTIONS, '["6869"]'],
+  ])('refuses %s and submits nothing', async (_label, name, value) => {
+    await type(name, value);
+    expect(errorOf(name)).toBe(UNSUPPORTED);
+
+    await submit();
+    expect(mockSubmit).not.toHaveBeenCalled();
+
+    await type(name, '');
+    expect(errorOf(name)).toBeNull();
+  });
+
+  it.each([
+    ['an address', OWNER, 5],
+    ['an optional address', HEIR, 6],
+  ])(
+    'refuses %s that is not one and submits a real one',
+    async (_label, name, index) => {
+      await type(name, 'klv1xyz');
+      expect(errorOf(name)).toBe(ADDRESS_ERROR);
+      await submit();
+      expect(mockSubmit).not.toHaveBeenCalled();
+
+      await type(name, '');
+      expect(errorOf(name)).toBeNull();
+      await type(name, ZERO_ADDRESS);
+      expect(errorOf(name)).toBeNull();
+      await submit();
+      expect(mockSubmit).toHaveBeenCalledTimes(1);
+      expect(sent(index)).toBe(`${index === 6 ? '01' : ''}${'0'.repeat(64)}`);
+    },
+  );
+
+  it('holds an address to its rule while no ABI is loaded', async () => {
+    await mount(false, 'no-abi');
+    await type(OWNER, 'klv1xyz');
+    expect(errorOf(OWNER)).toBe(ADDRESS_ERROR);
+    await type(OWNER, ZERO_ADDRESS);
+    expect(errorOf(OWNER)).toBeNull();
+  });
+
+  it('refuses a struct field of the wrong JSON type and submits the right one', async () => {
+    await type(FLAGS, '{"flag":"false","s":"x"}');
+    expect(errorOf(FLAGS)).toBe('Field "flag" in F must be true or false');
+    await submit();
+    expect(mockSubmit).not.toHaveBeenCalled();
+
+    await type(FLAGS, '{"flag":false,"s":{"x":1}}');
+    expect(errorOf(FLAGS)).toBe('Field "s" in F must be text in quotes');
+
+    await type(FLAGS, '{"flag":false,"s":"x"}');
+    expect(errorOf(FLAGS)).toBeNull();
+    await submit();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+    expect(sent(7)).toBe('000000000178');
+  });
+});
+
+describe('Smart Contract argument of an input type the section does not draw', () => {
+  const LINK_ARGS: Args = {
+    secret: { type: 'hidden', raw_type: 'u64', required: false },
+    pass: { type: 'password', raw_type: 'ManagedBuffer', required: false },
+    note: { type: 'string', raw_type: 'ManagedBuffer', required: false },
+  };
+  const [SECRET, PASS, NOTE_TEXT] = [0, 1, 2].map(
+    index => `arguments[${index}].value`,
+  );
+
+  beforeEach(async () => {
+    await act(async () => {
+      root.render(<Harness key="link" args={LINK_ARGS} hasAbi={false} />);
+    });
+  });
+
+  it('draws it as a visible text argument with its label', () => {
+    expect(field(SECRET).getAttribute('type')).toBe('text');
+    // Drawn by its raw type, as any other ManagedBuffer.
+    expect(field(PASS).getAttribute('type')).toBe('string');
+    expect(textOf(SECRET)).toContain('secret');
+    expect(textOf(PASS)).toContain('pass');
+  });
+
+  it('keeps a known input type as it is', () => {
+    expect(field(NOTE_TEXT).getAttribute('type')).toBe('string');
+    expect(textOf(NOTE_TEXT)).toContain('note');
+  });
+
+  it('submits what is typed in it, encoded by its own type', async () => {
+    await type(SECRET, '7');
+    await type(NOTE_TEXT, 'hi');
+    await submit();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+
+    const sent = mockSubmit.mock.calls[0][0].arguments;
+    expect(sent[0].value).toBe('7');
+    expect(parseArgument(sent[0].value, sent[0].raw_type, null)).toBe('07');
+    expect(parseArgument(sent[2].value, sent[2].raw_type, null)).toBe('6869');
+  });
+});
+
+describe('Smart Contract argument that is an integer', () => {
+  const INT_ARGS: Args = {
+    small: { type: 'number', raw_type: 'i8', required: false },
+    wide: { type: 'number', raw_type: 'Option<i64>', required: false },
+    count: { type: 'number', raw_type: 'u8', required: false },
+    big: { type: 'number', raw_type: 'BigInt', required: false },
+  };
+  const [SMALL, WIDE, COUNT, BIG] = [0, 1, 2, 3].map(
+    index => `arguments[${index}].value`,
+  );
+
+  beforeEach(async () => {
+    await act(async () => {
+      root.render(<Harness key="ints" args={INT_ARGS} hasAbi={false} />);
+    });
+  });
+
+  const sent = (index: number) => {
+    const argument = mockSubmit.mock.calls[0][0].arguments[index];
+    return parseArgument(
+      argument.value,
+      argument.raw_type,
+      null,
+      argument.type,
+    );
+  };
+
+  it('takes a negative value in a signed type and submits it as typed', async () => {
+    await type(SMALL, '-5');
+    await type(WIDE, '-1');
+    expect(errorOf(SMALL)).toBeNull();
+    expect(errorOf(WIDE)).toBeNull();
+    await submit();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+    expect(sent(0)).toBe('fb');
+    expect(sent(1)).toBe('01ffffffffffffffff');
+  });
+
+  it('still refuses a negative value in an unsigned type', async () => {
+    await type(COUNT, '-5');
+    expect(errorOf(COUNT)).toBe('Minimum value is 0');
+    await submit();
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'a value above the range of an i8',
+      SMALL,
+      '200',
+      'This value must be a whole number from -128 to 127 (i8)',
+    ],
+    [
+      'a value below the range of an i8',
+      SMALL,
+      '-200',
+      'Minimum value is -128',
+    ],
+    [
+      'a value above the range of a u8',
+      COUNT,
+      '300',
+      'This value must be a whole number from 0 to 255 (u8)',
+    ],
+    [
+      'a fraction',
+      COUNT,
+      '1.5',
+      'This value must be a whole number from 0 to 255 (u8)',
+    ],
+    [
+      'a negative BigInt',
+      BIG,
+      '-5',
+      'This value cannot be negative, a negative BigInt is not supported yet',
+    ],
+  ])('refuses %s and submits nothing', async (_label, name, value, message) => {
+    await type(name, value);
+    expect(errorOf(name)).toBe(message);
+    await submit();
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('submits a value inside its range and leaves an empty one out', async () => {
+    await type(COUNT, '255');
+    await type(BIG, '12');
+    await submit();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+    expect(sent(2)).toBe('ff');
+    expect(sent(3)).toBe('0c');
+    expect(sent(0)).toBe('');
+    expect(sent(1)).toBe('');
+  });
+});
+
+describe('Smart Contract argument the encoder does not take', () => {
+  const ODD_ARGS: Args = {
+    many: { type: 'array', raw_type: 'List', required: false },
+    note: { type: 'string', raw_type: 'ManagedBuffer', required: false },
+  };
+  const [MANY, TEXT] = [0, 1].map(index => `arguments[${index}].value`);
+
+  beforeEach(async () => {
+    await act(async () => {
+      root.render(<Harness key="odd" args={ODD_ARGS} hasAbi={false} />);
+    });
+  });
+
+  it('refuses a value that would go out as an empty argument', async () => {
+    await type(MANY, '[1]');
+    expect(errorOf(MANY)).toBe('Could not encode this value as List');
+    await submit();
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('submits a text and leaves an untouched argument alone', async () => {
+    await type(TEXT, 'hi');
+    expect(errorOf(MANY)).toBeNull();
+    await submit();
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+    const sent = mockSubmit.mock.calls[0][0].arguments;
+    expect(parseArgument(sent[1].value, sent[1].raw_type, null)).toBe('6869');
+  });
+});
+
+describe('Smart Contract arguments when the function or the ABI changes', () => {
+  const VARIADIC: Args = {
+    ids: { type: 'variadic', raw_type: 'variadic<u64>', required: false },
+  };
+  const PLAIN: Args = {
+    amount: { type: 'number', raw_type: 'u64', required: false },
+  };
+
+  const Switch = ({
+    args,
+    hasAbi = true,
+    defaults,
+  }: {
+    args?: Args;
+    hasAbi?: boolean;
+    defaults?: Record<string, unknown>;
+  }) => {
+    const methods = useForm({ mode: 'all', defaultValues: defaults });
+    return (
+      <ThemeProvider theme={theme}>
+        <FormProvider {...methods}>
+          <form onSubmit={methods.handleSubmit(mockSubmit)}>
+            <ArgumentsSection
+              arguments={args}
+              handleInputChange={() => undefined}
+              hasAbi={hasAbi}
+            />
+          </form>
+        </FormProvider>
+      </ThemeProvider>
+    );
+  };
+  const show = (
+    args?: Args,
+    hasAbi = true,
+    defaults?: Record<string, unknown>,
+  ) =>
+    act(async () => {
+      root.render(<Switch args={args} hasAbi={hasAbi} defaults={defaults} />);
+    });
+  const addButton = () =>
+    Array.from(host.querySelectorAll('button')).find(
+      button => button.textContent === 'Add Argument',
+    );
+  const rows = () => host.querySelectorAll('input[name^="arguments["]').length;
+  const submitted = () =>
+    (mockSubmit.mock.calls[0][0].arguments ?? []).map(
+      (argument: { raw_type: string }) => argument.raw_type,
+    );
+
+  it('drops the Add Argument button and its rows with the variadic function', async () => {
+    await show(VARIADIC);
+    expect(addButton()).toBeDefined();
+    await act(async () => addButton()!.click());
+    expect(rows()).toBe(2);
+
+    await show(PLAIN);
+    expect(addButton()).toBeUndefined();
+    expect(rows()).toBe(1);
+    await submit();
+    expect(submitted()).toEqual(['u64']);
+  });
+
+  it('keeps the button while the function is variadic', async () => {
+    await show(VARIADIC);
+    await show({ ...VARIADIC });
+    expect(addButton()).toBeDefined();
+    await act(async () => addButton()!.click());
+    await submit();
+    expect(submitted()).toEqual(['variadic<u64>', 'variadic<u64>']);
+  });
+
+  it('removes the rows of a function when its ABI goes', async () => {
+    await show(PLAIN);
+    await type('arguments[0].value', '5');
+    await show(undefined, false);
+    expect(rows()).toBe(0);
+    await submit();
+    expect(submitted()).toEqual([]);
+  });
+
+  it('keeps the rows of a shared link while there is no ABI', async () => {
+    const defaults = {
+      arguments: [{ type: 'number', raw_type: 'u64', value: 5 }],
+    };
+    await show(undefined, false, defaults);
+    await show(undefined, false, defaults);
+    expect(rows()).toBe(1);
+    await submit();
+    expect(submitted()).toEqual(['u64']);
   });
 });

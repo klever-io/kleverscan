@@ -1,11 +1,26 @@
 import type { ABIType } from '@/types/contracts';
 import { encodeByType, getJSType } from '@klever/connect-contracts';
 import type { ContractABI } from '@klever/connect-contracts';
-import { nestedBytesType, withBytes } from './bytesArgument';
+import {
+  hasValidNestedBytes,
+  isBytesType,
+  nestedBytesType,
+  withBytes,
+} from './bytesArgument';
+import {
+  integerProblem,
+  isIntegerType,
+  longJsonNumber,
+  longNumberError,
+} from './integerArgument';
+import { isVariadicArgument } from './scalarArgument';
 
 type Types = Record<string, ABIType>;
 
 export const STRUCT_ERROR = 'Enter the struct as JSON, for example {"name": 1}';
+export const LIST_ERROR = 'Enter the list as JSON, for example [1, 2]';
+export const UNSUPPORTED_ERROR =
+  'This argument type cannot be sent from this form yet';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -21,6 +36,72 @@ export const structArgumentName = (
   return getJSType(name) === name && types?.[name]?.type === 'struct'
     ? name
     : undefined;
+};
+
+// The enum an argument is read as: its own type or the one under one Option<.
+export const enumArgumentName = (
+  rawType?: unknown,
+  types?: Types,
+): string | undefined => {
+  if (typeof rawType !== 'string') return undefined;
+  const name = rawType.match(/^Option<(.*)>$/)?.[1] ?? rawType;
+  return getJSType(name) === name && types?.[name]?.type === 'enum'
+    ? name
+    : undefined;
+};
+
+// A number that is the discriminant of no variant goes out as it is. A name
+// is left to the encoder, an enum without numbers has nothing to check.
+export const enumProblem = (
+  value: unknown,
+  name: string,
+  enumType?: ABIType,
+  subject = 'This value',
+): string | undefined => {
+  const variants: unknown = enumType?.variants;
+  if (!Array.isArray(variants)) return undefined;
+  const numbers = variants
+    .map(variant => variant?.discriminant)
+    .filter(discriminant => typeof discriminant === 'number');
+  const isNumeric =
+    typeof value === 'number' ||
+    (typeof value === 'string' && value.trim() !== '' && !isNaN(Number(value)));
+  if (!isNumeric || numbers.length === 0) return undefined;
+  return numbers.includes(Number(value))
+    ? undefined
+    : `${subject} is not a variant of ${name}`;
+};
+
+export const validateEnumArgument = (
+  value: unknown,
+  rawType?: unknown,
+  types?: Types,
+): true | string => {
+  const name = enumArgumentName(rawType, types);
+  if (!name) return true;
+  return enumProblem(value, name, types?.[name]) ?? true;
+};
+
+// A variadic or a multi argument holding anything: not sent from here yet.
+export const validateVariadicArgument = (
+  value: unknown,
+  rawType?: unknown,
+  jsType?: string,
+): true | string => {
+  if (!isVariadicArgument(rawType, jsType)) return true;
+  const empty =
+    value === '' ||
+    value === undefined ||
+    value === null ||
+    (Array.isArray(value) && value.length === 0);
+  return empty || UNSUPPORTED_ERROR;
+};
+
+// The item type of a list as its ABI writes it, also under one Option<.
+export const listItemType = (rawType?: string): string | undefined => {
+  if (typeof rawType !== 'string') return undefined;
+  const list = rawType.match(/^Option<(.*)>$/i)?.[1] ?? rawType;
+  return list.match(/^List<(.*)>$/i)?.[1];
 };
 
 // The struct parseArgument encodes item by item: it reads the item type of
@@ -164,6 +245,71 @@ const encodes = (value: unknown, type: string, types?: Types): boolean => {
   }
 };
 
+const TEXT_TYPES = [
+  'Address',
+  'TokenIdentifier',
+  'KdaTokenType',
+  'String',
+  '&str',
+  'ManagedBuffer',
+];
+
+// The encoder sends any text as true and an object as "[object Object]".
+// Types in the order the encoder reads them; bytes have their own rule.
+const findMistyped = (
+  value: unknown,
+  type: unknown,
+  types: Types | undefined,
+  subject: string,
+): string | undefined => {
+  if (typeof type !== 'string' || isBytesType(type)) return undefined;
+  if (isIntegerType(type)) return integerProblem(value, type, subject, true);
+  if (type === 'bool' || type === 'boolean') {
+    // The numbers 0 and 1 go out as false and true, as at top level.
+    return typeof value === 'boolean' || value === 0 || value === 1
+      ? undefined
+      : `${subject} must be true or false`;
+  }
+  if (TEXT_TYPES.includes(type) || type.startsWith('utf-8 string')) {
+    return typeof value === 'string'
+      ? undefined
+      : `${subject} must be text in quotes`;
+  }
+  const known = types?.[type];
+  if (known) {
+    if (known.type === 'enum') return enumProblem(value, type, known, subject);
+    const fields: unknown = known.fields;
+    if (known.type !== 'struct' || !Array.isArray(fields) || !isRecord(value)) {
+      return undefined;
+    }
+    for (const field of fields) {
+      if (typeof field?.name !== 'string') continue;
+      const problem = findMistyped(
+        value[field.name],
+        field?.type,
+        types,
+        `Field "${field.name}" in ${type}`,
+      );
+      if (problem) return problem;
+    }
+    return undefined;
+  }
+  if (type.startsWith('Option<')) {
+    return value === null || value === undefined
+      ? undefined
+      : findMistyped(value, type.slice(7, -1), types, subject);
+  }
+  if (type.startsWith('List<') || type.startsWith('Vec<')) {
+    if (!Array.isArray(value)) return undefined;
+    const inner = type.slice(type.indexOf('<') + 1, -1);
+    for (const item of value) {
+      const problem = findMistyped(item, inner, types, subject);
+      if (problem) return problem;
+    }
+  }
+  return undefined;
+};
+
 // The fields as parseArgument encodes them, one by one, without its catch.
 // The value comes with its bytes converted.
 const findUnencodable = (
@@ -184,6 +330,13 @@ const findUnencodable = (
     if (isNull || !encodes(fieldValue, type, types)) {
       return `Could not encode field "${fieldName}" in ${where}`;
     }
+    const mistyped = findMistyped(
+      fieldValue,
+      type,
+      types,
+      `Field "${fieldName}" in ${where}`,
+    );
+    if (mistyped) return mistyped;
   }
   return undefined;
 };
@@ -222,7 +375,9 @@ export const validateStructArgument = (
     } catch {
       return STRUCT_ERROR;
     }
-    return isRecord(value) ? validateStruct(value, type, types) : STRUCT_ERROR;
+    if (!isRecord(value)) return STRUCT_ERROR;
+    const long = longJsonNumber(text);
+    return long ? longNumberError(long) : validateStruct(value, type, types);
   } catch {
     return true;
   }
@@ -255,6 +410,55 @@ export const validateStructListArgument = (
       if (isEncodable(name, types) && !encodes(item, name, types)) {
         return `Could not encode ${where}`;
       }
+    }
+    return true;
+  } catch {
+    return true;
+  }
+};
+
+// The text of a list: a JSON list of a type parseArgument encodes item by
+// item. A list of structs and bytes that are not hex have their own rules.
+export const validateListArgument = (
+  text: unknown,
+  rawType?: string,
+  types?: Types,
+  jsType?: string,
+): true | string => {
+  if (typeof rawType !== 'string' || typeof text !== 'string') return true;
+  if (text === '' || (jsType || getJSType(rawType)) !== 'array') return true;
+  const inner = listItemType(rawType);
+  // An item that is a list, a Vec or an Option went out as a bare count.
+  if (inner === undefined || inner.includes('<')) return UNSUPPORTED_ERROR;
+  let list: unknown;
+  try {
+    list = JSON.parse(text);
+  } catch {
+    return LIST_ERROR;
+  }
+  if (!Array.isArray(list)) return LIST_ERROR;
+  const long = longJsonNumber(text);
+  if (long) return longNumberError(long);
+  try {
+    if (structListName(rawType, types, jsType)) return true;
+    const bytesType = nestedBytesType(rawType, types, 'array');
+    if (bytesType && !hasValidNestedBytes(list, bytesType, types)) return true;
+    const items = bytesType ? withBytes(list, bytesType, types) : list;
+    for (let index = 0; index < items.length; index++) {
+      const item: unknown = items[index];
+      const unencodable =
+        item === null ||
+        (isEncodable(inner, types) && !encodes(item, inner, types));
+      if (unencodable) {
+        return `Could not encode item ${index + 1} of ${rawType}`;
+      }
+      const mistyped = findMistyped(
+        item,
+        inner,
+        types,
+        `Item ${index + 1} of ${rawType}`,
+      );
+      if (mistyped) return mistyped;
     }
     return true;
   } catch {

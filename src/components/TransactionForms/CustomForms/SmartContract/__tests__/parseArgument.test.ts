@@ -58,7 +58,7 @@ jest.mock('@/utils/hooks', () => ({
 jest.mock('@/utils/networkFunctions', () => ({
   getNetwork: jest.fn(() => 'mainnet'),
 }));
-import { parseArgument } from '../index';
+import { argumentFails, parseArgument } from '../index';
 import type { ABIMap } from '../index';
 import { nestedBytesType, validateNestedBytes } from '../bytesArgument';
 
@@ -173,6 +173,95 @@ describe('parseArgument', () => {
     expect(parseArgument(0, 'MyEnum', abi, 'MyEnum')).toBe('00');
   });
 
+  it('reads the text of a bool instead of sending any text as true', () => {
+    expect(parseArgument('true', 'bool', null)).toBe('01');
+    expect(parseArgument(' TRUE ', 'bool', null)).toBe('01');
+    expect(parseArgument('1', 'bool', null)).toBe('01');
+    expect(parseArgument('false', 'bool', null)).toBe('00');
+    expect(parseArgument('False', 'bool', null)).toBe('00');
+    expect(parseArgument('0', 'bool', null)).toBe('00');
+    expect(parseArgument('false', 'Option<bool>', null)).toBe('0100');
+    expect(parseArgument('false', 'Option<Option<bool>>', null)).toBe('010100');
+    expect(parseArgument('yes', 'bool', null)).toBe('');
+    expect(argumentFails('yes', 'bool', null)).toBe(true);
+    expect(argumentFails('false', 'bool', null)).toBe(false);
+  });
+
+  it('keeps the value a checkbox gives for a bool', () => {
+    expect(parseArgument(true, 'bool', null, 'checkbox')).toBe('01');
+    expect(parseArgument(false, 'bool', null, 'checkbox')).toBe('00');
+    expect(parseArgument(false, 'Option<bool>', null, 'checkbox')).toBe('0100');
+    expect(argumentFails(false, 'bool', null, 'checkbox')).toBe(false);
+  });
+
+  it('sends an enum by its variant name and under the type the form gives', () => {
+    const abi = {
+      types: {
+        Mode: {
+          type: 'enum',
+          variants: [
+            { name: 'Off', discriminant: 0, fields: [] },
+            { name: 'On', discriminant: 1, fields: [] },
+          ],
+        },
+      },
+    } as ABIMap;
+
+    expect(parseArgument('On', 'Mode', abi)).toBe('01');
+    expect(parseArgument('Off', 'Mode', abi)).toBe('00');
+    expect(parseArgument('1', 'Mode', abi)).toBe('01');
+    expect(parseArgument(1, 'Mode', abi, 'enum')).toBe('01');
+    expect(parseArgument(0, 'Mode', abi, 'enum')).toBe('00');
+    // A dropdown nobody chose from is no value, not the first variant.
+    expect(parseArgument('', 'Mode', abi, 'enum')).toBe('');
+    expect(parseArgument('', 'Mode', abi)).toBe('');
+    expect(parseArgument('Maybe', 'Mode', abi)).toBe('');
+    expect(argumentFails('Maybe', 'Mode', abi)).toBe(true);
+    expect(argumentFails('On', 'Mode', abi)).toBe(false);
+  });
+
+  it('sends an explicit empty list under an Option as a value', () => {
+    const abi = emptyAbi as ABIMap;
+    expect(parseArgument('[]', 'Option<List<u64>>', abi, 'array')).toBe(
+      '0100000000',
+    );
+    expect(parseArgument('[7]', 'Option<List<u64>>', abi, 'array')).toBe(
+      '01000000010000000000000007',
+    );
+    expect(parseArgument('[]', 'List<u64>', abi, 'array')).toBe('');
+    expect(argumentFails('[]', 'List<u64>', abi, 'array')).toBe(false);
+  });
+
+  it('tells a value that was left out from one that encodes to nothing', () => {
+    const abi = emptyAbi as ABIMap;
+    [
+      ['abc', 'u64'],
+      ['1.5', 'u64'],
+      ['-1', 'u64'],
+      ['300', 'u8'],
+      ['-5', 'BigUint'],
+      ['klv1xyz', 'Address'],
+      ['{"n":1}', 'Unknown'],
+      ['1,2', 'List<u64>'],
+    ].forEach(([value, type]) => {
+      expect(parseArgument(value, type, abi)).toBe('');
+      expect(argumentFails(value, type, abi)).toBe(true);
+    });
+    expect(argumentFails('["a",1]', 'List<u64>', abi)).toBe(true);
+
+    [
+      ['5', 'u64'],
+      ['0x', 'bytes'],
+      ['', 'ManagedBuffer'],
+      ['[]', 'List<u64>'],
+      ['[1,2]', 'List<u64>'],
+    ].forEach(([value, type]) =>
+      expect(argumentFails(value, type, abi)).toBe(false),
+    );
+    expect(argumentFails(NaN, 'u64', abi, 'number')).toBe(false);
+    expect(argumentFails(undefined, 'u64', abi)).toBe(false);
+  });
+
   it('preserves zero values and empty string encodings', () => {
     expect(parseArgument(0, 'u64', null)).toBe('00');
     expect(parseArgument('', 'TokenIdentifier', null)).toBe('');
@@ -206,10 +295,10 @@ describe('parseArgument', () => {
       },
     );
 
-    it('reads an empty value and a bare prefix as zero bytes', () => {
+    it('reads an empty value and a bare prefix as zero bytes, a blank Option as no value', () => {
       expect(parseArgument('', 'bytes', null)).toBe('');
       expect(parseArgument('0x', 'bytes', null)).toBe('');
-      expect(parseArgument('', 'Option<bytes>', null)).toBe('0100000000');
+      expect(parseArgument('', 'Option<bytes>', null)).toBe('');
       expect(parseArgument('0x', 'Option<bytes>', null)).toBe('0100000000');
     });
 
@@ -442,22 +531,42 @@ describe('parseArgument', () => {
       );
     });
 
-    // Not encodable from the form for any inner type: left as they were.
+    // Not encodable from the form for any inner type: a variadic is refused,
+    // the others are left as they were.
     it.each([
-      ['variadic<bytes>', 'variadic', '["6869"]', '00000001d5'],
-      ['variadic<bytes>', 'variadic', '["hello"]', '0000000100'],
+      ['variadic<bytes>', 'variadic', '["6869"]', ''],
+      ['variadic<bytes>', 'variadic', '["hello"]', ''],
       ['multi<bytes,u32>', 'variadic', '["6869",1]', ''],
       ['tuple<bytes,u32>', 'array', '["6869",1]', '00000002'],
       ['array2<bytes>', undefined, '["6869","6869"]', ''],
-      ['List<List<bytes>>', 'array', '[["6869"]]', '00000001'],
-      ['List<Option<bytes>>', 'array', '["6869"]', '00000001'],
-      ['List<Vec<u8>>', 'array', '["6869"]', '00000001'],
       ['Vec<bytes>', 'Vec', '["6869"]', ''],
       ['Vec<bytes>', undefined, '["6869"]', ''],
       ['S', undefined, '{"b":"6869","n":1}', ''],
     ])('leaves %s (%s) holding %s as it was', (type, jsType, text, old) => {
       expect(parseArgument(text, type, abi, jsType)).toBe(old);
       expect(nestedBytesType(type, types, jsType)).toBeUndefined();
+    });
+
+    // Refused by the form and the write tab: no count without its items.
+    it.each([
+      ['List<List<bytes>>', '[["6869"]]'],
+      ['List<Option<bytes>>', '["6869"]'],
+      ['List<Vec<u8>>', '["6869"]'],
+      ['Option<List<List<u64>>>', '[[1]]'],
+      ['List<List<bytes>>', '[[[104,105]]]'],
+      ['List<List<u32>>', '[[1,2],[3]]'],
+      ['List<tuple<bytes>>', '[["6869"]]'],
+    ])('encodes nothing of %s holding %s', (type, text) => {
+      expect(parseArgument(text, type, abi, 'array')).toBe('');
+      expect(argumentFails(text, type, abi, 'array')).toBe(true);
+      expect(nestedBytesType(type, types, 'array')).toBeUndefined();
+    });
+
+    it('still encodes a flat list item by item', () => {
+      expect(parseArgument('[1,2]', 'List<u64>', abi, 'array')).toBe(
+        '0000000200000000000000010000000000000002',
+      );
+      expect(argumentFails('[1,2]', 'List<u64>', abi, 'array')).toBe(false);
     });
 
     // What the code before the bytes conversion made of these: a tuple and
@@ -497,12 +606,9 @@ describe('parseArgument', () => {
       ['array2<u8>', 'array2', '[1,2]', ''],
       ['array2<u32>', 'array2', '[1,2]', ''],
       ['array2<bytes>', 'array2', '["6869","6869"]', ''],
-      ['variadic<bytes>', 'variadic', '["6869","6869"]', '0000000100'],
+      ['variadic<bytes>', 'variadic', '["6869","6869"]', ''],
       ['variadic<u32>', 'variadic', '[1,2]', ''],
       ['multi<bytes,bytes>', 'variadic', '["6869","6869"]', ''],
-      ['List<List<bytes>>', 'array', '[[[104,105]]]', '00000001'],
-      ['List<List<u32>>', 'array', '[[1,2],[3]]', '00000002'],
-      ['List<tuple<bytes>>', 'array', '[["6869"]]', '00000001'],
     ])('keeps %s (%s) holding %s out of scope', (type, jsType, text, old) => {
       expect(parseArgument(text, type, abi, jsType)).toBe(old);
       expect(nestedBytesType(type, types, jsType)).toBeUndefined();
@@ -742,5 +848,100 @@ describe('parseArgument', () => {
     expect(getJSType('bool')).toBe('checkbox');
     expect(getJSType('List<u64>')).toBe('array');
     expect(getJSType('Option<Address>')).toBe('string');
+  });
+});
+
+describe('a blank value under an Option', () => {
+  it.each([
+    'Option<bytes>',
+    'Option<String>',
+    'Option<ManagedBuffer>',
+    'Option<TokenIdentifier>',
+    'Option<u64>',
+  ])('sends a blank %s as no value', type => {
+    expect(parseArgument('', type, null)).toBe('');
+    expect(argumentFails('', type, null)).toBe(false);
+  });
+
+  it('keeps a typed value and the explicit empty bytes as a value', () => {
+    expect(parseArgument('0x', 'Option<bytes>', null)).toBe('0100000000');
+    expect(parseArgument('hi', 'Option<String>', null)).toBe('01000000026869');
+    expect(parseArgument(' ', 'Option<ManagedBuffer>', null)).toBe(
+      '010000000120',
+    );
+    expect(parseArgument(0, 'Option<u64>', null, 'number')).toBe(
+      '010000000000000000',
+    );
+  });
+});
+
+describe('an integer argument', () => {
+  it.each([
+    ['i8', '200'],
+    ['i8', '-200'],
+    ['i16', '40000'],
+    ['i32', '-2147483649'],
+    ['i64', '9223372036854775808'],
+    ['Option<i8>', '200'],
+    ['Option<u8>', '300'],
+    ['Option<u8>', '1.5'],
+    ['Option<u16>', '-1'],
+    ['Option<BigUint>', '-5'],
+    ['Option<BigInt>', '-5'],
+    ['u8', '0x10'],
+    ['u32', '1e3'],
+  ])(
+    'refuses %s holding %s instead of sending another value',
+    (type, value) => {
+      expect(argumentFails(value, type, null)).toBe(true);
+      expect(parseArgument(value, type, null)).toBe('');
+    },
+  );
+
+  it.each([
+    ['i8', '-5', 'fb'],
+    ['i8', -128, '80'],
+    ['i8', '127', '7f'],
+    ['u8', '255', 'ff'],
+    ['u32', ' 7 ', '07'],
+    ['u64', '18446744073709551615', 'ffffffffffffffff'],
+    ['i64', '-1', 'ffffffffffffffff'],
+    ['i64', '-9223372036854775808', '8000000000000000'],
+    ['Option<i8>', '-5', '01fb'],
+    ['Option<u64>', '7', '010000000000000007'],
+    ['BigUint', '0', '00'],
+    ['BigInt', '12', '0c'],
+  ])('sends %s holding %s as %s', (type, value, data) => {
+    expect(argumentFails(value, type, null)).toBe(false);
+    expect(parseArgument(value, type, null)).toBe(data);
+  });
+});
+
+describe('an enum under an Option', () => {
+  const abi = {
+    types: {
+      Mode: {
+        type: 'enum',
+        variants: [
+          { name: 'Off', discriminant: 0, fields: [] },
+          { name: 'On', discriminant: 1, fields: [] },
+        ],
+      },
+    },
+  } as ABIMap;
+
+  it('sends a chosen variant behind the 01 of a value', () => {
+    expect(parseArgument(1, 'Option<Mode>', abi, 'enum')).toBe('0101');
+    expect(parseArgument(0, 'Option<Mode>', abi, 'enum')).toBe('0100');
+    expect(parseArgument('On', 'Option<Mode>', abi)).toBe('0101');
+    expect(argumentFails(1, 'Option<Mode>', abi, 'enum')).toBe(false);
+  });
+
+  it('sends an untouched one as no value and refuses an unknown variant', () => {
+    expect(parseArgument('', 'Option<Mode>', abi, 'enum')).toBe('');
+    expect(argumentFails('', 'Option<Mode>', abi, 'enum')).toBe(false);
+    expect(parseArgument(undefined, 'Option<Mode>', abi, 'enum')).toBe('');
+    expect(parseArgument('Maybe', 'Option<Mode>', abi)).toBe('');
+    expect(argumentFails('Maybe', 'Option<Mode>', abi)).toBe(true);
   });
 });

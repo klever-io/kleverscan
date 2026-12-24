@@ -13,21 +13,44 @@ import { IContractProps } from '../index';
 import { smartContractTooltips as tooltip } from '../utils/tooltips';
 import { ArgumentsSection } from './ArgumentsSection';
 import { nestedBytesType, withBytes } from './bytesArgument';
+import { DUPLICATE_TOKEN_ERROR, hasDuplicateToken } from './callValue';
 import { CallValueSection } from './CallValueSection';
+import {
+  integerProblem,
+  isIntegerType,
+  longJsonNumber,
+} from './integerArgument';
 import { PropertiesSection } from './PropertiesSection';
-import { structArgumentName } from './structArgument';
+import {
+  boolValue,
+  drawnArgumentType,
+  isBoolArgument,
+  isVariadicArgument,
+  optionLeaf,
+} from './scalarArgument';
+import {
+  enumProblem,
+  listItemType,
+  structArgumentName,
+  validateVariadicArgument,
+} from './structArgument';
 
 const emptyABI = { types: {} } as ContractABI;
+
+// Set where a value, or a part of it, was left out instead of encoded.
+type Track = { failed: boolean };
 
 const encodeABIValue = (
   value: unknown,
   type: string,
   isNested = true,
   abi: ContractABI = emptyABI,
+  track?: Track,
 ): string => {
   try {
     return bytesToHex(encodeByType(value, type, abi, isNested));
   } catch {
+    if (track) track.failed = true;
     return '';
   }
 };
@@ -37,10 +60,11 @@ const encodeLengthPlusData = (
   innerType: string,
   isNested = true,
   abi: ContractABI = emptyABI,
+  track?: Track,
 ): string => {
   if (typeof value !== 'string') {
     const data = value
-      .map(v => encodeABIValue(v, innerType, true, abi))
+      .map(v => encodeABIValue(v, innerType, true, abi, track))
       .join('');
     if (!isNested) return data;
     const length = value.length.toString(16).padStart(8, '0');
@@ -96,6 +120,8 @@ export interface ABIFunctionArguments {
 }
 
 const BINARY_ERROR = 'Choose the contract binary, a .wasm file';
+const ABI_ERROR = 'Invalid ABI file';
+const DEFAULT_PROPERTIES = (0x506).toString(2);
 
 const INVOKE = 0;
 const DEPLOY = 1;
@@ -136,7 +162,7 @@ const parseAbiStructs = (abi: string): Record<string, ABIType> => {
   const parsedAbi: ABI = JSON.parse(abi);
 
   const result = {} as Record<string, ABIType>;
-  Object.keys(parsedAbi?.types).forEach(typeItem => {
+  Object.keys(parsedAbi?.types || {}).forEach(typeItem => {
     const struct = typeItem;
     const structFields = parsedAbi?.types[typeItem];
 
@@ -144,6 +170,31 @@ const parseAbiStructs = (abi: string): Record<string, ABIType> => {
   });
 
   return result;
+};
+
+// The input an argument is drawn with: an enum under one Option< as well, and
+// the token type as the text the encoder sends it as.
+const argumentInputType = (
+  rawType: string,
+  types: Record<string, ABIType>,
+): string => {
+  const type = getJSType(rawType);
+  const leaf = rawType.match(/^Option<(.*)>$/)?.[1] ?? rawType;
+  if (type === leaf && types[leaf]?.type === 'enum') return 'enum';
+  if (type !== rawType) return type;
+  if (rawType === 'KdaTokenType') return 'string';
+  return types[rawType]?.type || 'object';
+};
+
+// The kind a row is read, drawn and labelled as: from its raw type, never
+// from the `type` a link hands over. A raw type nothing knows is plain text.
+export const argumentKind = (
+  rawType: unknown,
+  types?: Record<string, ABIType>,
+): string => {
+  if (typeof rawType !== 'string' || rawType === '') return 'text';
+  const kind = argumentInputType(rawType, types ?? {});
+  return kind === 'object' ? 'text' : kind;
 };
 
 const parseConstructorInputs = (
@@ -155,10 +206,7 @@ const parseConstructorInputs = (
   return {
     arguments: inputs.reduce((acc, input) => {
       const isOptional = input.type.toLowerCase().startsWith('option');
-      let type = getJSType(input.type);
-      if (type === input.type) {
-        type = types[input.type]?.type || 'object';
-      }
+      const type = argumentInputType(input.type, types);
       acc[input.name] = { type, required: !isOptional, raw_type: input.type };
       return acc;
     }, {} as ABIFunctionArguments),
@@ -183,10 +231,7 @@ const parseAbiFunctions = (
     const funcName = endpoint.name;
     const inputs = endpoint.inputs.reduce((acc, input) => {
       const isOptional = input.type.startsWith('Option');
-      let type = getJSType(input.type);
-      if (type === input.type) {
-        type = types[input.type]?.type || 'object';
-      }
+      const type = argumentInputType(input.type, types);
       acc[input.name] = {
         type,
         required: !isOptional,
@@ -232,22 +277,48 @@ const getParsedArgumentsString = (
   args: Argument[] | undefined,
   abi: ABIMap | null,
 ): string => {
-  const parsedArgs = (args || []).map(value => {
-    return parseArgument(value.value, value.raw_type, abi, value.type);
-  });
+  // A variadic row adds no argument: with values it is refused, without
+  // them it is none, not an empty one.
+  const parsedArgs = (args || [])
+    .filter(value => !isVariadicArgument(value.raw_type))
+    .map(value => {
+      return parseArgument(
+        value.value,
+        value.raw_type,
+        abi,
+        drawnArgumentType(argumentKind(value.raw_type, abi?.types)),
+      );
+    });
 
   return parsedArgs.join('@');
 };
 
-export const parseArgument = (
+const encodeArgument = (
   value: any,
   raw_type: string,
   abi: ABIMap | null,
-  jsType?: string,
-) => {
+  jsType: string | undefined,
+  track: Track,
+): string => {
   let parsedValue = '';
+  const fail = () => {
+    track.failed = true;
+    return '';
+  };
+
+  // The encoder reads a variadic as one value of its item type.
+  if (isVariadicArgument(raw_type, jsType)) {
+    return validateVariadicArgument(value, raw_type, jsType) === true
+      ? ''
+      : fail();
+  }
+
+  // A link can hand over a raw type that is no text: nothing to encode by.
+  if (raw_type != null && typeof raw_type !== 'string') return fail();
 
   const required = !raw_type?.startsWith('Option');
+  // A blank under an Option is no value, never a value that is empty.
+  if (!required && value === '') return '';
   let type = jsType || getJSType(raw_type || '');
   if (type === 'struct') type = 'object';
   // An Option<Struct> is encoded as its struct, behind the 01 of a value.
@@ -256,8 +327,19 @@ export const parseArgument = (
     : undefined;
   if (optionStruct) type = 'object';
 
-  if (type === raw_type && abi?.types?.[raw_type]?.type === 'enum') {
-    raw_type = 'u64';
+  // An enum goes out as its number, under an Option< behind the 01 of a value.
+  const enumName = raw_type?.match(/^Option<(.*)>$/)?.[1] ?? raw_type;
+  const enumType = abi?.types?.[enumName];
+  if ((type === enumName || type === 'enum') && enumType?.type === 'enum') {
+    if (value === '') return '';
+    // The encoder reads a variant by its name as well: sent as its number.
+    const variant =
+      typeof value === 'string' && isNaN(Number(value))
+        ? enumType.variants?.find(({ name }) => name === value.trim())
+        : undefined;
+    if (variant?.discriminant !== undefined) value = variant.discriminant;
+    if (enumProblem(value, enumName, enumType)) return fail();
+    raw_type = required ? 'u64' : 'Option<u8>';
   }
 
   if (typeof value === 'number' && isNaN(value)) {
@@ -276,8 +358,10 @@ export const parseArgument = (
     try {
       argument = JSON.parse(value as string);
     } catch (error) {
-      return '';
+      return fail();
     }
+    // A long bare number has lost its digits by now.
+    if (longJsonNumber(value)) return fail();
     const structName = optionStruct ?? raw_type;
     const struct = abi.types?.[structName];
     // Under an Option only a JSON object is a value: the rest stays empty.
@@ -295,28 +379,33 @@ export const parseArgument = (
             objectType,
             true,
             contractABI,
+            track,
           );
           return parsedValue;
         },
       );
       parsedValue = structFields.join('');
+    } else {
+      track.failed = true;
     }
   } else if (type === 'array' && abi !== null) {
     let argument = [];
     try {
       argument = JSON.parse(value as string);
     } catch (error) {
-      return '';
+      return fail();
     }
 
-    if (!Array.isArray(argument) || argument?.length === 0) {
-      return '';
-    }
+    if (!Array.isArray(argument) || longJsonNumber(value)) return fail();
     const isOptional = raw_type.toLowerCase().startsWith('option');
+    // An empty list under an Option is a value, the Option left empty is not.
+    if (argument.length === 0 && !isOptional) return '';
     const nonOptionalType = isOptional
       ? (raw_type.match(/<(.*)>/) || [])[1]
       : raw_type;
-    const innerType = nonOptionalType.split('<')[1].split('>')[0];
+    const innerType = nonOptionalType?.split('<')[1]?.split('>')[0];
+    // An item that is a list, a Vec or an Option of its own is not read.
+    if (!innerType || listItemType(raw_type)?.includes('<')) return fail();
 
     // The type the form's rule reads: undefined for a tuple or an array.
     const bytesType = nestedBytesType(raw_type, abi.types, 'array');
@@ -325,28 +414,39 @@ export const parseArgument = (
       innerType,
       true,
       contractABI,
+      track,
     ) as string;
-  } else if (type === 'variadic' && abi !== null) {
-    let argument = [];
-    try {
-      argument = JSON.parse(value as string);
-    } catch (error) {
-      return '';
-    }
-
-    if (!Array.isArray(argument) || argument?.length === 0) {
-      return '';
-    }
-    parsedValue = encodeABIValue([argument], raw_type);
   } else {
     const valueType = required
       ? raw_type
       : (raw_type.match(/<(.*)>/) || [])[1] || raw_type;
+    let argument = withBytes(value, valueType);
+    if (isBoolArgument(valueType)) {
+      if (value === '') return '';
+      // The encoder sends any text as true, "false" and "0" as well.
+      const bool = boolValue(value);
+      if (bool === undefined) return fail();
+      argument = bool;
+    }
+    const integerType = optionLeaf(valueType);
+    if (isIntegerType(integerType)) {
+      if (value === '') return '';
+      // The encoder wraps and truncates a number its type cannot hold.
+      if (integerProblem(value, integerType, undefined, !required)) {
+        return fail();
+      }
+    }
     parsedValue = encodeABIValue(
-      withBytes(value, valueType),
+      argument,
       valueType,
       !required,
+      emptyABI,
+      track,
     );
+    // Only an empty text and zero bytes encode to nothing.
+    if (parsedValue === '' && !/^(0x)?$/i.test(String(value))) {
+      track.failed = true;
+    }
   }
 
   if (parsedValue === '') {
@@ -356,6 +456,25 @@ export const parseArgument = (
   if (!required) parsedValue = `01${parsedValue}`;
 
   return parsedValue;
+};
+
+export const parseArgument = (
+  value: any,
+  raw_type: string,
+  abi: ABIMap | null,
+  jsType?: string,
+) => encodeArgument(value, raw_type, abi, jsType, { failed: false });
+
+// Whether parseArgument left the value, or a part of it, out of what it gives.
+export const argumentFails = (
+  value: any,
+  raw_type: string,
+  abi: ABIMap | null,
+  jsType?: string,
+): boolean => {
+  const track = { failed: false };
+  encodeArgument(value, raw_type, abi, jsType, track);
+  return track.failed;
 };
 
 const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
@@ -371,9 +490,9 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
   const [fileData, setFileData] = React.useState<string>('');
   const [binaryError, setBinaryError] = React.useState(false);
   const [abi, setAbi] = React.useState<ABIMap | null>(null);
-  const [propertiesString, setPropertiesString] = React.useState<string>(
-    (0x506).toString(2),
-  );
+  const [abiName, setAbiName] = React.useState('');
+  const [propertiesString, setPropertiesString] =
+    React.useState<string>(DEFAULT_PROPERTIES);
   const network = getNetwork();
 
   const scType = operationOf(watch('scType'));
@@ -392,6 +511,12 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
     const binary = scType === DEPLOY || scType === UPGRADE ? fileData : '';
     setFileData(binary);
     setBinaryError(false);
+    // Clear form leaves no operation: the form starts over.
+    if (scType === undefined) {
+      setAbi(null);
+      setAbiName('');
+      setPropertiesString(DEFAULT_PROPERTIES);
+    }
     setMetadata(binary ? dataOf(getValues(), binary) : '');
   }, [scType]);
 
@@ -418,6 +543,12 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
       return;
     }
 
+    // Only the last amount of a token used twice would be sent.
+    if (hasDuplicateToken(dataRef.callValue)) {
+      toast.error(DUPLICATE_TOKEN_ERROR);
+      return;
+    }
+
     // An Upgrade goes out as an invoke: its data names the upgrade.
     data.scType = operation === UPGRADE ? INVOKE : operation;
 
@@ -429,31 +560,35 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
   };
 
   const handleImportAbi = async (e: any) => {
-    const abi = await (e.target.files[0] as File).text();
-
-    const data = {} as ABIMap;
-    const { functions, constructor, upgradeConstructor } =
-      parseAbiFunctions(abi);
-
-    if (Object.keys(functions)?.length > 0) {
-      data['functions'] = functions;
-    }
-
-    data['construct'] = constructor;
-    data['upgradeConstruct'] = upgradeConstructor;
-
-    const types = parseAbiStructs(abi);
-    if (Object.keys(types)?.length > 0) {
-      data['types'] = types;
-    }
+    const input = e.target;
+    const file: File | undefined = input.files?.[0];
+    // A cancelled dialog hands over no file: the loaded ABI stays.
+    if (!file) return;
 
     try {
+      const text = await file.text();
+      const data = {} as ABIMap;
+      const { functions, constructor, upgradeConstructor } =
+        parseAbiFunctions(text);
+
+      if (Object.keys(functions)?.length > 0) {
+        data['functions'] = functions;
+      }
+
+      data['construct'] = constructor;
+      data['upgradeConstruct'] = upgradeConstructor;
+
+      const types = parseAbiStructs(text);
+      if (Object.keys(types)?.length > 0) {
+        data['types'] = types;
+      }
+
       setAbi(data);
+      setAbiName(file.name);
     } catch (error) {
-      toast.error('Invalid ABI file');
+      toast.error(ABI_ERROR);
       console.error(error);
-      e.target.value = '';
-      return;
+      input.value = '';
     }
   };
 
@@ -566,10 +701,12 @@ const SmartContract: React.FC<PropsWithChildren<IContractProps>> = ({
                 span={2}
                 tooltip={tooltip.abi}
                 onChange={handleImportAbi}
+                // Emptied so the same file can be chosen again: the loaded
+                // ABI stays until another one has been read.
                 onClick={(e: any) => {
-                  setAbi(null);
                   e.target.value = '';
                 }}
+                helperText={abiName ? `Loaded: ${abiName}` : undefined}
               />
             )}
             {scType === INVOKE && <FormInput {...formInputProps} />}

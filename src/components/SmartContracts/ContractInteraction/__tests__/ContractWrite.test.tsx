@@ -442,7 +442,6 @@ describe('ContractWriteTab bytes arguments', () => {
     ['List<bytes>', '["hello"]'],
     ['List<bytes>', '["0x686"]'],
     ['List<bytes>', '[5]'],
-    ['List<bytes>', '0x6869'],
     ['Option<List<bytes>>', '["hello"]'],
     ['List<S>', '[{"b":"hello","n":1}]'],
   ])('refuses %s holding %s', async (type, value) => {
@@ -504,7 +503,6 @@ describe('ContractWriteTab bytes arguments', () => {
   it.each([
     ['List<u32>', '[1,2]', '000000020000000100000002'],
     ['List<ManagedBuffer>', '["hello"]', '000000010000000568656c6c6f'],
-    ['List<List<bytes>>', '[["hello"]]', '00000001'],
   ])(
     'has no hint and no rule for %s, sent as before',
     async (type, value, data) => {
@@ -864,11 +862,9 @@ describe('ContractWriteTab bytes arguments', () => {
 
   // The form reads these by their own type, not as a struct: sent as before.
   it.each([
-    ['E', '1', '01'],
+    ['E', '0', '00'],
     ['hex', '0x6869', '6869'],
     ['String', 'hello', '68656c6c6f'],
-    ['Unknown', '{"n":1}', ''],
-    ['Option<Unknown>', '{"n":1}', ''],
     ['u64', '42', '2a'],
     ['bool', 'true', '01'],
   ])('sends %s holding %s as before', async (type, value, data) => {
@@ -881,4 +877,418 @@ describe('ContractWriteTab bytes arguments', () => {
 
     expect(await sentMetadata()).toBe(`setData@${data}`);
   });
+
+  const LIST_ERROR = 'Enter the list as JSON, for example [1, 2]';
+  const UNSUPPORTED = 'This argument type cannot be sent from this form yet';
+  const BOOL_ERROR = 'Enter true or false';
+  const ADDRESS_ERROR = 'Enter a valid Klever address';
+  const ZERO_ADDRESS =
+    'klv1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqpgm89z';
+  const MORE = {
+    ...STRUCT,
+    P: TYPES.P,
+    F: {
+      type: 'struct',
+      fields: [
+        { name: 'flag', type: 'bool' },
+        { name: 's', type: 'ManagedBuffer' },
+      ],
+    },
+    W: {
+      type: 'struct',
+      fields: [
+        { name: 'f', type: 'F' },
+        { name: 'flags', type: 'List<bool>' },
+      ],
+    },
+    Mode: {
+      type: 'enum',
+      variants: [
+        { name: 'Off', discriminant: 0 },
+        { name: 'On', discriminant: 1 },
+      ],
+    },
+  };
+
+  const fill = (type: string, value: string) => {
+    openEndpoint([{ name: 'data', type }], MORE);
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value } });
+    return input;
+  };
+
+  it.each([
+    ['bool', 'true', '01'],
+    ['bool', ' TRUE ', '01'],
+    ['bool', '1', '01'],
+    ['bool', 'false', '00'],
+    ['bool', 'False', '00'],
+    ['bool', '0', '00'],
+    ['Option<bool>', 'true', '0101'],
+    ['Option<bool>', 'false', '0100'],
+    ['Option<Option<bool>>', 'false', '010100'],
+  ])('sends %s holding "%s" as %s', async (type, value, data) => {
+    fill(type, value);
+    write();
+
+    expect(await sentMetadata()).toBe(`setData@${data}`);
+  });
+
+  it.each([
+    ['bool', 'yes'],
+    ['bool', '2'],
+    ['bool', 'truee'],
+    ['Option<bool>', 'no'],
+  ])('refuses %s holding "%s" and sends nothing', async (type, value) => {
+    fill(type, value);
+
+    await refused(`${BOOL_ERROR} (data)`);
+  });
+
+  it.each([
+    [
+      'F',
+      '{"flag":"false","s":"x"}',
+      'Field "flag" in F must be true or false',
+    ],
+    ['F', '{"flag":2,"s":"x"}', 'Field "flag" in F must be true or false'],
+    ['F', '{"flag":true,"s":{"x":1}}', 'Field "s" in F must be text in quotes'],
+    ['F', '{"flag":true,"s":5}', 'Field "s" in F must be text in quotes'],
+    [
+      'Option<F>',
+      '{"flag":"true","s":"x"}',
+      'Field "flag" in F must be true or false',
+    ],
+    [
+      'W',
+      '{"f":{"flag":"false","s":"x"},"flags":[]}',
+      'Field "flag" in F must be true or false',
+    ],
+    [
+      'W',
+      '{"f":{"flag":false,"s":"x"},"flags":["false"]}',
+      'Field "flags" in W must be true or false',
+    ],
+    ['W', '{"f":"x","flags":[]}', 'Could not encode field "f" in W'],
+    [
+      'W',
+      '{"f":{"flag":false,"s":"x"},"flags":{"0":true}}',
+      'Could not encode field "flags" in W',
+    ],
+    [
+      'List<F>',
+      '[{"flag":"false","s":"x"}]',
+      'Field "flag" in item 1 of List<F> must be true or false',
+    ],
+    [
+      'List<bool>',
+      '[true,"false"]',
+      'Item 2 of List<bool> must be true or false',
+    ],
+    [
+      'List<ManagedBuffer>',
+      '[{"x":1}]',
+      'Item 1 of List<ManagedBuffer> must be text in quotes',
+    ],
+  ])(
+    'refuses %s holding %s of the wrong JSON type and sends nothing',
+    async (type, value, message) => {
+      fill(type, value);
+
+      await refused(`${message} (data)`);
+    },
+  );
+
+  it.each([
+    ['F', '{"flag":false,"s":"x"}', '000000000178'],
+    ['F', '{"flag":true,"s":""}', '0100000000'],
+    [
+      'W',
+      '{"f":{"flag":true,"s":"x"},"flags":[true,false]}',
+      '010000000178000000020100',
+    ],
+    ['List<F>', '[{"flag":false,"s":"x"}]', '00000001000000000178'],
+    ['List<bool>', '[true,false]', '000000020100'],
+  ])(
+    'sends %s holding %s of the right JSON types',
+    async (type, value, data) => {
+      fill(type, value);
+      write();
+
+      expect(await sentMetadata()).toBe(`setData@${data}`);
+    },
+  );
+
+  // Without the rule each of these went out as an empty argument.
+  it.each([
+    ['u64', 'abc', 'a whole number from 0 to 18446744073709551615 (u64)'],
+    ['u64', '1.5', 'a whole number from 0 to 18446744073709551615 (u64)'],
+    ['u64', '-1', 'a whole number from 0 to 18446744073709551615 (u64)'],
+    ['u8', '300', 'a whole number from 0 to 255 (u8)'],
+    ['BigUint', '-5', 'a whole number, not negative (BigUint)'],
+  ])(
+    'refuses %s holding %s that is no number of its type and sends nothing',
+    async (type, value, wanted) => {
+      fill(type, value);
+
+      await refused(`This value must be ${wanted} (data)`);
+    },
+  );
+
+  it.each([
+    ['Mode', 'Maybe'],
+    ['Unknown', '{"n":1}'],
+    ['Option<Unknown>', '{"n":1}'],
+  ])(
+    'refuses %s holding %s that does not encode and sends nothing',
+    async (type, value) => {
+      fill(type, value);
+
+      await refused(`Could not encode this value as ${type} (data)`);
+    },
+  );
+
+  it.each([
+    ['Address', 'klv1xyz'],
+    ['Address', 'not an address'],
+    ['Option<Address>', 'klv1xyz'],
+  ])('refuses %s holding %s and sends nothing', async (type, value) => {
+    fill(type, value);
+
+    await refused(`${ADDRESS_ERROR} (data)`);
+  });
+
+  it.each([
+    ['u64', '5', '05'],
+    ['u8', '255', 'ff'],
+    ['BigUint', '0', '00'],
+    ['bytes', '0x', ''],
+    ['Address', ZERO_ADDRESS, '0'.repeat(64)],
+    ['Option<Address>', ZERO_ADDRESS, `01${'0'.repeat(64)}`],
+    ['Mode', 'On', '01'],
+    ['Mode', 'Off', '00'],
+    ['Mode', ' On ', '01'],
+    ['Mode', '1', '01'],
+  ])('sends %s holding %s as %s', async (type, value, data) => {
+    fill(type, value);
+    write();
+
+    expect(await sentMetadata()).toBe(`setData@${data}`);
+  });
+
+  // Without the rule each of these went out as an empty argument.
+  it.each([
+    ['List<u64>', '1,2,3'],
+    ['List<u64>', '5'],
+    ['List<u64>', '[1,2'],
+    ['Option<List<u64>>', '5'],
+    ['List<P>', '{"n":1,"s":"x"}'],
+    ['List<S>', '{"b":"0x68","n":1}'],
+    ['List<bytes>', '0x6869'],
+  ])(
+    'refuses %s holding %s, which is no JSON list, and sends nothing',
+    async (type, value) => {
+      const input = fill(type, value);
+      expect(input.parentElement?.textContent).not.toContain(
+        NESTED_BYTES_ERROR,
+      );
+
+      await refused(`${LIST_ERROR} (data)`);
+    },
+  );
+
+  it('refuses a list item that does not encode and sends nothing', async () => {
+    fill('List<u64>', '["a",1]');
+
+    await refused('Could not encode item 1 of List<u64> (data)');
+  });
+
+  it.each([
+    ['List<u64>', '[1,2]', '0000000200000000000000010000000000000002'],
+    ['List<u64>', '[]', ''],
+    ['Option<List<u64>>', '[]', '0100000000'],
+    ['Option<List<u64>>', '[7]', '01000000010000000000000007'],
+  ])('sends %s holding %s as %s', async (type, value, data) => {
+    fill(type, value);
+    write();
+
+    expect(await sentMetadata()).toBe(`setData@${data}`);
+  });
+
+  // Each of these passed every rule and went out as a count without items.
+  it.each([
+    ['List<List<bytes>>', '[["6869"]]'],
+    ['List<List<bytes>>', '[["hello"]]'],
+    ['List<Vec<u8>>', '["6869"]'],
+    ['List<Option<bytes>>', '["6869"]'],
+    ['List<List<u64>>', '[[1]]'],
+    ['Option<List<List<u64>>>', '[[1]]'],
+    ['tuple<u8,u16>', '[1,2]'],
+  ])('refuses %s holding %s and sends nothing', async (type, value) => {
+    const input = fill(type, value);
+    expect(input.parentElement?.textContent).not.toContain(NESTED_BYTES_HINT);
+
+    await refused(`${UNSUPPORTED} (data)`);
+  });
+
+  it.each([
+    ['i8', '200', 'This value must be a whole number from -128 to 127 (i8)'],
+    ['i8', '-200', 'This value must be a whole number from -128 to 127 (i8)'],
+    [
+      'Option<u8>',
+      '300',
+      'This value must be a whole number from 0 to 255 (u8)',
+    ],
+    ['u16', '1.5', 'This value must be a whole number from 0 to 65535 (u16)'],
+    [
+      'List<u8>',
+      '[1,300]',
+      'Item 2 of List<u8> must be a whole number from 0 to 255 (u8)',
+    ],
+  ])(
+    'refuses %s holding %s, outside its type, and sends nothing',
+    async (type, value, message) => {
+      fill(type, value);
+
+      await refused(`${message} (data)`);
+    },
+  );
+
+  it.each([
+    ['i8', '-5', 'fb'],
+    ['i8', '127', '7f'],
+    ['Option<i64>', '-1', '01ffffffffffffffff'],
+    ['Option<Mode>', 'On', '0101'],
+    ['List<i8>', '[-128,127]', '00000002807f'],
+  ])(
+    'sends %s holding %s, inside its type, as %s',
+    async (type, value, data) => {
+      fill(type, value);
+      write();
+
+      expect(await sentMetadata()).toBe(`setData@${data}`);
+    },
+  );
+
+  // Each of these passed every rule and went out as another value.
+  it.each([
+    ['variadic<u64>', '[5]'],
+    ['variadic<bool>', '[false]'],
+    ['variadic<String>', '["a","b"]'],
+    ['variadic<bytes>', '["6869"]'],
+    ['multi<bytes,u32>', '["6869",1]'],
+  ])('refuses %s holding %s and sends nothing', async (type, value) => {
+    fill(type, value);
+
+    await refused(`${UNSUPPORTED} (data)`);
+  });
+
+  it('sends a call without the values of a variadic left empty', async () => {
+    openEndpoint(
+      [
+        { name: 'count', type: 'u8' },
+        { name: 'ids', type: 'variadic<u64>' },
+      ],
+      MORE,
+    );
+    fireEvent.change(screen.getByPlaceholderText('u8'), {
+      target: { value: '5' },
+    });
+    write();
+
+    expect(await sentMetadata()).toBe('setData@05');
+  });
+
+  it('still asks for an argument that is no variadic', async () => {
+    openEndpoint(
+      [
+        { name: 'count', type: 'u8' },
+        { name: 'ids', type: 'variadic<u64>' },
+      ],
+      MORE,
+    );
+
+    await refused('Missing required arguments: count');
+  });
+
+  it.each([
+    ['i16', '200', 'i16'],
+    ['i32', '32768', 'i32'],
+    ['i64', '128', 'i64'],
+    ['BigInt', '128', 'BigInt'],
+    ['Option<BigInt>', '255', 'BigInt'],
+  ])(
+    'refuses %s holding %s, which would read as a negative number',
+    async (type, value, name) => {
+      fill(type, value);
+
+      await refused(
+        `This value cannot be sent as ${name} from this form yet (data)`,
+      );
+    },
+  );
+
+  it.each([
+    ['i16', '100', '64'],
+    ['i16', '256', '0100'],
+    ['i16', '-200', 'ff38'],
+    ['i64', '-1', 'ffffffffffffffff'],
+    ['BigInt', '127', '7f'],
+    ['Option<i16>', '200', '0100c8'],
+    ['u16', '200', 'c8'],
+    ['u64', '18446744073709551615', 'ffffffffffffffff'],
+    ['BigUint', '1000000000000000001', '0de0b6b3a7640001'],
+  ])('sends %s holding %s exactly, as %s', async (type, value, data) => {
+    fill(type, value);
+    write();
+
+    expect(await sentMetadata()).toBe(`setData@${data}`);
+  });
+
+  it.each([
+    ['List<u64>', '[1000000000000000001]', '1000000000000000001'],
+    ['List<F>', '[{"flag":true,"s":"x","n":1e21}]', '1e21'],
+    ['F', '{"flag":true,"s":"x","n":12345678901234567}', '12345678901234567'],
+  ])(
+    'refuses %s holding %s, a number that loses digits',
+    async (type, value, token) => {
+      fill(type, value);
+
+      await refused(
+        `Put ${token} in quotes: a number this long loses digits (data)`,
+      );
+    },
+  );
+
+  it.each([
+    ['List<u64>', '["1000000000000000001"]', '000000010de0b6b3a7640001'],
+    [
+      'List<ManagedBuffer>',
+      '["12345678901234567"]',
+      `0000000100000011${Buffer.from('12345678901234567').toString('hex')}`,
+    ],
+    ['List<bool>', '[0,1]', '000000020001'],
+    ['F', '{"flag":1,"s":"x"}', '010000000178'],
+    ['F', '{"flag":0,"s":"x"}', '000000000178'],
+    ['List<Mode>', '[1,"Off"]', '000000020100'],
+    ['Option<Mode>', '1', '0101'],
+  ])('sends %s holding %s as %s', async (type, value, data) => {
+    fill(type, value);
+    write();
+
+    expect(await sentMetadata()).toBe(`setData@${data}`);
+  });
+
+  it.each([
+    ['Mode', '5', 'This value is not a variant of Mode'],
+    ['Option<Mode>', '2', 'This value is not a variant of Mode'],
+    ['List<Mode>', '[7]', 'Item 1 of List<Mode> is not a variant of Mode'],
+  ])(
+    'refuses %s holding %s, the number of no variant',
+    async (type, value, message) => {
+      fill(type, value);
+
+      await refused(`${message} (data)`);
+    },
+  );
 });

@@ -1,9 +1,10 @@
 import { useRouter } from 'next/router';
 import React, { PropsWithChildren, useEffect } from 'react';
-import { useFieldArray, useFormContext } from 'react-hook-form';
-import { HiTrash } from 'react-icons/hi';
+import { useFieldArray, useFormContext, useWatch } from 'react-hook-form';
+import RemoveButton from '../../RemoveButton';
 import FormInput from '../../FormInput';
 import {
+  ErrorMessage,
   InfoIcon,
   TooltipContainer,
   TooltipContent,
@@ -17,6 +18,7 @@ import {
 } from '../../styles';
 import { removeWrapper } from '../utils';
 import { smartContractTooltips as tooltip } from '../utils/tooltips';
+import { DUPLICATE_TOKEN_ERROR, isDuplicateToken } from './callValue';
 
 interface IAllowedAssets {
   allowedAssets?: string[];
@@ -31,6 +33,8 @@ export const CallValueSection: React.FC<PropsWithChildren<IAllowedAssets>> = ({
     control,
     name: 'callValue',
   });
+  // watch() misses a change under a name written with brackets.
+  const rows: unknown = useWatch({ control, name: 'callValue' });
 
   useEffect(() => {
     if (allowedAssets) {
@@ -52,7 +56,8 @@ export const CallValueSection: React.FC<PropsWithChildren<IAllowedAssets>> = ({
       {fields.map((field, index) => (
         <FormSection key={field.id} inner>
           <SectionTitle>
-            <HiTrash
+            <RemoveButton
+              label={`Remove Token ${index + 1}`}
               onClick={() =>
                 removeWrapper({ index, remove, getValues, router })
               }
@@ -66,6 +71,9 @@ export const CallValueSection: React.FC<PropsWithChildren<IAllowedAssets>> = ({
               allowedAssets={allowedAssets}
             />
           </FlatPicker>
+          {isDuplicateToken(rows, index) && (
+            <ErrorMessage>{DUPLICATE_TOKEN_ERROR}</ErrorMessage>
+          )}
           <FormInput
             name={`callValue[${index}].amount`}
             title={`Amount`}

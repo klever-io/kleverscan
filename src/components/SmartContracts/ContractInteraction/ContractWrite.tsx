@@ -1,4 +1,7 @@
-import { parseArgument } from '@/components/TransactionForms/CustomForms/SmartContract';
+import {
+  argumentFails,
+  parseArgument,
+} from '@/components/TransactionForms/CustomForms/SmartContract';
 import {
   BYTES_ERROR,
   BYTES_HINT,
@@ -10,11 +13,20 @@ import {
   validateBytes,
   validateNestedBytes,
 } from '@/components/TransactionForms/CustomForms/SmartContract/bytesArgument';
+import { validateIntegerArgument } from '@/components/TransactionForms/CustomForms/SmartContract/integerArgument';
+import {
+  isVariadicArgument,
+  validateAddressArgument,
+  validateBoolArgument,
+} from '@/components/TransactionForms/CustomForms/SmartContract/scalarArgument';
 import {
   STRUCT_ERROR,
   structArgumentName,
+  validateEnumArgument,
+  validateListArgument,
   validateStructArgument,
   validateStructListArgument,
+  validateVariadicArgument,
 } from '@/components/TransactionForms/CustomForms/SmartContract/structArgument';
 import { useExtension } from '@/contexts/extension';
 import { ABI, ABIType } from '@/types/contracts';
@@ -106,14 +118,18 @@ const buildEncodedArgs = (
   abiTypes: Record<string, ABIType>,
 ): string[] => {
   const abi = { types: abiTypes };
-  return inputs.map(input =>
-    parseArgument(
-      args[input.name],
-      input.type,
-      abi,
-      structType(input, abiTypes),
-    ),
-  );
+  // A variadic input adds no argument: with values it is refused, without
+  // them it is none, not an empty one.
+  return inputs
+    .filter(input => !isVariadicArgument(input.type))
+    .map(input =>
+      parseArgument(
+        args[input.name],
+        input.type,
+        abi,
+        structType(input, abiTypes),
+      ),
+    );
 };
 
 export function ContractWriteTab({
@@ -211,7 +227,9 @@ function WriteEndpointCard({
       structType(input, abiTypes),
     );
 
+  // A list that is no JSON list is named by the list rule, not this one.
   const hasNestedBytesError = (input: EndpointInput): boolean =>
+    validateListArgument(args[input.name], input.type, abiTypes) === true &&
     validateNestedBytes(args[input.name], nestedType(input), abiTypes) !== true;
 
   const handleWrite = async () => {
@@ -226,8 +244,9 @@ function WriteEndpointCard({
         );
       }
 
+      // A variadic left empty is a call without its values.
       const missingInputs = endpoint.inputs.filter(
-        input => !args[input.name]?.trim(),
+        input => !isVariadicArgument(input.type) && !args[input.name]?.trim(),
       );
       if (missingInputs.length > 0) {
         throw new Error(
@@ -260,11 +279,13 @@ function WriteEndpointCard({
       // and a value the encoder throws on leaves its field or list item out.
       for (const input of endpoint.inputs) {
         const problem = [
+          validateVariadicArgument(args[input.name]?.trim(), input.type),
           validateStructArgument(
             args[input.name],
             structArgumentName(input.type, abiTypes),
             abiTypes,
           ),
+          validateListArgument(args[input.name], input.type, abiTypes),
           validateStructListArgument(args[input.name], input.type, abiTypes),
         ].find(result => result !== true);
         if (problem) throw new Error(`${problem} (${input.name})`);
@@ -275,6 +296,25 @@ function WriteEndpointCard({
         throw new Error(
           `${NESTED_BYTES_ERROR} (${badNested.map(i => i.name).join(', ')})`,
         );
+      }
+
+      // Without this a value the encoder rejects goes out as an empty
+      // argument, any text in a bool as true and an integer out of range wrapped.
+      for (const input of endpoint.inputs) {
+        const text = args[input.name];
+        const problem = [
+          validateBoolArgument(text, input.type),
+          validateAddressArgument(text, input.type),
+          validateIntegerArgument(text, input.type),
+          validateEnumArgument(text, input.type, abiTypes),
+          !argumentFails(
+            text,
+            input.type,
+            { types: abiTypes },
+            structType(input, abiTypes),
+          ) || `Could not encode this value as ${input.type}`,
+        ].find(result => result !== true);
+        if (problem) throw new Error(`${problem} (${input.name})`);
       }
 
       const encodedArgs = buildEncodedArgs(endpoint.inputs, args, abiTypes);

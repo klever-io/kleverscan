@@ -96,7 +96,7 @@ jest.mock('@/components/TransactionForms/FormInput', () => {
   const { useFormContext } = jest.requireActual('react-hook-form');
   return {
     __esModule: true,
-    default: ({ name, type }: any) => {
+    default: function MockComponent({ name, type }: any) {
       const { register } = useFormContext();
       if (!name) return null;
       return createElement('input', {

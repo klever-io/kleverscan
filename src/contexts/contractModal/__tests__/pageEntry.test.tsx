@@ -17,7 +17,7 @@ jest.mock('@/components/Contract', () => {
   const { createElement } = jest.requireActual('react');
   return {
     __esModule: true,
-    default: () => {
+    default: function MockComponent() {
       const { useMulticontract } = require('@/contexts/contract/multicontract');
       const SubmitButton = require('@/components/Form/SubmitButton').default;
       const { isModal } = useMulticontract();

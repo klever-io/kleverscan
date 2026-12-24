@@ -227,6 +227,7 @@ const AdvancedOptionsContent: React.FC<PropsWithChildren> = () => {
     kdaFeeAsset,
     setKdaFeeAsset,
     isModal,
+    selectedContractType,
   } = useMulticontract();
 
   const { data: assets, isFetching: assetsFetching } = useQuery({
@@ -470,7 +471,10 @@ const AdvancedOptionsContent: React.FC<PropsWithChildren> = () => {
             <ModalNote>
               <Tooltip msg="You cannot create a multiple contract using the modal. Go to the `Create Transaction` to create one" />
               <Link
-                href={{ pathname: '/create-transaction', query: router.query }}
+                href={{
+                  pathname: '/create-transaction',
+                  query: { ...router.query, contract: selectedContractType },
+                }}
                 legacyBehavior
               >
                 <CreateTxLink>Create Transaction</CreateTxLink>

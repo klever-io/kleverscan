@@ -300,15 +300,32 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
     );
   };
 
-  const resetForms = (defaultValues?: any, contractType?: string) => {
+  const onPage = router.pathname === '/create-transaction';
+  // Null until the first form is made.
+  const wasOnPage = useRef<boolean | null>(null);
+  const multiSeen = useRef(false);
+  const formStart = useRef(0);
+
+  // Ends several contracts without the reset the page's own switch brings.
+  const endMulti = () => {
+    multiSeen.current = false;
+    setIsMultiContract(false);
+  };
+
+  // `keep` is the page's own reset: the asset of the first item stays, and
+  // its type too while several contracts are on. Anything else starts new.
+  const startForm = (
+    keep: boolean,
+    defaultValues?: any,
+    contractType?: string,
+  ) => {
     const selectedContractType =
       (router.query?.contract as string) || contractType || 'TransferContract';
+    const keepType = keep && isMultiContract;
 
     const contractTypeProps = {
-      contractType: isMultiContract
-        ? queue[0]?.contractType
-        : selectedContractType,
-      contractName: isMultiContract
+      contractType: keepType ? queue[0]?.contractType : selectedContractType,
+      contractName: keepType
         ? queue[0]?.contractName
         : ContractsIndex[getType(selectedContractType)],
     };
@@ -325,12 +342,8 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
         )
       : parseContractDetails(JSON.stringify(defaultValues || {}));
 
-    // Only the page calls without arguments, and it keeps its asset. A popup
-    // names its type and must not start with the asset of an earlier one.
-    const previous =
-      defaultValues === undefined && contractType === undefined
-        ? queue[0]
-        : undefined;
+    // A popup or a page just entered must not start with an earlier asset.
+    const previous = keep ? queue[0] : undefined;
     const picked = previous?.collection;
     const linked = formDefaults.collection;
     // A link that names another asset wins: nothing of the picked one stays.
@@ -354,9 +367,13 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
       defaultValues: { ...formDefaults, ...keptAsset },
     };
 
+    // A new start mounts a new form: a mounted one reads the values on
+    // screen back into the fields its new defaults do not name.
+    if (!keep) formStart.current += 1;
+
     const item = {
       elementId: 0,
-      ref: <Contract {...contractPropsWithIndex} />,
+      ref: <Contract key={formStart.current} {...contractPropsWithIndex} />,
       metadata: '',
       collection: kept?.collection,
       royaltiesFeeAmount: kept?.royaltiesFeeAmount,
@@ -367,13 +384,32 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
     setSelectedId(0);
   };
 
-  useEffect(() => {
-    if (router.isReady) resetForms();
+  const resetForms = (defaultValues?: any, contractType?: string) => {
+    // A popup names its type or its values, and is one form with its own send
+    // button. Only the page calls without arguments.
+    const popup = defaultValues !== undefined || contractType !== undefined;
+    if (popup) endMulti();
+    startForm(!popup, defaultValues, contractType);
+  };
 
-    if (isMultiContract) {
-      setQueryAndRouter({}, router);
+  useEffect(() => {
+    if (!router.isReady) return;
+
+    // Several contracts exist on the page only. A load and every entry of the
+    // page start one form from the URL; a query change is not an entry.
+    if (wasOnPage.current !== onPage) {
+      const loaded = wasOnPage.current === null;
+      wasOnPage.current = onPage;
+      endMulti();
+      if (loaded || onPage) startForm(false);
+      return;
     }
-  }, [isMultiContract, router.isReady]);
+
+    if (multiSeen.current === isMultiContract) return;
+    multiSeen.current = isMultiContract;
+    startForm(true);
+    if (isMultiContract) setQueryAndRouter({}, router);
+  }, [isMultiContract, router.isReady, onPage]);
 
   const values = {
     queue,

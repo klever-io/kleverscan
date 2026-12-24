@@ -19,7 +19,7 @@ import { cleanPayload } from '@/utils/cleanPayload';
 import { mapTransactionError } from '@/utils/transactionError';
 import { toastIfMultisigPending } from '@/utils/multisign/toast';
 import { contractOptions as allContractOptions } from '@/utils/contracts';
-import { KLV_PRECISION } from '@/utils/globalVariables';
+import { BASE_TX_SIZE, KLV_PRECISION } from '@/utils/globalVariables';
 import { gtagEvent } from '@/utils/gtag';
 import { IMultisignExport } from '@/utils/multisign/export';
 import { submitMultisignTx } from '@/utils/multisign/submit';
@@ -37,6 +37,7 @@ import { useQuery } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { useExtension } from '../extension';
 import { accountBalances, exceedsBalance, sumCosts } from './balanceCheck';
+import { useFees } from './fees';
 import { useModal } from './modals';
 import { useMulticontract } from './multicontract';
 
@@ -119,6 +120,8 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
   // replaces its own.
   const collected = useRef(new Map<number, IFormPayload>());
   const sending = useRef(false);
+  // Contract type of a send outside the queue (a wizard); null for the queue.
+  const outsideQueue = useRef<string | null>(null);
   // True only while submitForms submits every form of the queue.
   const broadcasting = useRef(false);
   const ignoreCheckAmount = useRef(false);
@@ -133,6 +136,7 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     useMulticontract();
   const currentQueue = useRef(queue);
   currentQueue.current = queue;
+  const { getKappFee, bandwidthFeeMultiplier } = useFees();
 
   const { setWarningOpen, setShowPayloadOpen } = useModal();
 
@@ -384,13 +388,27 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     // With another fee asset selected the fee does not come out of KLV.
     const feeAsset = kdaFee.current?.value;
     const feeInKlv = !feeAsset || feeAsset === 'KLV';
+    const sentType = outsideQueue.current;
+    // A wizard pays for its own contract, by the formula of a queue item, and
+    // owes nothing for what the queue holds. An unknown fee (NaN) counts as 0.
+    const feeKlv =
+      sentType === null
+        ? totalFees
+        : formPayloads.reduce(
+            (acc, item) =>
+              acc +
+              getKappFee(sentType) +
+              (item.metadata?.length ?? 0) * bandwidthFeeMultiplier +
+              BASE_TX_SIZE * bandwidthFeeMultiplier,
+            0,
+          );
     // Until the pool of the fee asset is loaded the estimate is still in KLV,
-    // and that figure is no amount of the fee asset.
-    const estimated = feeInKlv ? null : getEstimatedFees();
+    // and only the queue has one: a wizard's fee in that asset is left out.
+    const estimated = feeInKlv || sentType !== null ? null : getEstimatedFees();
     const costs = sumCosts(
       formPayloads,
-      feeInKlv ? totalFees : 0,
-      sumAllRoyaltiesFees(queue),
+      feeInKlv ? feeKlv : 0,
+      sentType === null ? sumAllRoyaltiesFees(queue) : {},
       estimated && estimated.kda === feeAsset
         ? {
             assetId: feeAsset,
@@ -424,6 +442,15 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     // A refetch that did not load the account proves nothing: no warning.
     if (!fresh || fresh === known) return true;
     if (!exceeds(refetched?.data, fresh)) return true;
+
+    // A wizard has no warning dialog on its page: say it, keep nothing armed.
+    if (sentType !== null) {
+      resetFormsData();
+      toast.error(
+        'You do not have enough balance for this transaction and its fee.',
+      );
+      return false;
+    }
 
     setWarningOpen(true);
     setTxLoading(false);
@@ -594,7 +621,9 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     if (elementId === undefined) {
       // A wizard sends its one contract outside the queue.
       formsData.current = [formPayload];
+      outsideQueue.current = contractType;
     } else {
+      outsideQueue.current = null;
       collected.current.set(elementId, formPayload);
       const ids = currentQueue.current.map(item => item.elementId);
       // Nothing is shown or sent until every item of the queue has delivered.

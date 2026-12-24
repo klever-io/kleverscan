@@ -92,6 +92,9 @@ jest.mock('@/contexts/contract/multicontract', () => ({
     selectedContractType: 'TransferContract',
   }),
 }));
+jest.mock('@/contexts/contract/fees', () => ({
+  useFees: () => ({ getKappFee: () => 0, bandwidthFeeMultiplier: 0 }),
+}));
 jest.mock('react-toastify', () => ({
   toast: { success: jest.fn(), error: jest.fn() },
 }));

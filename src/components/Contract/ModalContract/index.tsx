@@ -1,12 +1,14 @@
 import AdvancedOptions from '@/components/Form/AdvancedOptions';
 import WarningModal from '@/components/Modals/Warning';
+import { useContract } from '@/contexts/contract';
+import { useModal } from '@/contexts/contract/modals';
 import { useMulticontract } from '@/contexts/contract/multicontract';
 import { useContractModal } from '@/contexts/contractModal';
 import { warningMessage } from '@/pages/create-transaction';
 import { clearContractQuery } from '@/utils/contractDetails/clearContractQuery';
 import { QueueItemContainer } from '@/views/create-transaction';
 import { useRouter } from 'next/router';
-import { PropsWithChildren, useEffect } from 'react';
+import { PropsWithChildren, useEffect, useRef } from 'react';
 import { AiOutlineClose } from 'react-icons/ai';
 import { Container, Content, TitleContent } from './styles';
 
@@ -36,6 +38,10 @@ const ModalContract: React.FC<PropsWithChildren<IModalContract>> = ({
   } = useMulticontract();
 
   const { setOpenModal } = useContractModal();
+  const { resetFormsData } = useContract();
+  const { warningOpen, setWarningOpen } = useModal();
+  const warningShown = useRef(warningOpen);
+  warningShown.current = warningOpen;
   const router = useRouter();
 
   const closeModal = () => {
@@ -49,16 +55,25 @@ const ModalContract: React.FC<PropsWithChildren<IModalContract>> = ({
   useEffect(() => {
     // A link a reload or Back left in the URL is not this opener's: it goes
     // before the form, the asset picker or a later reset can read it.
-    if (!fromLink) clearContractQuery(router);
-    setSelectedContractType(contractType);
-    setSelectedContractAndQuery(contractType);
+    if (!fromLink) {
+      clearContractQuery(router);
+      setSelectedContractType(contractType);
+      setSelectedContractAndQuery(contractType);
+    }
     setIsModal(true);
-    resetForms(defaultValues, contractType);
+    // For a link the URL names the type and the values: nothing writes it
+    // before the form has read it, and `contractType` is only the fallback.
+    resetForms(fromLink ? undefined : defaultValues, contractType);
 
     document.documentElement.style.overflow = 'hidden';
     return () => {
       document.documentElement.style.overflow = 'unset';
       setIsModal(false);
+      // A warning left open would show over the next form and send this one.
+      if (warningShown.current) {
+        setWarningOpen(false);
+        resetFormsData();
+      }
     };
   }, []);
 

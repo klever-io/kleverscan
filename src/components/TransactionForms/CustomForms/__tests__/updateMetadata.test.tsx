@@ -163,6 +163,22 @@ describe('Asset Trigger: Update Metadata', () => {
     expect(methods.getValues('name')).toBe('Sub');
   });
 
+  it('writes no data for an Update Metadata without an asset, whatever the form holds', async () => {
+    await open(8, undefined, {
+      mime: 'text/plain',
+      name: 'Sub',
+      metadata: 'hello',
+    });
+    mockSetMetadata.mockClear();
+    await submit();
+
+    expect(mockSetMetadata).toHaveBeenCalledWith('', 0);
+    expect(mockSetMetadata).not.toHaveBeenCalledWith(
+      expect.stringContaining('hello'),
+      0,
+    );
+  });
+
   it('leaves the fields of another trigger type alone', async () => {
     await open(10, NFT, {
       logo: 'https://logo.example/a.png',

@@ -559,6 +559,23 @@ describe('precisionParse pack decimals', () => {
     ).rejects.toThrow('NFT allows at most 0');
   });
 
+  it.each(ITO_TYPES)(
+    '%s counts no decimals in a pack price or amount that is not finite',
+    async type => {
+      const out = await precisionParse(
+        {
+          kda: 'NFT',
+          packInfo: {
+            KLV: { packs: [{ price: NaN, amount: Infinity }] },
+          },
+        },
+        type,
+      );
+      expect(out.packInfo.KLV.packs[0].price).toBeNaN();
+      expect(out.packInfo.KLV.packs[0].amount).toBe(Infinity);
+    },
+  );
+
   // The form derives the last amount as the one before plus one: 0.36 + 1.
   it('accepts an amount that only carries floating point noise', async () => {
     const out = await precisionParse(

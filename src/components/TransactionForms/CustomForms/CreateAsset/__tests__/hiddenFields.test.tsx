@@ -4,6 +4,7 @@ import { createRoot, Root } from 'react-dom/client';
 import { FormProvider, useForm, UseFormReturn } from 'react-hook-form';
 import { ThemeProvider } from 'styled-components';
 import { CreateAsset, parseCreateAsset } from '..';
+import { dropHiddenFields } from '../hiddenFields';
 
 const mockSubmit = jest.fn();
 let mockNetwork = 'Testnet';
@@ -317,4 +318,30 @@ describe('Create Asset: the inputs of another asset type', () => {
       );
     });
   });
+});
+
+describe('dropHiddenFields on royalties without a list of splits', () => {
+  it.each([
+    ['an object', { klv1split: { percentTransferPercentage: 1 } }],
+    ['text', 'klv1split'],
+    ['nothing', undefined],
+  ])(
+    'drops the hidden royalties and leaves splits as %s alone',
+    (_label, splits) => {
+      const data: Values = {
+        type: 1,
+        royalties: {
+          transferPercentage: 5,
+          marketPercentage: 3,
+          splitRoyalties: splits,
+        },
+      };
+
+      expect(() => dropHiddenFields(data)).not.toThrow();
+      expect(data.royalties).toStrictEqual({
+        marketPercentage: 3,
+        splitRoyalties: splits,
+      });
+    },
+  );
 });

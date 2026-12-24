@@ -1,7 +1,7 @@
 /// <reference types="cypress" />
 
 const ADDRESS =
-  'klv1nnu8d0mcqnxunqyy5tc7kj7vqtp4auy4a24gv35fn58n2qytl9xsx7wsjl';
+  'klv1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqpgm89z';
 
 const FEE_TEXT = /^\d+\.\d{6}\s+KLV$/;
 

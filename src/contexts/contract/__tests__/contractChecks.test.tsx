@@ -349,6 +349,16 @@ describe('amountAndFeesGreaterThanBalance (through formSend)', () => {
     expect(warned()).toBe(false);
   });
 
+  it('judges the wallet account when no sender account is set', async () => {
+    await fetchAccount({ balance: 0, assets: {} });
+    mockAssets = [];
+    mockTotalFees = 0.2;
+    act(() => context.setSenderAccount(''));
+    await submit({ receiver: 'klv1other' });
+    expect(warned()).toBe(true);
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
+
   it('warns for a fee when the fetched KLV balance is exactly 0', async () => {
     await fetchAccount({ balance: 0, assets: {} });
     mockAssets = [];

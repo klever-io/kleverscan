@@ -641,3 +641,51 @@ describe('structArgumentName', () => {
     expect(structArgumentName('Option<P>', undefined)).toBeUndefined();
   });
 });
+
+describe('validateStruct on a type that refers to itself or to an enum', () => {
+  const own: Types = {
+    Node: {
+      type: 'struct',
+      fields: [
+        { name: 'n', type: 'u32' },
+        { name: 'next', type: 'Option<Node>' },
+      ],
+    },
+    Mode: { type: 'enum', variants: [{ name: 'A', discriminant: 0 }] },
+    BadMode: { type: 'enum' },
+    Holder: {
+      type: 'struct',
+      fields: [
+        { name: 'n', type: 'u32' },
+        { name: 'mode', type: 'Mode' },
+      ],
+    },
+    BadHolder: {
+      type: 'struct',
+      fields: [
+        { name: 'n', type: 'u32' },
+        { name: 'mode', type: 'BadMode' },
+      ],
+    },
+  } as Types;
+
+  it('reads a self-referencing field as encodable and checks its value', () => {
+    expect(validateStruct({ n: 'abc', next: null }, 'Node', own)).toBe(
+      'Could not encode field "n" in Node',
+    );
+    expect(validateStruct({ n: 1, next: null }, 'Node', own)).toBe(true);
+    expect(
+      validateStruct({ n: 1, next: { n: 'abc', next: null } }, 'Node', own),
+    ).toBe('Could not encode field "next" in Node');
+  });
+
+  it('checks a field whose type is an enum with variants', () => {
+    expect(validateStruct({ n: 1, mode: null }, 'Holder', own)).toBe(
+      'Could not encode field "mode" in Holder',
+    );
+  });
+
+  it('leaves a field whose enum has no variants array unchecked', () => {
+    expect(validateStruct({ n: 1, mode: null }, 'BadHolder', own)).toBe(true);
+  });
+});

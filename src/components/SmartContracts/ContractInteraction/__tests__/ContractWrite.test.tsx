@@ -564,6 +564,14 @@ describe('ContractWriteTab bytes arguments', () => {
   const S_PLACEHOLDER = '{"b": bytes, "n": u32}';
   const N_PLACEHOLDER = '{"x": u64, "y": u64}';
 
+  it('shows an empty struct as the placeholder of a struct without a list of fields', () => {
+    openEndpoint([{ name: 'data', type: 'Bare' }], {
+      Bare: { type: 'struct' },
+    } as never);
+
+    expect(screen.getByPlaceholderText('{}')).toBeInTheDocument();
+  });
+
   it('sends a struct as the Create Transaction form encodes it', async () => {
     const value = '{"n":1,"s":"x"}';
     openEndpoint([{ name: 'data', type: 'P' }], TYPES);

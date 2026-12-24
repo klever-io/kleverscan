@@ -395,6 +395,25 @@ describe('the data of a Deploy and an Upgrade, from the file input', () => {
     expect(handedOver()).toEqual(['upgradeContract@aabb@0406']);
   });
 
+  it.each([
+    ['Deploy', DEPLOY],
+    ['Upgrade', UPGRADE],
+  ])(
+    'writes no data for a %s when the chosen binary file is empty',
+    async (_label, scType) => {
+      await mount(scType);
+      await chooseBinary();
+      expect(live()).not.toBe('');
+
+      await chooseBinary([]);
+      expect(live()).toBe('');
+      await submit();
+
+      expect(mockHandOver).not.toHaveBeenCalled();
+      expect(binaryError()).toBe(true);
+    },
+  );
+
   it('forgets the binary when the file input goes away with an Invoke', async () => {
     await mount(DEPLOY);
     await chooseBinary();

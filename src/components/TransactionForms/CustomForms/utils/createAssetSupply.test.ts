@@ -94,7 +94,7 @@ describe('create asset supply', () => {
     expect(negative.maxSupply).toBe(-150);
   });
 
-  it('still sends an integer above 2^53', async () => {
+  it('sends a supply above 2^53 that a double can hold as that integer', async () => {
     const out = await send({
       type: 0,
       precision: 8,

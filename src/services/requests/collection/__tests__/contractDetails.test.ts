@@ -39,11 +39,11 @@ describe('collectionListCall with a contractDetails link', () => {
   it('requests the collection of a valid link', async () => {
     mockGet.mockResolvedValue({ error: '', data: { collection: [] } });
 
-    await collectionListCall(routerWith('{"collection":"CYB-3CAO"}'), 'klv1o');
+    await collectionListCall(routerWith('{"collection":"TST-AAAA"}'), 'klv1o');
 
     expect(mockGet).toHaveBeenCalledTimes(1);
     expect(mockGet.mock.calls[0][0].route).toBe(
-      'address/klv1o/collection/CYB-3CAO',
+      'address/klv1o/collection/TST-AAAA',
     );
   });
 });

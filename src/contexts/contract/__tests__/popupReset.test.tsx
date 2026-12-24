@@ -236,7 +236,7 @@ describe('a popup after an earlier popup', () => {
   });
 
   it.each([
-    ['the Assets tab', 'FreezeContract', { collection: 'KID-36W3' }],
+    ['the Assets tab', 'FreezeContract', { collection: 'TST-AAAA' }],
     ['the Buckets tab', 'WithdrawContract', { withdrawType: 0 }],
     ['an address link', 'TransferContract', { receiver: 'klv1abc' }],
   ])('gets the preset of %s', (_label, contractType, defaultValues) => {
@@ -554,7 +554,7 @@ describe('the create-transaction page', () => {
     mockRouter.query = {
       contract: 'ConfigITOContract',
       contractDetails: JSON.stringify({
-        collection: 'KID-36W3',
+        collection: 'TST-AAAA',
         packInfo: [{ currencyId: 'KLV', packs: [{ amount: 1, price: 2 }] }],
         triggerType: 1,
         receiver: 'klv1x',
@@ -564,7 +564,7 @@ describe('the create-transaction page', () => {
     render();
 
     expect(defaultsOf(context.queue[0])).toEqual({
-      collection: 'KID-36W3',
+      collection: 'TST-AAAA',
       packInfo: [{ currencyId: 'KLV', packs: [{ amount: 1, price: 2 }] }],
     });
   });

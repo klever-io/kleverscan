@@ -165,9 +165,9 @@ const pick = async (block: number, assetId: string) =>
   click(host.querySelectorAll(`[data-option="${assetId}"]`)[block]);
 
 const removeBlock = async (order: string) => {
-  const trash = Array.from(host.querySelectorAll('svg')).find(svg =>
-    svg.parentElement?.textContent?.includes(`Pack Info for ${order} Currency`),
-  ) as SVGElement;
+  const trash = host.querySelector(
+    `button[aria-label="Remove pack info ${parseInt(order, 10)}"]`,
+  ) as HTMLButtonElement;
   await click(trash);
 };
 

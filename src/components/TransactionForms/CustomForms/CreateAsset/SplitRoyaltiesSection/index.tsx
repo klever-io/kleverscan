@@ -6,7 +6,7 @@ import {
 import { useRouter } from 'next/router';
 import { PropsWithChildren } from 'react';
 import { useFieldArray, useFormContext } from 'react-hook-form';
-import { HiTrash } from 'react-icons/hi';
+import RemoveButton from '../../../RemoveButton';
 import { ISectionProps } from '..';
 import {
   InfoIcon,
@@ -41,7 +41,8 @@ export const SplitRoyaltiesSection: React.FC<
       {fields.map((field, index) => (
         <FormSection key={field.id} inner>
           <SectionTitle>
-            <HiTrash
+            <RemoveButton
+              label={`Remove split royalty ${index + 1}`}
               onClick={() => {
                 removeWrapper({ index, remove, getValues, router });
               }}

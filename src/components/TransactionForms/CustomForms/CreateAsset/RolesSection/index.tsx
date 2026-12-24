@@ -6,7 +6,7 @@ import {
 import { useRouter } from 'next/router';
 import { PropsWithChildren } from 'react';
 import { useFieldArray, useFormContext } from 'react-hook-form';
-import { HiTrash } from 'react-icons/hi';
+import RemoveButton from '../../../RemoveButton';
 import {
   InfoIcon,
   TooltipContainer,
@@ -39,7 +39,8 @@ export const RolesSection: React.FC<PropsWithChildren> = () => {
       {fields.map((field, index) => (
         <FormSection key={field.id} inner>
           <SectionTitle>
-            <HiTrash
+            <RemoveButton
+              label={`Remove Role ${index + 1}`}
               onClick={() =>
                 removeWrapper({ index, remove, getValues, router })
               }

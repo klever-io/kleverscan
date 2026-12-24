@@ -9,6 +9,7 @@ import {
   ChangeEventHandler,
   PropsWithChildren,
   useEffect,
+  useId,
   useRef,
   useState,
 } from 'react';
@@ -218,6 +219,8 @@ const FormInput: React.FC<
   } = useFormContext<any>();
 
   const errors = formErrors as any;
+  const generatedId = useId();
+  const inputId = rest.id ?? generatedId;
 
   const error =
     name && (get(errors, name) || (apiError && { message: apiError }));
@@ -318,7 +321,27 @@ const FormInput: React.FC<
     };
   }, [name, unregister, isCustom]);
 
+  const errorId = `${inputId}-error`;
+  const logoErrorId = `${inputId}-logo-error`;
+  const helperId = `${inputId}-helper`;
+  const showError = Boolean(error || apiError);
+  const showHelper = Boolean(helperText && !error && !apiError && !logoError);
+  const describedBy =
+    [showError && errorId, logoError && logoErrorId, showHelper && helperId]
+      .filter(Boolean)
+      .join(' ') || undefined;
+
+  const a11yProps =
+    type === 'hidden'
+      ? {}
+      : {
+          id: inputId,
+          'aria-describedby': describedBy,
+          'aria-invalid': error ? true : undefined,
+        };
+
   const areaProps: any = {
+    ...a11yProps,
     error: Boolean(error),
     logoWarning: logoError !== null ? true : false,
     value: rest.value,
@@ -355,6 +378,7 @@ const FormInput: React.FC<
   };
 
   const selectProps = {
+    ...a11yProps,
     title,
     selectPlaceholder,
     name: name || '',
@@ -371,6 +395,9 @@ const FormInput: React.FC<
   };
 
   const { ref, ...registerRest } = registerProps || {};
+
+  // A click on these sits inside the label and must not reach its input.
+  const keepLabelStill = (e: React.MouseEvent) => e.preventDefault();
 
   const preventScroll = (e: any) => {
     e.target.blur();
@@ -437,13 +464,16 @@ const FormInput: React.FC<
   return (
     <Container {...containerProps}>
       {type !== 'hidden' && !titleLess && (
-        <InputLabel disabled={inputProps.disabled}>
+        <InputLabel
+          disabled={inputProps.disabled}
+          htmlFor={type === 'hidden' ? undefined : inputId}
+        >
           <span>
             {title || name}
             {required && <RequiredSpan> (required)</RequiredSpan>}
           </span>
           {tooltip && (
-            <TooltipContainer>
+            <TooltipContainer onClick={keepLabelStill}>
               <InfoIcon />
               {loading && <InlineLoader />}
               <TooltipContent>
@@ -453,7 +483,7 @@ const FormInput: React.FC<
           )}
 
           {(type === 'dropdown' || type === 'custom') && !disableCustom && (
-            <DropdownCustomLabel>
+            <DropdownCustomLabel onClick={keepLabelStill}>
               <span>
                 {type === 'dropdown' ? `Custom value?` : 'Input Type'}
               </span>
@@ -503,7 +533,7 @@ const FormInput: React.FC<
             <Toggle>
               <StyledInput
                 {...inputProps}
-                {...(isYesNo && { 'aria-label': title || name })}
+                aria-label={title || name}
                 required={false}
               />
               <Slider active={String(!!inputValue)} />
@@ -547,16 +577,16 @@ const FormInput: React.FC<
         type !== 'hidden' && <StyledInput {...inputProps} />}
 
       {(error || apiError) && (
-        <ErrorMessage warning={title === 'Logo'}>
+        <ErrorMessage id={errorId} warning={title === 'Logo'}>
           {error?.message || apiError}
         </ErrorMessage>
       )}
       {logoError && (
-        <ErrorMessage warning={!!logoError}>{logoError}</ErrorMessage>
+        <ErrorMessage id={logoErrorId} warning={!!logoError}>
+          {logoError}
+        </ErrorMessage>
       )}
-      {helperText && !error && !apiError && !logoError && (
-        <HelperText>{helperText}</HelperText>
-      )}
+      {showHelper && <HelperText id={helperId}>{helperText}</HelperText>}
     </Container>
   );
 };

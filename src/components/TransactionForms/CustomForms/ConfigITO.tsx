@@ -10,10 +10,10 @@ import { getPrecision } from '@/utils/precisionFunctions';
 import { useRouter } from 'next/router';
 import React, { PropsWithChildren, useEffect, useRef, useState } from 'react';
 import { useFieldArray, useFormContext } from 'react-hook-form';
-import { HiTrash } from 'react-icons/hi';
 import { toast } from 'react-toastify';
 import { IContractProps } from '.';
 import FormInput from '../FormInput';
+import RemoveButton from '../RemoveButton';
 import { KDASelect } from '../KDASelect';
 import {
   ButtonContainer,
@@ -120,7 +120,9 @@ const ConfigITO: React.FC<PropsWithChildren<IContractProps>> = ({
         <>
           <MainSection {...sectionProps} />
           <WhitelistConfigSection {...sectionProps} />
-          <WhitelistSection />
+          <WhitelistSection
+            precision={collection.isNFT ? 0 : collection.precision}
+          />
           <PackInfoSection collection={collection} />
         </>
       )}
@@ -214,8 +216,8 @@ const WhitelistConfigSection: React.FC<PropsWithChildren<ISectionProps>> = ({
 };
 
 export const WhitelistSection: React.FC<
-  PropsWithChildren<{ top?: number }>
-> = ({ top }) => {
+  PropsWithChildren<{ top?: number; precision?: number }>
+> = ({ top, precision }) => {
   const { control, getValues } = useFormContext<any>();
   const router = useRouter();
   const { fields, append, remove } = useFieldArray({
@@ -230,7 +232,8 @@ export const WhitelistSection: React.FC<
       {fields.map((field, index) => (
         <FormSection key={field.id} inner top={top}>
           <SectionTitle>
-            <HiTrash
+            <RemoveButton
+              label={`Remove whitelisted address ${index + 1}`}
               onClick={() =>
                 removeWrapper({ index, remove, getValues, router })
               }
@@ -247,6 +250,7 @@ export const WhitelistSection: React.FC<
             name={`whitelistInfo[${index}].limit`}
             title={`Limit`}
             type="number"
+            precision={precision}
             span={2}
             tooltip={tooltip.whitelistInfo.limit}
           />
@@ -400,7 +404,10 @@ export const PackInfoSection: React.FC<
         return (
           <FormSection key={field.id} inner top={top}>
             <SectionTitle>
-              <HiTrash onClick={() => removePackInfo(index)} />
+              <RemoveButton
+                label={`Remove pack info ${index + 1}`}
+                onClick={() => removePackInfo(index)}
+              />
               Pack Info for {getOrder(index + 1)} Currency{' '}
               {currencyId ? `(${currencyId})` : ''}
             </SectionTitle>
@@ -592,7 +599,12 @@ const NFTPackItems = ({
   return (
     <FormSection inner>
       <SectionTitle>
-        {fields.length > 2 && <HiTrash onClick={() => removePack(packIndex)} />}
+        {fields.length > 2 && (
+          <RemoveButton
+            label={`Remove pack ${packIndex + 1}`}
+            onClick={() => removePack(packIndex)}
+          />
+        )}
         Pack {packIndex + 1}
       </SectionTitle>
       <FormInput
@@ -639,7 +651,12 @@ const FungibleMultiPackItems = ({
     return (
       <FormSection inner key={field.id}>
         <SectionTitle>
-          {fields.length > 2 && <HiTrash onClick={() => removePack(index)} />}
+          {fields.length > 2 && (
+            <RemoveButton
+              label={`Remove pack ${index + 1}`}
+              onClick={() => removePack(index)}
+            />
+          )}
           Pack {index + 1}
         </SectionTitle>
         <PackRange>

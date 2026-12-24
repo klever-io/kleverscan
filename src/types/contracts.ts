@@ -263,6 +263,8 @@ export interface IRolesInfo {
   address: string;
   hasRoleMint: boolean;
   hasRoleSetITOPrices: boolean;
+  hasRoleDeposit?: boolean;
+  hasRoleTransfer?: boolean;
 }
 
 export interface ICreateValidatorContract {

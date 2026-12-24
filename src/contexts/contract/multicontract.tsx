@@ -5,6 +5,8 @@ import { getParsedAssetPool } from '@/services/requests/pool';
 import { IAsset, IAssetPool, ICollectionList } from '@/types';
 import { ContractsIndex } from '@/types/contracts';
 import { setQueryAndRouter } from '@/utils';
+import { parseContractDetails } from '@/utils/contractDetails';
+import { pickFormKeys } from '@/utils/contractDetails/formKeys';
 import { capitalizeError } from '@/utils/errorMessage';
 import { BASE_TX_SIZE, KLV_PRECISION } from '@/utils/globalVariables';
 import { useRouter } from 'next/router';
@@ -13,7 +15,6 @@ import { useQuery } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { useMobile } from '../mobile';
 import { useFees } from './fees';
-import { initialFormValues } from './initialFormValues';
 
 export interface IQueue {
   elementId: number;
@@ -31,6 +32,14 @@ export interface IFeesMsgs {
   totalFeesMsg: string;
   totalKappFeesMsg: string;
   totalBandwidthFeesMsg: string;
+}
+
+export interface IEstimatedFees {
+  totalFees: number;
+  totalKappFees: number;
+  totalBandwidthFees: number;
+  kda: string;
+  precision: number;
 }
 
 interface IMulticontract {
@@ -57,12 +66,13 @@ interface IMulticontract {
   setIsMultiContract: React.Dispatch<React.SetStateAction<boolean>>;
   setShowMultiContracts: React.Dispatch<React.SetStateAction<boolean>>;
   setSelectedContractAndQuery: (contractType: string) => void;
-  setMetadata: (metadata: string) => void;
-  setCollection: (collection?: ICollectionList) => void;
+  setMetadata: (metadata: string, elementId?: number) => void;
+  setCollection: (collection?: ICollectionList, elementId?: number) => void;
   setSelectedRoyaltiesFees: (amount: number) => void;
-  setCollectionAssetId: (id: number) => void;
+  setCollectionAssetId: (id: number, elementId?: number) => void;
   setKdaFeeAsset: React.Dispatch<React.SetStateAction<ICollectionList | null>>;
   processFeesMsgs: () => IFeesMsgs;
+  getEstimatedFees: () => IEstimatedFees;
   setIsModal: React.Dispatch<React.SetStateAction<boolean>>;
   clearQuery: () => void;
 }
@@ -80,6 +90,16 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
   const [isModal, setIsModal] = useState<boolean>(false);
 
   const indexRef = useRef<number>(0);
+  // The newest queue, ahead of the render: a setter can run from an older
+  // render (the unmount cleanup of a form) or several times in one tick.
+  const liveQueue = useRef(queue);
+  liveQueue.current = queue;
+
+  // React runs the update again on its own state: it has to add up once.
+  const updateQueue = (update: (items: IQueue[]) => IQueue[]) => {
+    liveQueue.current = update(liveQueue.current);
+    setQueue(update);
+  };
 
   const { getKappFee, bandwidthFeeMultiplier } = useFees();
   const { isTablet } = useMobile();
@@ -112,7 +132,7 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
     return feesWithKDAPrecision;
   };
 
-  const getEstimatedFees = () => {
+  const getEstimatedFees = (): IEstimatedFees => {
     if (kdaFeeAsset && kdaFeePool) {
       return {
         totalFees: getFeesInKDA(totalFees, kdaFeePool),
@@ -149,28 +169,32 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
 
   const selectedContractType = queue[parsedIndex]?.contractType;
 
-  const setSelectedContractType = (contractType: string) => {
-    if (queue.length === 0) return;
+  // A removed item gets nothing. The write is in place: the form around a
+  // submit reads its item back before the next render.
+  const writeItem = (elementId: number, write: (item: IQueue) => void) =>
+    updateQueue(items => {
+      const item = items.find(entry => entry.elementId === elementId);
+      if (!item) return items;
 
+      write(item);
+      return [...items];
+    });
+
+  const setSelectedContractType = (contractType: string) => {
     if (contractType === undefined) return;
 
-    const newQueue = [...queue];
-
-    newQueue[parsedIndex].contractType = contractType;
-    newQueue[parsedIndex].contractName = ContractsIndex[getType(contractType)];
-
-    setQueue(newQueue);
+    const contractName = ContractsIndex[getType(contractType)];
+    writeItem(selectedId, item => {
+      item.contractType = contractType;
+      item.contractName = contractName;
+    });
   };
   const setSelectedRoyaltiesFees = (amount: number) => {
-    if (queue.length === 0) return;
-
     if (amount === undefined) return;
 
-    const newQueue = [...queue];
-    if (newQueue[parsedIndex]) {
-      newQueue[parsedIndex]['royaltiesFeeAmount'] = amount;
-    }
-    setQueue(newQueue);
+    writeItem(selectedId, item => {
+      item.royaltiesFeeAmount = amount;
+    });
   };
 
   const setSelectedContractAndQuery = (contract: string) => {
@@ -183,9 +207,7 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
         contract: contract,
       };
 
-      setQueryAndRouter(newQuery, router, {
-        clearQuery: true,
-      });
+      setQueryAndRouter(newQuery, router);
     }
   };
 
@@ -201,36 +223,37 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
 
   const metadata = queue[parsedIndex]?.metadata;
 
-  const setMetadata = (metadata: string) => {
-    const newQueue = [...queue];
-
-    newQueue[parsedIndex].metadata = metadata;
-
-    setQueue(newQueue);
+  // A form that builds its own data names its item: every queue form stays
+  // mounted. Any other caller gets the item selected when it rendered.
+  const setMetadata = (metadata: string, elementId = selectedId) => {
+    writeItem(elementId, item => {
+      item.metadata = metadata;
+    });
   };
 
-  const setCollection = (collection?: ICollectionList) => {
-    const newQueue = [...queue];
-    newQueue[parsedIndex].collection = collection;
-    setQueue(newQueue);
+  // An asset picker names the item of its own form: every queue form stays
+  // mounted. Any other caller gets the selected item.
+  const setCollection = (
+    collection?: ICollectionList,
+    elementId = selectedId,
+  ) => {
+    writeItem(elementId, item => {
+      item.collection = collection;
+    });
   };
 
-  const setCollectionAssetId = (id: number) => {
-    if (queue.length === 0) return;
-
+  const setCollectionAssetId = (id: number, elementId = selectedId) => {
     if (id === undefined) return;
 
-    const newQueue = [...queue];
-    if (newQueue[parsedIndex]) {
-      newQueue[parsedIndex]['collectionAssetId'] = id;
-    }
-    setQueue(newQueue);
+    writeItem(elementId, item => {
+      item.collectionAssetId = id;
+    });
   };
 
   const addToQueue = () => {
     try {
       const componentIndex = ++indexRef.current;
-      const lastContract = queue[queue.length - 1];
+      const lastContract = liveQueue.current[liveQueue.current.length - 1];
       const contractPropsWithIndex = {
         elementId: componentIndex,
       };
@@ -243,7 +266,7 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
         metadata: '',
       };
 
-      setQueue([...queue, newItem]);
+      updateQueue(items => [...items, newItem]);
       setSelectedId(componentIndex);
     } catch (e: any) {
       toast.error(capitalizeError(e));
@@ -261,58 +284,132 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
   const removeContractQueue = (contractIndex: number, e: any) => {
     e.stopPropagation();
 
-    if (queue.length > 1) {
-      const newItems = queue.filter(item => item.elementId !== contractIndex);
+    if (liveQueue.current.length <= 1) return;
 
-      setQueue(newItems);
-      if (contractIndex === selectedId) {
-        setSelectedId(queue[newItems.length - 1].elementId);
-      }
-    }
+    // The last item of a queue stays.
+    updateQueue(items =>
+      items.length > 1
+        ? items.filter(item => item.elementId !== contractIndex)
+        : items,
+    );
+    const newItems = liveQueue.current;
+    setSelectedId(current =>
+      current === contractIndex
+        ? newItems[newItems.length - 1].elementId
+        : current,
+    );
   };
 
-  const resetForms = (defaultValues?: any, contractType?: string) => {
-    const contractPropsWithIndex: IContract = {
-      elementId: 0,
-      defaultValues: initialFormValues(
-        defaultValues,
-        router.query?.contractDetails,
-      ),
-    };
+  const onPage = router.pathname === '/create-transaction';
+  // Null until the first form is made.
+  const wasOnPage = useRef<boolean | null>(null);
+  const multiSeen = useRef(false);
+  const formStart = useRef(0);
 
+  // Ends several contracts without the reset the page's own switch brings.
+  const endMulti = () => {
+    multiSeen.current = false;
+    setIsMultiContract(false);
+  };
+
+  // `keep` is the page's own reset: the asset of the first item stays, and
+  // its type too while several contracts are on. Anything else starts new.
+  const startForm = (
+    keep: boolean,
+    defaultValues?: any,
+    contractType?: string,
+  ) => {
     const selectedContractType =
       (router.query?.contract as string) || contractType || 'TransferContract';
+    const keepType = keep && isMultiContract;
 
     const contractTypeProps = {
-      contractType: isMultiContract
-        ? queue[0]?.contractType
-        : selectedContractType,
-      contractName: isMultiContract
+      contractType: keepType ? queue[0]?.contractType : selectedContractType,
+      contractName: keepType
         ? queue[0]?.contractName
         : ContractsIndex[getType(selectedContractType)],
     };
 
-    setQueue([
-      {
-        elementId: 0,
-        ref: <Contract {...contractPropsWithIndex} />,
-        metadata: '',
-        collection: queue[0]?.collection,
-        royaltiesFeeAmount: queue[0]?.royaltiesFeeAmount,
-        collectionAssetId: queue[0]?.collectionAssetId,
-        ...contractTypeProps,
-      },
-    ]);
+    // A link is outside input and keeps only the keys of its form; an
+    // opener's own defaults are code, pass as they are and win over a link.
+    const linkDetails = defaultValues
+      ? undefined
+      : router.query?.contractDetails;
+    const formDefaults = linkDetails
+      ? pickFormKeys(
+          contractTypeProps.contractType,
+          parseContractDetails(linkDetails),
+        )
+      : parseContractDetails(JSON.stringify(defaultValues || {}));
+
+    // A popup or a page just entered must not start with an earlier asset.
+    const previous = keep ? queue[0] : undefined;
+    const picked = previous?.collection;
+    const linked = formDefaults.collection;
+    // A link that names another asset wins: nothing of the picked one stays.
+    const kept =
+      !picked || !linked || linked === picked.value || linked === picked.assetId
+        ? previous
+        : undefined;
+
+    // The picker shows the kept asset, so the form has to hold it as well,
+    // in the shape a pick writes; a form without an asset field gets none.
+    const keptAsset = kept?.collection?.value
+      ? pickFormKeys(contractTypeProps.contractType, {
+          collection: linked || kept.collection.value,
+          collectionAssetId:
+            formDefaults.collectionAssetId ?? kept.collectionAssetId ?? '',
+        })
+      : {};
+
+    const contractPropsWithIndex: IContract = {
+      elementId: 0,
+      defaultValues: { ...formDefaults, ...keptAsset },
+    };
+
+    // A new start mounts a new form: a mounted one reads the values on
+    // screen back into the fields its new defaults do not name.
+    if (!keep) formStart.current += 1;
+
+    const item = {
+      elementId: 0,
+      ref: <Contract key={formStart.current} {...contractPropsWithIndex} />,
+      metadata: '',
+      collection: kept?.collection,
+      royaltiesFeeAmount: kept?.royaltiesFeeAmount,
+      collectionAssetId: kept?.collectionAssetId,
+      ...contractTypeProps,
+    };
+    updateQueue(() => [item]);
     setSelectedId(0);
   };
 
-  useEffect(() => {
-    if (router.isReady) resetForms();
+  const resetForms = (defaultValues?: any, contractType?: string) => {
+    // A popup names its type or its values, and is one form with its own send
+    // button. Only the page calls without arguments.
+    const popup = defaultValues !== undefined || contractType !== undefined;
+    if (popup) endMulti();
+    startForm(!popup, defaultValues, contractType);
+  };
 
-    if (isMultiContract) {
-      setQueryAndRouter({}, router);
+  useEffect(() => {
+    if (!router.isReady) return;
+
+    // Several contracts exist on the page only. A load and every entry of the
+    // page start one form from the URL; a query change is not an entry.
+    if (wasOnPage.current !== onPage) {
+      const loaded = wasOnPage.current === null;
+      wasOnPage.current = onPage;
+      endMulti();
+      if (loaded || onPage) startForm(false);
+      return;
     }
-  }, [isMultiContract, router.isReady]);
+
+    if (multiSeen.current === isMultiContract) return;
+    multiSeen.current = isMultiContract;
+    startForm(true);
+    if (isMultiContract) setQueryAndRouter({}, router);
+  }, [isMultiContract, router.isReady, onPage]);
 
   const values = {
     queue,
@@ -344,6 +441,7 @@ export const MulticontractProvider: React.FC<PropsWithChildren> = ({
     setCollectionAssetId,
     setKdaFeeAsset,
     processFeesMsgs,
+    getEstimatedFees,
     setIsModal,
     clearQuery,
   };

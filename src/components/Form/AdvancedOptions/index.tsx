@@ -1,21 +1,13 @@
 import { PropsWithChildren } from 'react';
 import { MultiContractModalInfo } from '@/components/Contract/MultiContract/styles';
 import Select from '@/components/Contract/Select';
-import {
-  BalanceContainer,
-  BalanceLabel,
-  FieldLabel,
-  SelectContent,
-} from '@/components/Contract/styles';
+import { FieldLabel } from '@/components/Contract/styles';
 import { getAssetsList } from '@/components/Contract/utils';
 import Tooltip from '@/components/Tooltip';
 import {
   InfoIcon,
-  InputLabel,
-  ModalCreateTxLink,
   Slider,
   StyledInput,
-  Toggle,
   TooltipContainer,
 } from '@/components/TransactionForms/FormInput/styles';
 import { useContract } from '@/contexts/contract';
@@ -40,13 +32,23 @@ import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
 import { IoReloadSharp } from 'react-icons/io5';
 import { useQuery } from '@tanstack/react-query';
-import { AdvancedOptsContainer, ArrowDownIcon, ArrowUpIcon } from '../styles';
 import { MultisignModeToggles } from './MultisignModeToggles';
 import {
-  ExtraOptionContainer,
-  FieldContainer,
-  FlexContainer,
-  ToggleContainer,
+  AssetHead,
+  Chevron,
+  CreateTxLink,
+  DisclosureBody,
+  DisclosureCard,
+  DisclosureHeader,
+  FullSelect,
+  Helper,
+  Indent,
+  ModalNote,
+  Row,
+  RowLabel,
+  RowList,
+  RowSwitch,
+  SelectSlot,
 } from './styles';
 
 const tooltipPermissionID = `The permission ID is set by the account owner and is used to make other accounts able to sign transactions on behalf of the owner.
@@ -84,36 +86,34 @@ const PermID: React.FC<PropsWithChildren> = () => {
     });
 
   return (
-    <FlexContainer>
-      <FieldContainer>
-        <SelectContent>
-          <InputLabel>
-            <span>Permission ID ({parseAddress(senderAccount, 12)})</span>
-            <TooltipContainer>
-              <Tooltip msg={tooltipPermissionID}>
-                <InfoIcon />
-              </Tooltip>
-            </TooltipContainer>
-          </InputLabel>
-          <Select
-            options={parsedPermissions}
-            key={JSON.stringify(parsedPermissions)}
-            onChange={(value: any) => {
-              setPermID(value.value);
-            }}
-            selectedValue={
-              parsedPermissions.length > 0
-                ? parsedPermissions.find(
-                    (item: IDropdownItem) => item.value === permID,
-                  )
-                : undefined
-            }
-            loading={loading}
-            zIndex={4}
-          />
-        </SelectContent>
-      </FieldContainer>
-    </FlexContainer>
+    <Row>
+      <RowLabel>
+        <span>Permission ID ({parseAddress(senderAccount, 12)})</span>
+        <TooltipContainer>
+          <Tooltip msg={tooltipPermissionID}>
+            <InfoIcon />
+          </Tooltip>
+        </TooltipContainer>
+      </RowLabel>
+      <SelectSlot>
+        <Select
+          options={parsedPermissions}
+          key={JSON.stringify(parsedPermissions)}
+          onChange={(value: any) => {
+            setPermID(value.value);
+          }}
+          selectedValue={
+            parsedPermissions.length > 0
+              ? parsedPermissions.find(
+                  (item: IDropdownItem) => item.value === permID,
+                )
+              : undefined
+          }
+          loading={loading}
+          zIndex={4}
+        />
+      </SelectSlot>
+    </Row>
   );
 };
 
@@ -130,41 +130,39 @@ const AccountSelect: React.FC<PropsWithChildren> = () => {
   }, [loggedAccountIsSender]);
 
   return (
-    <FlexContainer>
-      <FieldContainer>
-        <InputLabel>
-          <span>Do you want to use the current account as sender?</span>
-        </InputLabel>
-        <ToggleContainer>
-          No
-          <Toggle>
-            <StyledInput
-              type="checkbox"
-              defaultChecked={loggedAccountIsSender}
-              value={String(loggedAccountIsSender)}
-              onClick={() => {
-                setLoggedAccountIsSender(!loggedAccountIsSender);
-              }}
-            />
-            <Slider active={String(loggedAccountIsSender)} />
-          </Toggle>
-          Yes
-        </ToggleContainer>
-      </FieldContainer>
+    <>
+      <Row>
+        <RowLabel>
+          <span>Send from another account</span>
+        </RowLabel>
+        <RowSwitch>
+          <StyledInput
+            type="checkbox"
+            aria-label="Send from another account"
+            defaultChecked={!loggedAccountIsSender}
+            value={String(loggedAccountIsSender)}
+            onClick={() => {
+              setLoggedAccountIsSender(!loggedAccountIsSender);
+            }}
+          />
+          <Slider active={String(!loggedAccountIsSender)} />
+        </RowSwitch>
+      </Row>
 
       {!loggedAccountIsSender && (
-        <FieldContainer>
-          <InputLabel>
+        <Row $stack>
+          <RowLabel>
             <span>Sender Account Address</span>
             <TooltipContainer>
               <Tooltip msg={tooltipAccount}>
                 <InfoIcon />
               </Tooltip>
             </TooltipContainer>
-          </InputLabel>
+          </RowLabel>
 
           <StyledInput
             placeholder="Sender Account Address"
+            aria-label="Sender Account Address"
             defaultValue={''}
             onChange={e => {
               setSenderAccount(e.target.value);
@@ -172,9 +170,9 @@ const AccountSelect: React.FC<PropsWithChildren> = () => {
               getAssets();
             }}
           />
-        </FieldContainer>
+        </Row>
       )}
-    </FlexContainer>
+    </>
   );
 };
 
@@ -185,34 +183,31 @@ const MultiSigSelect: React.FC<PropsWithChildren> = () => {
 
   return (
     <>
-      <FlexContainer>
-        <FieldContainer>
-          <InputLabel>
-            <span>Does your account needs multiple signatures?</span>
-          </InputLabel>
-          <ToggleContainer>
-            No
-            <Toggle>
-              <StyledInput
-                type="checkbox"
-                defaultChecked={isMultisig.current}
-                value={String(isMultisig.current)}
-                onClick={() => {
-                  isMultisig.current = !isMultisig.current;
-                  setMultiSig(isMultisig.current);
-                }}
-              />
-              <Slider active={String(isMultisig.current)} />
-            </Toggle>
-            Yes
-          </ToggleContainer>
-        </FieldContainer>
-      </FlexContainer>
+      <Row>
+        <RowLabel>
+          <span>This account needs multiple signatures</span>
+        </RowLabel>
+        <RowSwitch>
+          <StyledInput
+            type="checkbox"
+            aria-label="This account needs multiple signatures"
+            defaultChecked={isMultisig.current}
+            value={String(isMultisig.current)}
+            onClick={() => {
+              isMultisig.current = !isMultisig.current;
+              setMultiSig(isMultisig.current);
+            }}
+          />
+          <Slider active={String(isMultisig.current)} />
+        </RowSwitch>
+      </Row>
       {isMultisig.current && (
-        <MultisignModeToggles
-          signTxMultiSign={signTxMultiSign}
-          downloadJSON={downloadJSON}
-        />
+        <Indent>
+          <MultisignModeToggles
+            signTxMultiSign={signTxMultiSign}
+            downloadJSON={downloadJSON}
+          />
+        </Indent>
       )}
       <AccountSelect />
       <PermID />
@@ -232,6 +227,7 @@ const AdvancedOptionsContent: React.FC<PropsWithChildren> = () => {
     kdaFeeAsset,
     setKdaFeeAsset,
     isModal,
+    selectedContractType,
   } = useMulticontract();
 
   const { data: assets, isFetching: assetsFetching } = useQuery({
@@ -400,22 +396,17 @@ const AdvancedOptionsContent: React.FC<PropsWithChildren> = () => {
 
   const kdaSelect = () => {
     return (
-      <FieldContainer>
-        <SelectContent>
-          <BalanceContainer key={kdaFeeAsset?.assetId}>
-            <FieldLabel>KDA to pay fees:</FieldLabel>
+      <Row $stack>
+        <FullSelect>
+          <AssetHead key={kdaFeeAsset?.assetId}>
+            <FieldLabel>Asset to pay fees with</FieldLabel>
             <ReloadWrapper
               onClick={refetch}
               $loading={assetsPoolFetching || assetsFetching || loading}
             >
               <IoReloadSharp />
             </ReloadWrapper>
-            {!isNaN(Number(assetBalance)) && assetBalance !== null && (
-              <BalanceLabel>
-                Balance: {assetBalance / 10 ** (kdaFee.current?.precision || 0)}
-              </BalanceLabel>
-            )}
-          </BalanceContainer>
+          </AssetHead>
           <Select
             key={JSON.stringify(kdaFee.current)}
             collection={kdaFee.current}
@@ -441,8 +432,13 @@ const AdvancedOptionsContent: React.FC<PropsWithChildren> = () => {
               return 'No options available';
             }}
           />
-        </SelectContent>
-      </FieldContainer>
+          {!isNaN(Number(assetBalance)) && assetBalance !== null && (
+            <Helper>
+              Balance: {assetBalance / 10 ** (kdaFee.current?.precision || 0)}
+            </Helper>
+          )}
+        </FullSelect>
+      </Row>
     );
   };
 
@@ -453,53 +449,53 @@ const AdvancedOptionsContent: React.FC<PropsWithChildren> = () => {
   const router = useRouter();
 
   return (
-    <ExtraOptionContainer>
-      {kdaSelect()}
-      <FieldContainer>
-        <InputLabel>
-          <span>Multiple Contract</span>
-        </InputLabel>
-        <ToggleContainer>
-          No
-          <Toggle>
+    <DisclosureBody>
+      <RowList>
+        {kdaSelect()}
+        <Row>
+          <RowLabel>
+            <span>Multiple transactions in one</span>
+          </RowLabel>
+          <RowSwitch>
             <StyledInput
               type="checkbox"
+              aria-label="Multiple transactions in one"
               defaultChecked={isMultiContract}
               value={String(isMultiContract)}
               onClick={() => setIsMultiContract(!isMultiContract)}
               disabled={isModal}
             />
             <Slider active={String(isMultiContract)} disabled={isModal} />
-          </Toggle>
-          Yes
+          </RowSwitch>
           {isModal && (
-            <MultiContractModalInfo>
+            <ModalNote>
               <Tooltip msg="You cannot create a multiple contract using the modal. Go to the `Create Transaction` to create one" />
               <Link
-                href={{ pathname: '/create-transaction', query: router.query }}
+                href={{
+                  pathname: '/create-transaction',
+                  query: { ...router.query, contract: selectedContractType },
+                }}
                 legacyBehavior
               >
-                <ModalCreateTxLink>Create Transaction</ModalCreateTxLink>
+                <CreateTxLink>Create Transaction</CreateTxLink>
               </Link>
-            </MultiContractModalInfo>
+            </ModalNote>
           )}
-        </ToggleContainer>
-      </FieldContainer>
-      <MultiSigSelect />
-      <FieldContainer>
-        <InputLabel>
-          <span>Show/Edit payload?</span>
-          <TooltipContainer>
-            <Tooltip msg={showPayloadTooltip}>
-              <InfoIcon />
-            </Tooltip>
-          </TooltipContainer>
-        </InputLabel>
-        <ToggleContainer>
-          No
-          <Toggle>
+        </Row>
+        <MultiSigSelect />
+        <Row>
+          <RowLabel>
+            <span>Show and edit the payload before sending</span>
+            <TooltipContainer>
+              <Tooltip msg={showPayloadTooltip}>
+                <InfoIcon />
+              </Tooltip>
+            </TooltipContainer>
+          </RowLabel>
+          <RowSwitch>
             <StyledInput
               type="checkbox"
+              aria-label="Show and edit the payload before sending"
               defaultChecked={showPayload.current}
               value={String(showPayload.current)}
               onClick={() => {
@@ -508,11 +504,10 @@ const AdvancedOptionsContent: React.FC<PropsWithChildren> = () => {
               }}
             />
             <Slider active={String(localShowPayload)} />
-          </Toggle>
-          Yes
-        </ToggleContainer>
-      </FieldContainer>
-    </ExtraOptionContainer>
+          </RowSwitch>
+        </Row>
+      </RowList>
+    </DisclosureBody>
   );
 };
 
@@ -520,16 +515,18 @@ const AdvancedOptions: React.FC<PropsWithChildren> = () => {
   const [showAdvancedOpts, setShowAdvancedOpts] = useState(false);
 
   return (
-    <>
-      <AdvancedOptsContainer
+    <DisclosureCard>
+      <DisclosureHeader
+        type="button"
+        aria-expanded={showAdvancedOpts}
         onClick={() => setShowAdvancedOpts(!showAdvancedOpts)}
       >
-        <span>Advanced Options</span>
-        {showAdvancedOpts ? <ArrowUpIcon /> : <ArrowDownIcon />}
-      </AdvancedOptsContainer>
+        <span>Advanced options</span>
+        <Chevron $open={showAdvancedOpts} aria-hidden="true" />
+      </DisclosureHeader>
 
       {showAdvancedOpts ? <AdvancedOptionsContent /> : null}
-    </>
+    </DisclosureCard>
   );
 };
 

@@ -1,6 +1,7 @@
 import { PropsWithChildren } from 'react';
 import { IStakingRewards } from '@/pages/account/[account]';
 import { ICollectionList } from '@/types';
+import { controlLoading } from '@/components/TransactionForms/ControlSkeleton';
 import dynamic from 'next/dynamic';
 import React, { useCallback } from 'react';
 import { IoIosArrowDown } from 'react-icons/io';
@@ -9,7 +10,7 @@ import { Container, TitleLabel } from './styles';
 
 const ReactSelect = dynamic(() => import('react-select'), {
   ssr: false,
-  loading: () => null,
+  loading: controlLoading,
 });
 
 export interface IDropdownItem {
@@ -29,7 +30,6 @@ export interface IFilter extends React.InputHTMLAttributes<HTMLInputElement> {
   zIndex?: number;
   collection?: ICollectionList;
   claimSelectedType?: IStakingRewards;
-  isDisabled?: boolean;
   isModal?: boolean;
   selectedBucket?: string;
   error?: boolean;
@@ -54,7 +54,6 @@ const Select: React.FC<PropsWithChildren<IFilter>> = ({
   zIndex,
   collection,
   claimSelectedType,
-  isDisabled,
   selectedBucket,
   error,
   loading,

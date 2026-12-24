@@ -3,6 +3,7 @@ import { ICollectionList } from '@/types/index';
 import { KLV_PRECISION } from '@/utils/globalVariables';
 import { getPrecision } from '@/utils/precisionFunctions';
 import { TXType } from '@klever/connect';
+import { useEffect, useState } from 'react';
 
 interface ITransaction {
   RawData: Record<string, unknown>;
@@ -21,52 +22,113 @@ const getType = (rawType: string): number => {
   return TXType[type as keyof typeof TXType];
 };
 
+// undefined when the lookup answers with anything but a precision.
+const loadedPrecision = async (
+  assetId: string,
+): Promise<number | undefined> => {
+  const precision: unknown = await getPrecision(assetId);
+  return Number.isInteger(precision) && (precision as number) >= 0
+    ? (precision as number)
+    : undefined;
+};
+
+const knownPrecision = async (assetId: string): Promise<number> => {
+  const precision = await loadedPrecision(assetId);
+  if (precision === undefined) {
+    throw new Error(`Could not load the precision of ${assetId}`);
+  }
+  return precision;
+};
+
+// The precision of an asset id typed into a form, once the typing pauses.
+// undefined until it is known: sending is the guard for that case.
+const useAssetPrecision = (assetId: unknown): number | undefined => {
+  const id = typeof assetId === 'string' ? assetId : '';
+  const [known, setKnown] = useState<{ id: string; precision: number }>();
+
+  useEffect(() => {
+    if (!id) return;
+    let outdated = false;
+    const timeout = setTimeout(async () => {
+      try {
+        const precision = await knownPrecision(id);
+        if (!outdated) setKnown({ id, precision });
+      } catch {
+        // Not known: the field keeps its default and sending refuses.
+      }
+    }, 500);
+    return () => {
+      outdated = true;
+      clearTimeout(timeout);
+    };
+  }, [id]);
+
+  return known?.id === id ? known.precision : undefined;
+};
+
 const parsePackInfoPrecision = async (payload: any) => {
   if (payload.packInfo) {
-    const packAmountPrecision = (await getPrecision(payload.kda)) as number;
-    for (
-      let index = 0;
-      index < Object.entries(payload.packInfo).length;
-      index++
-    ) {
-      const [key, { packs }] = Object.entries(payload.packInfo)[index] as any;
-      const packPricePrecision = (await getPrecision(key)) as number;
-      if (packPricePrecision !== undefined) {
-        packs.forEach((pack: IPackItem) => {
-          pack.price = addPrecision(pack.price, packPricePrecision);
-          pack.amount = addPrecision(pack.amount, packAmountPrecision);
-        });
-      } else return;
+    const blocks = Object.entries(payload.packInfo) as [string, any][];
+    if (blocks.length === 0) return;
+
+    // Every precision is known before a pack is scaled: an unscaled price
+    // would be sent as smallest units, so the payload is refused as a whole.
+    const packAmountPrecision = await knownPrecision(payload.kda);
+    const packPricePrecisions: number[] = [];
+    for (const [key] of blocks) {
+      packPricePrecisions.push(await knownPrecision(key));
     }
+
+    blocks.forEach(([key, { packs }], index) => {
+      packs.forEach((pack: IPackItem) => {
+        pack.price = addPackPrecision(
+          'price',
+          pack.price,
+          key,
+          packPricePrecisions[index],
+        );
+        pack.amount = addPackPrecision(
+          'amount',
+          pack.amount,
+          payload.kda,
+          packAmountPrecision,
+        );
+      });
+    });
   }
 };
 
 const parseWhitelistInfoPrecision = async (payload: any) => {
   if (payload.whitelistInfo) {
-    const assetPrecision = (await getPrecision(payload.kda)) as number;
+    const assetPrecision = await loadedPrecision(payload.kda);
+    const requests = Object.values(payload.whitelistInfo) as {
+      limit: number;
+    }[];
 
-    Object.values(payload.whitelistInfo).forEach(
-      async (whitelistInfoRequest: any) => {
-        if (assetPrecision !== undefined) {
-          whitelistInfoRequest.limit = addPrecision(
-            whitelistInfoRequest.limit,
-            assetPrecision,
-          );
-        } else return;
-      },
+    // Every limit is checked before one is scaled.
+    const limits = requests.map(request =>
+      addAmountPrecision(
+        'Whitelist limit',
+        request.limit,
+        payload.kda,
+        assetPrecision,
+      ),
     );
+    requests.forEach((request, index) => {
+      request.limit = limits[index];
+    });
   }
 };
 
-const parseSplitRoyaltiesPrecision = async (payload: any) => {
+const parseSplitRoyaltiesPrecision = (payload: any) => {
   if (payload.royalties?.splitRoyalties === undefined) {
     return;
   }
 
   Object.values(payload.royalties.splitRoyalties).forEach(
-    async (splitRoyaltiesInfo: any) => {
+    (splitRoyaltiesInfo: any) => {
       Object.keys(splitRoyaltiesInfo).forEach(key => {
-        splitRoyaltiesInfo[key] = splitRoyaltiesInfo[key] * 100; //precision 2
+        splitRoyaltiesInfo[key] = addPrecision(splitRoyaltiesInfo[key], 2);
       });
     },
   );
@@ -74,6 +136,65 @@ const parseSplitRoyaltiesPrecision = async (payload: any) => {
 
 const addPrecision = (value: number, precision: number) => {
   return Math.round(value * 10 ** precision);
+};
+
+// Counted on the text: 1.1 * 10 ** 6 is not whole in floating point. Fifteen
+// digits drop the noise of a computed amount such as 0.36 + 1.
+const countDecimals = (value: number): number => {
+  const cleaned = Number(Number(value).toPrecision(15));
+  if (!Number.isFinite(cleaned)) return 0;
+  const [mantissa, exponent = '0'] = String(cleaned).split('e');
+  const fraction = mantissa.split('.')[1] || '';
+  return Math.max(0, fraction.length - Number(exponent));
+};
+
+const addPackPrecision = (
+  field: 'price' | 'amount',
+  value: number,
+  assetId: string,
+  precision: number,
+) => {
+  if (countDecimals(value) > precision) {
+    throw new Error(
+      `Pack ${field} ${value} has too many decimals, ${assetId} allows at most ${precision}`,
+    );
+  }
+  return addPrecision(value, precision);
+};
+
+// As typed: the fifteen digit form only stands in when the difference is
+// floating point noise (0.1 + 0.2), so a typed sixteenth digit still counts.
+const amountDecimals = (value: number): number => {
+  if (!Number.isFinite(value)) return 0;
+  const [mantissa, exponent = '0'] = String(value).split('e');
+  const fraction = mantissa.split('.')[1] || '';
+  const typed = Math.max(0, fraction.length - Number(exponent));
+  const cleaned = Number(value.toPrecision(15));
+  const isNoise = Math.abs(value - cleaned) <= Math.abs(value) * Number.EPSILON;
+  return isNoise ? Math.min(typed, countDecimals(value)) : typed;
+};
+
+// An asset amount is sent whole in its smallest unit or not at all: it is
+// never rounded, and never scaled with a precision that did not load.
+const addAmountPrecision = (
+  label: string,
+  value: number,
+  assetId: string,
+  precision: number | undefined,
+) => {
+  if (precision === undefined) {
+    // Zero and an amount that is not there need no precision.
+    if (Number(value)) {
+      throw new Error(`Could not load the precision of ${assetId}`);
+    }
+    return addPrecision(value, 0);
+  }
+  if (amountDecimals(Number(value)) > precision) {
+    throw new Error(
+      `${label} ${value} has too many decimals, ${assetId} allows at most ${precision}`,
+    );
+  }
+  return addPrecision(value, precision);
 };
 
 const precisionParse = async (
@@ -86,6 +207,7 @@ const precisionParse = async (
   const addFieldPrecision = async (
     fieldName: string,
     precisionField: string,
+    label: string,
   ) => {
     const field = payload[fieldName];
     if (!field) return;
@@ -93,11 +215,19 @@ const precisionParse = async (
     if (typeof field !== 'number') {
       return;
     }
-    const precision = await getPrecision(precisionField);
-    payload[fieldName] = addPrecision(field, precision);
+    payload[fieldName] = addAmountPrecision(
+      label,
+      field,
+      precisionField,
+      await loadedPrecision(precisionField),
+    );
   };
 
-  const addRoyalitiesPrecision = (payload: any, assetPrecision: number) => {
+  const addRoyalitiesPrecision = (
+    payload: any,
+    assetPrecision: number | undefined,
+    assetName: string,
+  ) => {
     if (
       payload?.royalties === undefined ||
       Object.keys(payload?.royalties)?.length === 0
@@ -105,13 +235,17 @@ const precisionParse = async (
       return;
     }
 
-    payload.royalties.transferFixed = addPrecision(
+    payload.royalties.transferFixed = addAmountPrecision(
+      'Transfer fixed royalty',
       payload.royalties.transferFixed,
+      'KLV',
       KLV_PRECISION,
     );
 
-    payload.royalties.marketFixed = addPrecision(
+    payload.royalties.marketFixed = addAmountPrecision(
+      'Market fixed royalty',
       payload.royalties.marketFixed,
+      'KLV',
       KLV_PRECISION,
     );
 
@@ -125,14 +259,21 @@ const precisionParse = async (
       percentagePrecision,
     );
 
-    payload.royalties.itoFixed = addPrecision(
+    payload.royalties.itoFixed = addAmountPrecision(
+      'ITO fixed royalty',
       payload.royalties.itoFixed,
+      'KLV',
       KLV_PRECISION,
     );
 
     if (payload.royalties.transferPercentage) {
       payload.royalties.transferPercentage.forEach((item: any) => {
-        item.amount = addPrecision(item.amount, assetPrecision);
+        item.amount = addAmountPrecision(
+          'Transfer royalty amount',
+          item.amount,
+          assetName,
+          assetPrecision,
+        );
         item.percentage = addPrecision(item.percentage, percentagePrecision);
 
         addPrecision(item.amount, payload?.precision || 0);
@@ -144,37 +285,61 @@ const precisionParse = async (
     case 'FreezeContract':
     case 'AssetTriggerContract':
       assetId = payload.assetId ? payload.assetId : payload.kda || 'KLV';
-      await addFieldPrecision('amount', assetId);
-      await addFieldPrecision('value', assetId);
+      await addFieldPrecision('amount', assetId, 'Amount');
+      await addFieldPrecision('value', assetId, 'Max amount');
       if (payload?.staking?.apr)
         payload.staking.apr = addPrecision(
           payload.staking.apr,
           percentagePrecision,
         );
       parseSplitRoyaltiesPrecision(payload);
-      addRoyalitiesPrecision(payload, await getPrecision(assetId));
+      addRoyalitiesPrecision(payload, await loadedPrecision(assetId), assetId);
       if (payload?.kdaPool?.fRatioKDA) {
-        payload.kdaPool.fRatioKDA = addPrecision(
+        payload.kdaPool.fRatioKDA = addAmountPrecision(
+          'KDA per KLV rate',
           payload.kdaPool.fRatioKDA,
-          await getPrecision(assetId),
+          assetId,
+          await loadedPrecision(assetId),
         );
       }
       if (payload?.kdaPool?.fRatioKLV) {
-        payload.kdaPool.fRatioKLV = addPrecision(
+        payload.kdaPool.fRatioKLV = addAmountPrecision(
+          'KLV ratio',
           payload.kdaPool.fRatioKLV,
+          'KLV',
           KLV_PRECISION,
         );
       }
       break;
     case 'VoteContract':
-      payload.amount = addPrecision(payload.amount, KLV_PRECISION);
+      payload.amount = addAmountPrecision(
+        'Amount',
+        payload.amount,
+        'KFI',
+        KLV_PRECISION,
+      );
       break;
-    case 'CreateAssetContract':
+    case 'CreateAssetContract': {
       precision = payload.precision || 0;
+      // The asset has no id yet, so the refusal names its ticker.
+      const newAsset =
+        typeof payload.ticker === 'string' && payload.ticker
+          ? payload.ticker
+          : 'this asset';
 
-      payload.initialSupply = addPrecision(payload.initialSupply, precision);
+      payload.initialSupply = addAmountPrecision(
+        'Initial supply',
+        payload.initialSupply,
+        newAsset,
+        precision,
+      );
 
-      payload.maxSupply = addPrecision(payload.maxSupply, precision);
+      payload.maxSupply = addAmountPrecision(
+        'Max supply',
+        payload.maxSupply,
+        newAsset,
+        precision,
+      );
 
       if (payload?.staking?.apr)
         payload.staking.apr = addPrecision(
@@ -182,18 +347,21 @@ const precisionParse = async (
           percentagePrecision,
         );
 
-      addRoyalitiesPrecision(payload, payload.precision || 0);
+      addRoyalitiesPrecision(payload, precision, newAsset);
 
       parseSplitRoyaltiesPrecision(payload);
       break;
+    }
     case 'CreateValidatorContract':
     case 'ValidatorConfigContract':
       payload.commission = addPrecision(
         payload.commission,
         percentagePrecision,
       );
-      payload.maxDelegationAmount = addPrecision(
+      payload.maxDelegationAmount = addAmountPrecision(
+        'Max delegation amount',
         payload.maxDelegationAmount,
+        'KLV',
         KLV_PRECISION,
       );
       break;
@@ -206,32 +374,51 @@ const precisionParse = async (
       await parsePackInfoPrecision(payload);
       await parseWhitelistInfoPrecision(payload);
 
-      await addFieldPrecision('maxAmount', payload.kda);
-      await addFieldPrecision('defaultLimitPerAddress', payload.kda);
+      await addFieldPrecision('maxAmount', payload.kda, 'Max amount');
+      await addFieldPrecision(
+        'defaultLimitPerAddress',
+        payload.kda,
+        'Default limit per address',
+      );
       break;
     case 'BuyContract':
       if (payload.buyType === 0) {
         const assetId = payload.id;
-        const assetIdPrecision = (await getPrecision(assetId)) as number;
-        payload.amount = addPrecision(payload.amount, assetIdPrecision);
-
+        const assetIdPrecision = await loadedPrecision(assetId);
         const currencyId = payload.currencyId;
-        const currencyIdPrecision = (await getPrecision(currencyId)) as number;
-        payload.currencyAmount = addPrecision(
+        const currencyIdPrecision = await loadedPrecision(currencyId);
+
+        // Both are checked before one is scaled.
+        const amount = addAmountPrecision(
+          'Amount',
+          payload.amount,
+          assetId,
+          assetIdPrecision,
+        );
+        const currencyAmount = addAmountPrecision(
+          'Currency amount',
           payload.currencyAmount,
+          currencyId,
           currencyIdPrecision,
         );
+        payload.amount = amount;
+        payload.currencyAmount = currencyAmount;
       } else {
         const currencyId = payload.currencyId;
         const itemPrice = payload.amount;
-        const currencyIdPrecision = (await getPrecision(currencyId)) as number;
-        payload.amount = addPrecision(itemPrice, currencyIdPrecision);
+        const currencyIdPrecision = await loadedPrecision(currencyId);
+        payload.amount = addAmountPrecision(
+          'Price',
+          itemPrice,
+          currencyId,
+          currencyIdPrecision,
+        );
       }
       break;
     case 'SellContract':
       assetId = payload.currencyId;
-      await addFieldPrecision('price', assetId);
-      await addFieldPrecision('reservePrice', assetId);
+      await addFieldPrecision('price', assetId, 'Price');
+      await addFieldPrecision('reservePrice', assetId, 'Reserve price');
       break;
     case 'CreateMarketplaceContract':
     case 'ConfigMarketplaceContract':
@@ -242,17 +429,19 @@ const precisionParse = async (
       break;
     case 'WithdrawContract':
       assetId = payload?.currencyId;
-      await addFieldPrecision('amount', assetId);
+      await addFieldPrecision('amount', assetId, 'Amount');
       break;
     case 'DepositContract':
       assetId = payload?.currencyId;
-      await addFieldPrecision('amount', assetId);
+      await addFieldPrecision('amount', assetId, 'Amount');
     case 'SmartContract':
       if (payload.callValue) {
         for (const assetId in payload.callValue) {
-          payload.callValue[assetId] = addPrecision(
+          payload.callValue[assetId] = addAmountPrecision(
+            'Call value',
             payload.callValue[assetId],
-            await getPrecision(assetId),
+            assetId,
+            await loadedPrecision(assetId),
           );
         }
       }
@@ -608,9 +797,11 @@ const buildTransaction = async (
     return { ...contract.payload, contractType: contract.type };
   });
 
-  const nonce = options?.nonce
-    ? options.nonce
-    : (await getNonce())?.data?.nonce || 0;
+  // 0 is a real nonce (an account that never sent); only undefined means unset.
+  const nonce =
+    options?.nonce !== undefined
+      ? options.nonce
+      : (await getNonce())?.data?.nonce || 0;
 
   const permID = options?.permID || 0;
 
@@ -656,4 +847,5 @@ export {
   getType,
   precisionParse,
   showAssetIdInput,
+  useAssetPrecision,
 };

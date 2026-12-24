@@ -3,12 +3,10 @@ import {
   FormSection,
   SectionTitle,
 } from '@/components/TransactionForms/styles';
-import { getNetwork } from '@/utils/networkFunctions';
-import { isKVMAvailable } from '@/utils/kvm';
 import { useRouter } from 'next/router';
 import { PropsWithChildren } from 'react';
 import { useFieldArray, useFormContext } from 'react-hook-form';
-import { HiTrash } from 'react-icons/hi';
+import RemoveButton from '../../../RemoveButton';
 import {
   InfoIcon,
   TooltipContainer,
@@ -17,6 +15,7 @@ import {
 import { ButtonContainer } from '../../../styles';
 import { removeWrapper } from '../../utils';
 import { assetsTooltip as tooltip } from '../../utils/tooltips';
+import { showsRoleTransfer } from '../hiddenFields';
 
 export const RolesSection: React.FC<PropsWithChildren> = () => {
   const { control, getValues } = useFormContext<any>();
@@ -25,8 +24,6 @@ export const RolesSection: React.FC<PropsWithChildren> = () => {
     control,
     name: 'roles',
   });
-
-  const network = getNetwork();
 
   return (
     <FormSection>
@@ -42,7 +39,8 @@ export const RolesSection: React.FC<PropsWithChildren> = () => {
       {fields.map((field, index) => (
         <FormSection key={field.id} inner>
           <SectionTitle>
-            <HiTrash
+            <RemoveButton
+              label={`Remove Role ${index + 1}`}
               onClick={() =>
                 removeWrapper({ index, remove, getValues, router })
               }
@@ -70,15 +68,15 @@ export const RolesSection: React.FC<PropsWithChildren> = () => {
             tooltip={tooltip.roles.hasRoleSetITOPrices}
           />
           <FormInput
-            name={`role.hasRoleDeposit`}
+            name={`roles[${index}].hasRoleDeposit`}
             title={`Has Role Deposit`}
             type="checkbox"
             toggleOptions={['No', 'Yes']}
             tooltip={tooltip.roles.hasRoleDeposit}
           />
-          {isKVMAvailable(network) && (
+          {showsRoleTransfer() && (
             <FormInput
-              name={`role.hasRoleTransfer`}
+              name={`roles[${index}].hasRoleTransfer`}
               title={`Has Role Transfer`}
               type="checkbox"
               toggleOptions={['No', 'Yes']}

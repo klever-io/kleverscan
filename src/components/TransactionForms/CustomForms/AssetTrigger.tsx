@@ -3,8 +3,6 @@ import { useNetworkParams } from '@/contexts/contract/networkParams';
 import { useExtension } from '@/contexts/extension';
 import { ICollectionList } from '@/types';
 import { assetTriggerTypes } from '@/utils/contracts';
-import { isKVMAvailable } from '@/utils/kvm';
-import { getNetwork } from '@/utils/networkFunctions';
 import { deepCopyObject } from '@/utils/objectFunctions';
 import React, { PropsWithChildren, useEffect } from 'react';
 
@@ -19,6 +17,12 @@ import {
 } from '../FormInput/styles';
 import { KDASelect } from '../KDASelect';
 import { FormBody, FormSection, SectionTitle } from '../styles';
+import {
+  showsApr,
+  showsMarketRoyalties,
+  showsRoleTransfer,
+  showsTransferPercentage,
+} from './CreateAsset/hiddenFields';
 import { RoyaltiesSection } from './CreateAsset/RoyaltiesSection';
 import { StakingSection } from './CreateAsset/StakingSection';
 import { URIsSection } from './CreateAsset/URIsSection';
@@ -36,9 +40,102 @@ export interface IMetadataOptions {
   setMetadata: (metadata: string) => void;
 }
 
+// The dropdown can hand over "8" for 8. Anything else is no trigger type.
+const triggerTypeOf = (value: unknown): number | undefined => {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && /^\d+$/.test(value)) return Number(value);
+  return undefined;
+};
+
+// The data of an Update Metadata: typing and submit build it the same way.
+// A form without an asset shows no text.
+const metadataData = (
+  collection: ICollectionList | undefined,
+  name: string,
+  text: string,
+): string => {
+  if (!collection) return '';
+  if (collection.isNFT) return text;
+  return (
+    Buffer.from(name).toString('hex') + '@' + Buffer.from(text).toString('hex')
+  );
+};
+
+// Update Metadata: the node reads the text from the transaction data only.
 const parseMetadata = (data: any) => {
-  if (data.data !== '') {
-    delete data.data;
+  if (data.triggerType !== 8) return;
+  delete data.metadata;
+  delete data.name;
+};
+
+// What a form below shows only for some assets. Submit asks the same
+// questions, so the value of an input that is not shown is not sent.
+const showsMintValue = (
+  collection: ICollectionList | undefined,
+  collectionAssetId: unknown,
+): boolean =>
+  !!collection &&
+  !collection.isNFT &&
+  !collection.isFungible &&
+  !(collection.value?.split('/').length > 1) &&
+  !collectionAssetId;
+
+const showsHolder = (collection?: ICollectionList): boolean =>
+  !!collection?.isNFT;
+
+const isFPRAsset = (collection?: ICollectionList): boolean =>
+  (collection as any)?.staking?.interestType === 'FPRI';
+
+// Without an asset no input of a trigger type is shown at all.
+const dropHiddenFields = (
+  data: IAssetTrigger,
+  collection?: ICollectionList,
+): void => {
+  switch (data.triggerType) {
+    case 0:
+      if (!showsMintValue(collection, data.collectionAssetId)) {
+        delete data.value;
+      }
+      break;
+    case 6:
+      if (!collection || !showsRoleTransfer()) {
+        delete data.role?.hasRoleTransfer;
+      }
+      break;
+    case 8:
+      if (!showsHolder(collection)) delete data.receiver;
+      break;
+    case 13:
+      // StakingSection shows the APR for neither an FPR asset nor an FPR form.
+      if (
+        !collection ||
+        !showsApr(data.staking?.interestType, isFPRAsset(collection))
+      ) {
+        delete data.staking?.apr;
+      }
+      break;
+    case 14: {
+      // The conditions of RoyaltiesSection and SplitRoyaltiesSection.
+      const royalties = data.royalties;
+      const splits: any[] = Array.isArray(royalties?.splitRoyalties)
+        ? royalties.splitRoyalties
+        : [];
+      if (!collection || !showsTransferPercentage(collection)) {
+        delete data.transferPercentage;
+        delete royalties?.transferPercentage;
+        splits.forEach(split => delete split?.percentTransferPercentage);
+      }
+      if (!collection || !showsMarketRoyalties(collection)) {
+        delete royalties?.marketPercentage;
+        delete royalties?.marketFixed;
+        splits.forEach(split => {
+          delete split?.percentTransferFixed;
+          delete split?.percentMarketPercentage;
+          delete split?.percentMarketFixed;
+        });
+      }
+      break;
+    }
   }
 };
 
@@ -54,13 +151,17 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
   formKey,
   handleFormSubmit,
 }) => {
-  const { handleSubmit, watch, reset } = useFormContext<IAssetTrigger>();
+  const { handleSubmit, watch, reset, getValues } =
+    useFormContext<IAssetTrigger>();
   const { walletAddress } = useExtension();
   const triggerType = watch('triggerType');
+  const triggerKind = triggerTypeOf(triggerType);
 
-  const { metadata, setMetadata, queue } = useMulticontract();
+  const { metadata, setMetadata: setItemMetadata, queue } = useMulticontract();
+  // Every queue form stays mounted: a hidden one writes to its own item.
+  const setMetadata = (value: string) => setItemMetadata(value, formKey);
 
-  const collection = queue[formKey]?.collection;
+  const collection = queue.find(item => item.elementId === formKey)?.collection;
 
   const metadataProps = {
     metadata,
@@ -77,7 +178,16 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
 
   const onSubmit = async (data: IAssetTrigger) => {
     const dataDeepCopy = deepCopyObject(data);
+    // Everything below compares, and the node reads, the number.
+    dataDeepCopy.triggerType = triggerTypeOf(data.triggerType);
     parseURIs(data);
+    // A mode switch empties the item under a form that still shows its text.
+    if (dataDeepCopy.triggerType === 8) {
+      setMetadata(
+        metadataData(collection, data.name || '', data.metadata || ''),
+      );
+    }
+    dropHiddenFields(dataDeepCopy, collection);
     parseAssetTrigger(dataDeepCopy);
     await handleFormSubmit(dataDeepCopy);
   };
@@ -98,14 +208,18 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
           zIndex={4}
           options={assetTriggerTypes}
           required
+          propsValidate={() =>
+            triggerTypeOf(getValues('triggerType')) !== undefined ||
+            'This field is required'
+          }
         />
       </FormSection>
-      <KDASelect required key={triggerType} assetTriggerType={triggerType} />
+      <KDASelect required key={triggerType} assetTriggerType={triggerKind} />
 
-      {triggerType !== undefined &&
+      {triggerKind !== undefined &&
         collection &&
         getAssetTriggerForm(
-          triggerType,
+          triggerKind,
           collection,
           walletAddress,
           metadataProps,
@@ -118,7 +232,6 @@ const MintForm: React.FC<{
   collection: ICollectionList;
   walletAddress: string;
 }> = ({ collection, walletAddress }) => {
-  const hasInternalId = collection.value?.split('/').length > 1;
   const { watch } = useFormContext<any>();
   const watchCollectionAssetId = watch('collectionAssetId');
   const { paramsList } = useNetworkParams();
@@ -144,11 +257,13 @@ const MintForm: React.FC<{
         precision={collection.precision}
         required
       />
-      {!collection.isNFT &&
-      !collection.isFungible &&
-      !hasInternalId &&
-      !watchCollectionAssetId ? (
-        <FormInput name="value" title="Max Amount for new ID" type="number" />
+      {showsMintValue(collection, watchCollectionAssetId) ? (
+        <FormInput
+          name="value"
+          title="Max Amount for new ID"
+          type="number"
+          precision={collection.precision}
+        />
       ) : null}
     </FormSection>
   );
@@ -159,33 +274,35 @@ const UpdateMetadataForm: React.FC<{
   walletAddress: string;
   setMetadata: (metadata: string) => void;
 }> = ({ collection, walletAddress, setMetadata }) => {
-  const { getValues } = useFormContext<any>();
+  const { getValues, setValue } = useFormContext<any>();
   const metadataState = React.useRef({ name: '', metadata: '' });
 
-  const updateNonNFTMetadata = () => {
-    const parsedMetadataString =
-      Buffer.from(metadataState.current.name).toString('hex') +
-      '@' +
-      Buffer.from(metadataState.current.metadata).toString('hex');
-    setMetadata(parsedMetadataString);
+  const writeMetadata = () => {
+    setMetadata(
+      metadataData(
+        collection,
+        metadataState.current.name,
+        metadataState.current.metadata,
+      ),
+    );
   };
 
   const handleNameChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => {
+    // onChange below replaces the form's own handler: without this the form
+    // learns the text on blur only, and submit sends what it knew then.
+    setValue('name', e.target.value);
     metadataState.current.name = e.target.value;
-    updateNonNFTMetadata();
+    writeMetadata();
   };
 
   const handleMetadataChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
   ) => {
-    if (collection.isNFT) {
-      setMetadata(e.target.value);
-    } else {
-      metadataState.current.metadata = e.target.value;
-      updateNonNFTMetadata();
-    }
+    setValue('metadata', e.target.value);
+    metadataState.current.metadata = e.target.value;
+    writeMetadata();
   };
 
   React.useEffect(() => {
@@ -197,11 +314,7 @@ const UpdateMetadataForm: React.FC<{
     metadataState.current.name = currentName;
 
     if (currentMetadata) {
-      if (collection.isNFT) {
-        setMetadata(currentMetadata);
-      } else {
-        updateNonNFTMetadata();
-      }
+      writeMetadata();
     }
   }, [collection.isNFT, collection.value]);
 
@@ -212,7 +325,7 @@ const UpdateMetadataForm: React.FC<{
         title="Mime"
         tooltip={tooltip.updateMetadata.mime}
       />
-      {collection.isNFT && (
+      {showsHolder(collection) && (
         <FormInput
           name="receiver"
           title="NFT Holder Address"
@@ -221,7 +334,7 @@ const UpdateMetadataForm: React.FC<{
           tooltip={tooltip.receiver}
         />
       )}
-      {!collection.isNFT && (
+      {!showsHolder(collection) && (
         <FormInput
           name="name"
           title="Sub-Collection Name"
@@ -253,7 +366,13 @@ const getAssetTriggerForm = (
     case 1:
       return (
         <FormSection>
-          <FormInput name="amount" title="Amount" type="number" required />
+          <FormInput
+            name="amount"
+            title="Amount"
+            type="number"
+            precision={collection.precision}
+            required
+          />
         </FormSection>
       );
     case 2:
@@ -266,7 +385,13 @@ const getAssetTriggerForm = (
             dynamicInitialValue={walletAddress}
             tooltip={tooltip.receiver}
           />
-          <FormInput name="amount" title="Amount" type="number" required />
+          <FormInput
+            name="amount"
+            title="Amount"
+            type="number"
+            precision={collection.precision}
+            required
+          />
         </FormSection>
       );
     case 3:
@@ -334,12 +459,7 @@ const getAssetTriggerForm = (
         </FormSection>
       );
     case 13:
-      return (
-        <StakingSection
-          assetTrigger
-          isFPR={(collection as any)?.staking?.interestType === 'FPRI'}
-        />
-      );
+      return <StakingSection assetTrigger isFPR={isFPRAsset(collection)} />;
     case 14:
       return (
         <RoyaltiesSection
@@ -384,6 +504,7 @@ const KDAFeePoolForm: React.FC<{
         name="kdaPool.quotient"
         title="KDA per KLV Rate"
         type="number"
+        precision={collection.precision}
         required
         tooltip={tooltip.updateKdaPool.quotient}
         helperText={helperText}
@@ -402,8 +523,6 @@ const KDAFeePoolForm: React.FC<{
 };
 
 export const AddRoleSection: React.FC<PropsWithChildren> = () => {
-  const network = getNetwork();
-
   return (
     <FormSection>
       <SectionTitle>
@@ -416,7 +535,6 @@ export const AddRoleSection: React.FC<PropsWithChildren> = () => {
         </TooltipContainer>
       </SectionTitle>
       <FormInput
-        paddingTop={2}
         name={`role.address`}
         title={`Address`}
         span={2}
@@ -443,7 +561,7 @@ export const AddRoleSection: React.FC<PropsWithChildren> = () => {
         toggleOptions={['No', 'Yes']}
         tooltip={tooltip.role.hasRoleDeposit}
       />
-      {isKVMAvailable(network) && (
+      {showsRoleTransfer() && (
         <FormInput
           name={`role.hasRoleTransfer`}
           title={`Has Role Transfer`}

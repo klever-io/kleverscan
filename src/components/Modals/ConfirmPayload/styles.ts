@@ -1,32 +1,59 @@
 import styled from 'styled-components';
+import { ButtonsRow } from '../styles';
+import { errorColor } from '@/components/TransactionForms/formKit';
 
-export const DetailsRow = styled.pre`
-  width: 100%;
-  color: ${props => props.theme.white};
+export const DetailsRow = styled.div`
   position: relative;
-  border-bottom: 1px solid ${props => props.theme.card.border};
-  border-top: 1px solid ${props => props.theme.card.border};
-
-  height: 30rem;
-
+  width: 100%;
+  min-height: 8rem;
+  max-height: 30rem;
+  flex: 1 1 auto;
   overflow: auto;
+  border-radius: 8px;
+  background-color: ${props => props.theme.background};
+  color: ${props => props.theme.black};
+  font-family: 'Fira Mono', monospace;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  cursor: text;
   scroll-behavior: unset;
+
+  pre,
+  code {
+    color: inherit;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
+  }
+`;
+
+export const PayloadButtons = styled(ButtonsRow)`
+  > :first-child {
+    margin-right: auto;
+  }
+
+  @media (max-width: 480px) {
+    > :first-child {
+      margin-right: 0;
+    }
+  }
 `;
 
 export const HiddenTextArea = styled.textarea`
   position: absolute;
-
-  top: 1.2rem;
+  top: 0;
+  left: 0;
   min-width: 100%;
   max-width: 100%;
   height: 100%;
+  margin: 0;
+  padding: 12px;
   color: transparent;
   border: none;
   outline: none;
   resize: none;
   background-color: transparent;
-  padding: 0.5em;
-
+  font: inherit;
   transition: none;
 
   overflow: hidden;
@@ -36,18 +63,11 @@ export const HiddenTextArea = styled.textarea`
 
   tab-size: 1ch;
 
-  caret-color: ${props => props.theme.true.white};
+  caret-color: ${props => props.theme.black};
 `;
 
 export const ErrorMessage = styled.div`
-  margin: 10px;
-
-  color: ${props => props.theme.status.error};
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-
-  svg {
-    min-width: 32px;
-  }
+  color: ${errorColor};
+  font-size: 0.875rem;
+  line-height: 1.4;
 `;

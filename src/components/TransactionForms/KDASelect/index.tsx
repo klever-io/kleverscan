@@ -10,7 +10,6 @@ import { getAssetsList, showAssetIdInput } from '@/components/Contract/utils';
 import {
   DropdownCustomLabel,
   ErrorMessage,
-  MarginRightAutoLabel,
   RequiredSpan,
 } from '@/components/TransactionForms/FormInput/styles';
 import { useContract } from '@/contexts/contract';
@@ -19,12 +18,23 @@ import { ReloadWrapper } from '@/contexts/contract/styles';
 import { useExtension } from '@/contexts/extension';
 import { collectionListCall } from '@/services/requests/collection';
 import { ICollection, ICollectionList, IDropdownItem } from '@/types';
+import { setQueryAndRouter } from '@/utils';
+import { parseContractDetails } from '@/utils/contractDetails';
+import { collectionFromUrl } from '@/utils/contractDetails/urlCollection';
 import { toLocaleFixed } from '@/utils/formatFunctions';
 import { useDebounce } from '@/utils/hooks';
 import { setQuery } from '@/utils/hooks/contract';
 import { useRouter } from 'next/router';
-import { PropsWithChildren, useEffect, useMemo, useState } from 'react';
+import {
+  PropsWithChildren,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { FieldError, useFormContext } from 'react-hook-form';
+import { FormElementIdContext } from './formElement';
+import { useCollectionField } from './useCollectionField';
 import { IoReloadSharp } from 'react-icons/io5';
 import { useQuery } from '@tanstack/react-query';
 
@@ -33,6 +43,8 @@ const collectionContracts = [
   'ITOTriggerContract',
   'WithdrawContract',
 ];
+
+const assetKinds = ['Fungible', 'NonFungible', 'SemiFungible'];
 
 interface IKDASelect {
   assetTriggerType?: number | null;
@@ -67,13 +79,25 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
   const { walletAddress } = useExtension();
 
   const {
-    selectedContractType: contractType,
+    selectedContractType,
     queue,
     setCollection,
     setCollectionAssetId,
     parsedIndex,
+    selectedId,
     isMultiContract,
   } = useMulticontract();
+
+  // Every queue form stays mounted: the picker works on the item of its own
+  // form, and only the visible form reads or writes the link.
+  const formElementId = useContext(FormElementIdContext);
+  const ownItem =
+    formElementId === undefined
+      ? queue[parsedIndex]
+      : queue.find(item => item.elementId === formElementId);
+  const isVisibleForm =
+    formElementId === undefined || formElementId === selectedId;
+  const contractType = ownItem?.contractType ?? selectedContractType;
 
   const {
     register,
@@ -89,7 +113,7 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
   const watchCollectionAssetId = watch('collectionAssetId');
   const watchCollection = watch('collection');
 
-  const collectionAssetId = queue[parsedIndex]?.collectionAssetId;
+  const collectionAssetId = ownItem?.collectionAssetId;
 
   const assetTriggerType =
     props?.assetTriggerType !== undefined ? props?.assetTriggerType : null;
@@ -97,7 +121,7 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
     props?.withdrawType !== undefined ? props?.withdrawType : null;
   const validateFields = props?.validateFields || [];
 
-  const selectedCollection = queue[parsedIndex]?.collection;
+  const selectedCollection = ownItem?.collection;
 
   const {
     data: accountAssetsList,
@@ -123,10 +147,11 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
 
   const [options, setOptions] = useState<IDropdownItem[]>([]);
 
+  const usesOwnedAssets =
+    kAssetContracts.includes(contractType) && assetTriggerType !== 1;
+
   const assetsList = useMemo(() => {
-    return kAssetContracts.includes(contractType) && assetTriggerType !== 1
-      ? kAssetsList || []
-      : accountAssetsList || [];
+    return usesOwnedAssets ? kAssetsList || [] : accountAssetsList || [];
   }, [accountAssetsList, kAssetsList, contractType, assetTriggerType]);
 
   useEffect(() => {
@@ -155,18 +180,30 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
     }
   }, [assetsFetching, kAssetsFetching]);
 
-  const setCollectionValue = async (value?: ICollectionList) => {
-    if (!isMultiContract && router.pathname !== '/') {
-      value?.value &&
-        (await setQuery('collection', value?.value || '', router));
-
-      await new Promise(resolve => setTimeout(resolve, 0));
-      await setQuery('collectionAssetId', '', router);
-    }
-
-    setCollection(value?.value ? value : undefined);
+  const setCollectionValue = (value?: ICollectionList) => {
+    setCollection(value?.value ? value : undefined, formElementId);
     setValue('collection', value?.value || '');
     setValue('collectionAssetId', '');
+
+    // Form and link change in one step: a wait in between let a keystroke
+    // rebuild the link from a form that did not hold the asset yet.
+    if (
+      isVisibleForm &&
+      !isMultiContract &&
+      router.pathname !== '/' &&
+      router.isReady
+    ) {
+      const { collectionAssetId: urlAssetId, ...details } =
+        parseContractDetails(router.query.contractDetails);
+      if (value?.value) details.collection = value.value;
+
+      if (value?.value || urlAssetId) {
+        setQueryAndRouter(
+          { ...router.query, contractDetails: JSON.stringify(details) },
+          router,
+        );
+      }
+    }
 
     validateFields.forEach(field => {
       const value = getValues(field);
@@ -177,7 +214,8 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
     trigger('collection');
   };
 
-  // Initialize collection from form's default values
+  // Initialize collection from form's default values, also when the item
+  // lost it: a popup reopened by the same button keeps its form, not its item.
   useEffect(() => {
     if (watchCollection && assetsList.length > 0) {
       const matchedAsset = assetsList.find(
@@ -185,10 +223,10 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
           asset.value === watchCollection || asset.assetId === watchCollection,
       );
       if (matchedAsset && matchedAsset.value !== selectedCollection?.value) {
-        setCollection(matchedAsset);
+        setCollection(matchedAsset, formElementId);
       }
     }
-  }, [assetsList, watchCollection]);
+  }, [assetsList, watchCollection, selectedCollection?.value]);
 
   const refetch = () => {
     refetchAssetsList();
@@ -196,7 +234,8 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
   };
 
   useEffect(() => {
-    collectionAssetId && setCollectionAssetId(watchCollectionAssetId);
+    collectionAssetId &&
+      setCollectionAssetId(watchCollectionAssetId, formElementId);
   }, [watchCollectionAssetId, collectionAssetId]);
 
   let assetBalance = 0;
@@ -210,47 +249,99 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
   }
 
   useEffect(() => {
-    register('collection', {
-      required: {
-        value: required || false,
-        message: 'This field is required',
-      },
-    });
-  }, [register]);
-
-  useEffect(() => {
     refetch();
   }, [senderAccount]);
 
-  const showAssetIdInputConditional =
-    selectedCollection &&
-    !selectedCollection?.isFungible &&
+  const showsAssetId = (collection?: ICollectionList): boolean =>
+    !!collection &&
+    !collection.isFungible &&
     !collectionContracts.includes(contractType) &&
-    showAssetIdInput(
-      contractType,
-      assetTriggerType,
-      selectedCollection?.assetType,
+    showAssetIdInput(contractType, assetTriggerType, collection.assetType);
+
+  const showAssetIdInputConditional = showsAssetId(selectedCollection);
+
+  // The type alone rules the input out: there is no asset to wait for.
+  const neverShowsAssetId =
+    collectionContracts.includes(contractType) ||
+    !assetKinds.some(kind =>
+      showAssetIdInput(contractType, assetTriggerType, kind),
     );
 
+  // Only an asset id no input has shown is refused. The lists miss assets a
+  // sender may use (another owner or sender, past 100): those go without one.
+  const assetRefusal = (value: unknown, formValues: any) => {
+    if (neverShowsAssetId || !value) return undefined;
+    if (!formValues?.collectionAssetId && !String(value).includes('/'))
+      return undefined;
+
+    const held = ownItem?.collection;
+    if (held?.value === value || held?.assetId === value) return undefined;
+
+    return (usesOwnedAssets ? kAssetsFetching : assetsFetching)
+      ? 'This asset is not loaded yet'
+      : 'This asset is not in the list';
+  };
+
+  useCollectionField(register, required, assetRefusal);
+
+  // An asset the item has not resolved has shown no input so far: its id
+  // waits and the rule above refuses it. Dropped, the asset went without it.
+  const assetPending =
+    !neverShowsAssetId &&
+    !!watchCollection &&
+    selectedCollection?.value !== watchCollection &&
+    selectedCollection?.assetId !== watchCollection;
+
+  // Before the link effect: that one writes an id this one has not seen yet.
   useEffect(() => {
-    if (router.isReady && router.query.contractDetails) {
-      const contractDetails = JSON.parse(
-        router.query.contractDetails as string,
+    if (showAssetIdInputConditional || assetPending) return;
+    if (!getValues('collectionAssetId') && !collectionAssetId) return;
+
+    setValue('collectionAssetId', '');
+    setCollectionAssetId(getValues('collectionAssetId'), formElementId);
+  }, [
+    showAssetIdInputConditional,
+    assetPending,
+    watchCollectionAssetId,
+    collectionAssetId,
+  ]);
+
+  useEffect(() => {
+    if (isVisibleForm && router.isReady && router.query.contractDetails) {
+      const contractDetails = parseContractDetails(
+        router.query.contractDetails,
       );
-      const routerCollectionLabel = contractDetails?.collection;
-      const routerCollection = assetsList?.find(
-        asset => asset.value === routerCollectionLabel,
+      const fromUrl = collectionFromUrl(
+        contractDetails?.collection,
+        assetsList,
+        getValues('collection'),
       );
 
-      setCollection(routerCollection);
-      setValue('collection', routerCollection?.assetId || '');
+      if (!fromUrl.keep) {
+        setCollection(fromUrl.collection, formElementId);
+        setValue('collection', fromUrl.collection?.assetId || '');
+      }
 
-      if (contractDetails?.collectionAssetId) {
-        setCollectionAssetId(Number(contractDetails?.collectionAssetId));
+      const linked = fromUrl.keep ? selectedCollection : fromUrl.collection;
+      if (contractDetails?.collectionAssetId && showsAssetId(linked)) {
+        setCollectionAssetId(
+          Number(contractDetails?.collectionAssetId),
+          formElementId,
+        );
         setValue('collectionAssetId', contractDetails?.collectionAssetId);
       }
     }
   }, [router, assetsList]);
+
+  // After the link effect: a refusal is checked again on what that one left,
+  // also when a refetch of the list in use ends on the same list.
+  useEffect(() => {
+    if (errors?.collection) trigger('collection');
+  }, [
+    assetsList,
+    selectedCollection?.value,
+    usesOwnedAssets ? kAssetsFetching : assetsFetching,
+  ]);
 
   const onChangeHandler = async (value: ICollectionList) => {
     setCollectionValue(value);
@@ -279,20 +370,10 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
     <SelectContainer key={selectedCollection?.assetId}>
       <SelectContent configITO={contractType === 'ConfigITOContract'}>
         <FieldLabel>
-          <MarginRightAutoLabel>
+          <span>
             Select an asset/collection
-          </MarginRightAutoLabel>
-          {required && <RequiredSpan> (required)</RequiredSpan>}
-
-          {selectedCollection?.isFungible && selectedCollection?.balance && (
-            <BalanceLabel>
-              Balance:{' '}
-              {toLocaleFixed(
-                assetBalance / 10 ** (selectedCollection?.precision || 0),
-                selectedCollection?.precision || 0,
-              )}
-            </BalanceLabel>
-          )}
+            {required && <RequiredSpan> (required)</RequiredSpan>}
+          </span>
           <ReloadWrapper onClick={refetch} $loading={loading}>
             <IoReloadSharp />
           </ReloadWrapper>
@@ -306,13 +387,22 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
           zIndex={3}
           error={Boolean(collectionError)}
         />
+        {selectedCollection?.isFungible && selectedCollection?.balance && (
+          <BalanceLabel>
+            Balance:{' '}
+            {toLocaleFixed(
+              assetBalance / 10 ** (selectedCollection?.precision || 0),
+              selectedCollection?.precision || 0,
+            )}
+          </BalanceLabel>
+        )}
         {collectionError && (
-          <ErrorMessage style={{ color: 'red', fontSize: '0.8rem' }}>
+          <ErrorMessage>
             {collectionError?.message || 'This field is required'}
           </ErrorMessage>
         )}
       </SelectContent>
-      {showAssetIdInputConditional && (
+      {showAssetIdInputConditional && selectedCollection && (
         <CollectionIDField
           collection={selectedCollection}
           assetTriggerType={assetTriggerType}
@@ -337,6 +427,7 @@ const CollectionIDField: React.FC<
   const router = useRouter();
   const { walletAddress } = useExtension();
   const { setCollectionAssetId, isMultiContract } = useMulticontract();
+  const formElementId = useContext(FormElementIdContext);
   const {
     register,
     setValue,
@@ -422,7 +513,7 @@ const CollectionIDField: React.FC<
   const collectionIdChangeHandler = async (value: any) => {
     if (!isMultiContract && router.pathname !== '/')
       await setQuery('collectionAssetId', value?.value, router);
-    setCollectionAssetId(value?.value);
+    setCollectionAssetId(value?.value, formElementId);
     setValue('collectionAssetId', value?.value, {
       shouldValidate: true,
     });
@@ -435,29 +526,19 @@ const CollectionIDField: React.FC<
   return (
     <SelectContent>
       <FieldLabel>
-        <MarginRightAutoLabel>Asset ID</MarginRightAutoLabel>
+        <span>Asset ID</span>
         {!collection?.isNFT && selectedCollection?.balance && (
-          <>
-            <ReloadWrapper
-              onClick={e => {
-                e.stopPropagation();
-                e.preventDefault();
+          <ReloadWrapper
+            onClick={e => {
+              e.stopPropagation();
+              e.preventDefault();
 
-                refetch();
-              }}
-              $loading={collectionIdListFetching}
-            >
-              <IoReloadSharp />
-            </ReloadWrapper>
-            <BalanceLabel>
-              Balance:{' '}
-              {toLocaleFixed(
-                selectedCollection?.balance /
-                  10 ** (selectedCollection?.precision || 0),
-                selectedCollection?.precision || 0,
-              )}
-            </BalanceLabel>
-          </>
+              refetch();
+            }}
+            $loading={collectionIdListFetching}
+          >
+            <IoReloadSharp />
+          </ReloadWrapper>
         )}
         <DropdownCustomLabel>
           <span>Custom value?</span>
@@ -493,8 +574,18 @@ const CollectionIDField: React.FC<
           error={Boolean(assetIdError)}
         />
       )}
+      {!collection?.isNFT && selectedCollection?.balance && (
+        <BalanceLabel>
+          Balance:{' '}
+          {toLocaleFixed(
+            selectedCollection?.balance /
+              10 ** (selectedCollection?.precision || 0),
+            selectedCollection?.precision || 0,
+          )}
+        </BalanceLabel>
+      )}
       {assetIdError && (
-        <ErrorMessage style={{ color: 'red', fontSize: '0.8rem' }}>
+        <ErrorMessage>
           {assetIdError?.message || 'This field is required'}
         </ErrorMessage>
       )}

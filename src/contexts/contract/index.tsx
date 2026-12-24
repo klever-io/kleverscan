@@ -12,14 +12,14 @@ import {
   IAssetResponse,
   IAssetsResponse,
   ICollectionList,
-  IFormData,
   INodeAccountResponse,
   Service,
 } from '@/types/index';
+import { cleanPayload } from '@/utils/cleanPayload';
 import { mapTransactionError } from '@/utils/transactionError';
 import { toastIfMultisigPending } from '@/utils/multisign/toast';
 import { contractOptions as allContractOptions } from '@/utils/contracts';
-import { KLV_PRECISION } from '@/utils/globalVariables';
+import { BASE_TX_SIZE, KLV_PRECISION } from '@/utils/globalVariables';
 import { gtagEvent } from '@/utils/gtag';
 import { IMultisignExport } from '@/utils/multisign/export';
 import { submitMultisignTx } from '@/utils/multisign/submit';
@@ -36,6 +36,8 @@ import React, {
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { useExtension } from '../extension';
+import { accountBalances, exceedsBalance, sumCosts } from './balanceCheck';
+import { useFees } from './fees';
 import { useModal } from './modals';
 import { useMulticontract } from './multicontract';
 
@@ -64,7 +66,6 @@ interface IFormPayload {
 
 export interface IContractContext {
   txLoading: boolean;
-  showAdvancedOpts: boolean;
   txHash: string | null;
   showPayload: React.MutableRefObject<boolean>;
   isMultisig: React.MutableRefObject<boolean>;
@@ -76,12 +77,12 @@ export interface IContractContext {
   permID: number;
   senderAccount: string;
   ignoreCheckAmount: React.MutableRefObject<boolean>;
+  broadcasting: React.MutableRefObject<boolean>;
   multisignExport: IMultisignExport | null;
   setMultisignExport: React.Dispatch<
     React.SetStateAction<IMultisignExport | null>
   >;
   setTxLoading: React.Dispatch<React.SetStateAction<boolean>>;
-  setShowAdvancedOpts: React.Dispatch<React.SetStateAction<boolean>>;
   setTxHash: React.Dispatch<React.SetStateAction<string | null>>;
   setContractOptions: React.Dispatch<React.SetStateAction<IContractOption[]>>;
   setPayload: React.Dispatch<React.SetStateAction<any>>;
@@ -95,7 +96,7 @@ export interface IContractContext {
     contractValues: any,
     metadata: string,
     contractType: string,
-    queueLength: number,
+    elementId?: number,
   ) => Promise<void>;
   submitForms: () => Promise<void>;
 }
@@ -104,7 +105,6 @@ export const Contract = createContext({} as IContractContext);
 export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
   const [txLoading, setTxLoading] = useState<boolean>(false);
   const [txHash, setTxHash] = useState<string | null>(null);
-  const [showAdvancedOpts, setShowAdvancedOpts] = useState(false);
   const [contractOptions, setContractOptions] =
     useState<IContractOption[]>(allContractOptions);
   const [payload, setPayload] = useState<any>({});
@@ -116,11 +116,27 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
   const downloadJSON = useRef(false);
   const signTxMultiSign = useRef(false);
   const formsData = useRef<IFormPayload[]>([] as IFormPayload[]);
+  // One payload per queue item, by elementId: a form that submits again
+  // replaces its own.
+  const collected = useRef(new Map<number, IFormPayload>());
+  const sending = useRef(false);
+  // Contract type of a send outside the queue (a wizard); null for the queue.
+  const outsideQueue = useRef<string | null>(null);
+  // True only while submitForms submits every form of the queue.
+  const broadcasting = useRef(false);
   const ignoreCheckAmount = useRef(false);
   const kdaFee = useRef<ICollectionList>({} as ICollectionList);
+  // Balances of each account getAssets loaded, by address.
+  const fetchedBalances = useRef(new Map<string, Map<string, number>>());
+  // Last list each account loaded: a failed load answers with it, not with [].
+  const loadedLists = useRef(new Map<string, ICollectionList[]>());
   const [permID, setPermID] = useState<number>(0);
 
-  const { queue, totalFees, selectedContractType } = useMulticontract();
+  const { queue, totalFees, selectedContractType, getEstimatedFees } =
+    useMulticontract();
+  const currentQueue = useRef(queue);
+  currentQueue.current = queue;
+  const { getKappFee, bandwidthFeeMultiplier } = useFees();
 
   const { setWarningOpen, setShowPayloadOpen } = useModal();
 
@@ -201,12 +217,16 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
       });
     }
 
+    const address = senderAccount !== '' ? senderAccount : walletAddress;
+
     if (
       !account?.data?.account?.assets &&
       account?.data?.account?.balance === (0 || undefined)
     ) {
-      return [] as ICollectionList[];
+      return loadedLists.current.get(address) ?? ([] as ICollectionList[]);
     }
+
+    fetchedBalances.current.set(address, accountBalances(account.data.account));
 
     const accountData: IAccount = account?.data?.account
       ? account.data.account
@@ -229,6 +249,8 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
         limit: 10000,
       },
     });
+    const loaded = loadedLists.current.get(address);
+    if (assetInfo?.error && loaded) return loaded;
 
     assetInfo.data?.assets?.forEach(item => {
       const minEpochsToWithdraw = item?.staking?.minEpochsToWithdraw;
@@ -282,6 +304,7 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     );
 
     const assetsList = [...KLV, ...KFI, ...list];
+    loadedLists.current.set(address, assetsList);
     return assetsList || ([] as ICollectionList[]);
   };
 
@@ -292,6 +315,9 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
       delete parsedValues.collection;
     }
     if (parsedValues.collectionAssetId) {
+      if (!parsedValues.kda) {
+        throw new Error('Select a collection before entering an asset ID');
+      }
       parsedValues['kda'] += `/${parsedValues.collectionAssetId}`;
     }
     if ('collectionAssetId' in parsedValues) {
@@ -330,10 +356,18 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
       return;
     }
 
+    // A form that failed on an earlier attempt left the others' payloads behind.
+    formsData.current = [];
+    collected.current.clear();
     const allForms = document.querySelectorAll('form');
-    allForms.forEach((form: HTMLFormElement) => {
-      form.requestSubmit();
-    });
+    broadcasting.current = true;
+    try {
+      allForms.forEach((form: HTMLFormElement) => {
+        form.requestSubmit();
+      });
+    } finally {
+      broadcasting.current = false;
+    }
   };
 
   const { data: assetsList, refetch: refetchAssetsList } = useQuery({
@@ -347,73 +381,94 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     refetchAssetsList();
   }, [senderAccount]);
 
-  const amountAndFeesGreaterThanBalance = (): boolean => {
-    const formPayloads = formsData.current;
-
-    if (formPayloads[0].type !== 14) {
-      const totalCosts = formPayloads.reduce(
-        (acc, formPayload) => {
-          if (!formPayload.payload?.amount) {
-            return acc;
+  const amountAndFeesGreaterThanBalance = async (
+    formPayloads: IFormPayload[],
+  ): Promise<boolean> => {
+    const sender = senderAccount !== '' ? senderAccount : walletAddress;
+    // With another fee asset selected the fee does not come out of KLV.
+    const feeAsset = kdaFee.current?.value;
+    const feeInKlv = !feeAsset || feeAsset === 'KLV';
+    const sentType = outsideQueue.current;
+    // A wizard pays for its own contract, by the formula of a queue item, and
+    // owes nothing for what the queue holds. An unknown fee (NaN) counts as 0.
+    const feeKlv =
+      sentType === null
+        ? totalFees
+        : formPayloads.reduce(
+            (acc, item) =>
+              acc +
+              getKappFee(sentType) +
+              (item.metadata?.length ?? 0) * bandwidthFeeMultiplier +
+              BASE_TX_SIZE * bandwidthFeeMultiplier,
+            0,
+          );
+    // Until the pool of the fee asset is loaded the estimate is still in KLV,
+    // and only the queue has one: a wizard's fee in that asset is left out.
+    const estimated = feeInKlv || sentType !== null ? null : getEstimatedFees();
+    const costs = sumCosts(
+      formPayloads,
+      feeInKlv ? feeKlv : 0,
+      sentType === null ? sumAllRoyaltiesFees(queue) : {},
+      estimated && estimated.kda === feeAsset
+        ? {
+            assetId: feeAsset,
+            amount: estimated.totalFees,
+            precision: estimated.precision,
           }
-          if (!formPayload.payload?.kda) {
-            acc['KLV'] += formPayload.payload.amount;
-            return acc;
-          }
-
-          acc[formPayload.payload.kda] = formPayload.payload.amount;
-          return acc;
-        },
-        {
-          KLV: 0,
-        } as { [key: string]: number },
+        : undefined,
+    );
+    const exceeds = (
+      listed: ICollectionList[] | undefined,
+      fetched: Map<string, number> | null,
+    ): boolean => {
+      if (exceedsBalance(costs, listed, fetched)) return true;
+      // A Vote spends frozen KFI, held in buckets. Each one is judged on its
+      // own: whether one frozen amount may back several votes is not known.
+      const frozen = listed
+        ?.find(item => item.assetId === 'KFI')
+        ?.buckets?.reduce((acc, current) => acc + current.balance, 0);
+      return formPayloads.some(
+        item => item.type === 14 && (frozen || 0) < item.payload?.amount,
       );
-      totalCosts['KLV'] += totalFees * 10 ** KLV_PRECISION;
+    };
 
-      Object.entries(sumAllRoyaltiesFees(queue)).forEach(
-        ([assetId, { precision, totalFee }]) => {
-          const fee = Number(totalFee) * 10 ** precision;
+    const known = fetchedBalances.current.get(sender) ?? null;
+    if (!exceeds(assetsList, known)) return true;
 
-          if (totalCosts[assetId]) {
-            totalCosts[assetId] += fee;
-          } else {
-            totalCosts[assetId] = fee;
-          }
-        },
+    // The balances may be older than the wallet: look once more, then decide.
+    setTxLoading(true);
+    const refetched = await refetchAssetsList().catch(() => null);
+    const fresh = fetchedBalances.current.get(sender);
+    // A refetch that did not load the account proves nothing: no warning.
+    if (!fresh || fresh === known) return true;
+    if (!exceeds(refetched?.data, fresh)) return true;
+
+    // The form that asked is gone (its popup closed during the refetch).
+    if (formsData.current !== formPayloads) return false;
+
+    // A wizard has no warning dialog on its page: say it, keep nothing armed.
+    if (sentType !== null) {
+      resetFormsData();
+      toast.error(
+        'You do not have enough balance for this transaction and its fee.',
       );
-      for (const assetId in totalCosts) {
-        const amount = totalCosts[assetId];
-        const asset = assetsList?.find(item => item.assetId === assetId);
-        if (asset?.balance && asset.balance < amount) {
-          setWarningOpen(true);
-          setTxLoading(false);
-          return false;
-        }
-      }
-    } else {
-      const kfiAmount = formPayloads.map(asset => ({
-        KFI: asset.payload.amount,
-      }))[0];
-      for (const assetId in kfiAmount) {
-        const amount = kfiAmount[assetId as keyof typeof kfiAmount];
-        const asset = assetsList
-          ?.find(item => item.assetId === assetId)
-          ?.buckets?.reduce((acc, current) => acc + current.balance, 0);
-        if ((asset || 0) < amount) {
-          setWarningOpen(true);
-          setTxLoading(false);
-          return false;
-        }
-      }
+      return false;
     }
 
-    return true;
+    setWarningOpen(true);
+    setTxLoading(false);
+    return false;
   };
 
-  const formSend = async (payload?: IFormPayload[]) => {
-    const formPayloads = payload || formsData.current;
+  const sendForms = async (payload?: IFormPayload[]) => {
+    // An edited payload replaces the collected one, also for "Continue anyway".
+    if (payload) formsData.current = payload;
+    const formPayloads = formsData.current;
 
-    if (!ignoreCheckAmount.current && !amountAndFeesGreaterThanBalance()) {
+    if (
+      !ignoreCheckAmount.current &&
+      !(await amountAndFeesGreaterThanBalance(formPayloads))
+    ) {
       return;
     }
 
@@ -424,26 +479,28 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     }
 
     setTxLoading(true);
-    const parsedDataArray: string[] = [];
-    const parsedPayloads = formPayloads.map(formPayload => {
-      const { type, payload, metadata } = formPayload;
-      const parsedData = Buffer.from(metadata, 'utf-8').toString('base64');
-      parsedDataArray.push(parsedData);
-      return {
-        type,
-        payload,
-      };
-    });
     try {
+      const parsedDataArray: string[] = [];
+      const parsedPayloads = formPayloads.map(formPayload => {
+        const { type, payload, metadata } = formPayload;
+        const parsedData = Buffer.from(metadata, 'utf-8').toString('base64');
+        parsedDataArray.push(parsedData);
+        return {
+          type,
+          payload,
+        };
+      });
       let nonce;
       if (senderAccount !== walletAddress) {
         const senderData: INodeAccountResponse = await api.get({
           route: `address/${senderAccount}`,
           service: Service.NODE,
         });
-        if (!senderData.error) {
-          nonce = senderData.data.account.Nonce || 0;
+        // Without it the build would fall back to the wallet's own nonce.
+        if (senderData.error || !senderData.data?.account) {
+          throw new Error('Could not load the nonce of the sender account');
         }
+        nonce = senderData.data.account.Nonce || 0;
       }
 
       const unsignedTx = await buildTransaction(
@@ -513,38 +570,39 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
   const resetFormsData = () => {
     ignoreCheckAmount.current = false;
     formsData.current = [];
+    collected.current.clear();
     setTxLoading(false);
   };
 
-  const parsePayload = (
-    data: IFormData,
-    metadata: string,
-    contractType: string,
-  ) => {
-    formsData.current = [
-      ...(formsData.current || []),
-      {
-        type: getType(contractType),
-        payload: data,
-        metadata,
-      },
-    ];
+  // Enter in a field can submit the form again while the wallet still signs.
+  const formSend = async (payload?: IFormPayload[]) => {
+    if (sending.current) return;
+    sending.current = true;
+    try {
+      await sendForms(payload);
+    } finally {
+      sending.current = false;
+    }
   };
+
   const handleSubmit = async (
     contractValues: any,
     metadata: string,
     contractType: string,
-    queueLength: number,
+    elementId?: number,
   ) => {
     setTxLoading(true);
 
     let payload;
     try {
-      payload = JSON.parse(
-        JSON.stringify(parseKda(contractValues, contractType)),
+      // Cleaned before the scaling, which turns an empty number into 0, and
+      // after it, which turns a key that is not there into NaN.
+      payload = cleanPayload(
+        JSON.parse(JSON.stringify(parseKda(contractValues, contractType))),
       );
 
       await precisionParse(payload, contractType);
+      payload = cleanPayload(payload);
     } catch (e) {
       toast.error(
         mapTransactionError(
@@ -557,17 +615,34 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
       return;
     }
 
-    parsePayload(payload, metadata, contractType);
+    const formPayload: IFormPayload = {
+      type: getType(contractType),
+      payload,
+      metadata,
+    };
+
+    if (elementId === undefined) {
+      // A wizard sends its one contract outside the queue.
+      formsData.current = [formPayload];
+      outsideQueue.current = contractType;
+    } else {
+      outsideQueue.current = null;
+      collected.current.set(elementId, formPayload);
+      const ids = currentQueue.current.map(item => item.elementId);
+      // Nothing is shown or sent until every item of the queue has delivered.
+      if (!ids.length || !ids.every(id => collected.current.has(id))) {
+        setTxLoading(false);
+        return;
+      }
+      formsData.current = ids.map(
+        id => collected.current.get(id) as IFormPayload,
+      );
+    }
 
     if (showPayload.current) {
       setShowPayloadOpen(true);
       setPayload(formsData.current);
       setTxLoading(false);
-    } else if (queueLength > 1) {
-      setTxLoading(false);
-      if (formsData.current.length === queueLength) {
-        formSend();
-      }
     } else {
       formSend();
     }
@@ -578,8 +653,6 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     setTxLoading,
     txHash,
     setTxHash,
-    showAdvancedOpts,
-    setShowAdvancedOpts,
     getAssets,
     getKAssets,
     showPayload,
@@ -600,6 +673,7 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     senderAccount,
     setSenderAccount,
     ignoreCheckAmount,
+    broadcasting,
     multisignExport,
     setMultisignExport,
   };

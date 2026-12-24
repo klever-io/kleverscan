@@ -5,6 +5,7 @@ import {
   useEffect,
   useCallback,
 } from 'react';
+import { useAssetPrecision } from '@/components/Contract/utils';
 import { depositTypes } from '@/utils/contracts';
 import React from 'react';
 import { useFormContext } from 'react-hook-form';
@@ -18,20 +19,21 @@ type FormData = {
   depositType: number;
   kda: string;
   amount: number;
-  currencyID: string;
+  currencyId: string;
 };
 
 const Deposit: React.FC<PropsWithChildren<IContractProps>> = ({
   formKey,
   handleFormSubmit,
 }) => {
-  const { handleSubmit, watch } = useFormContext<FormData>();
+  const { handleSubmit, watch, setValue } = useFormContext<FormData>();
   const [currencyValue, setCurrencyValue] = useState<string>('');
   const [currencyIsValid, setCurrencyIsValid] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [apiError, setApiError] = useState<string>('');
 
   const depositType: number = watch('depositType');
+  const currencyPrecision = useAssetPrecision(currencyValue);
 
   const onSubmit = async (data: FormData) => {
     try {
@@ -80,6 +82,8 @@ const Deposit: React.FC<PropsWithChildren<IContractProps>> = ({
   const handleChange = (e: ChangeEvent<HTMLInputElement>): void => {
     const newValue = e.target.value.toUpperCase();
     setCurrencyValue(newValue);
+    // The form would otherwise learn the currency only when the field is left.
+    setValue('currencyId', newValue);
   };
 
   return (
@@ -102,6 +106,7 @@ const Deposit: React.FC<PropsWithChildren<IContractProps>> = ({
               name="amount"
               title="Amount"
               type="number"
+              precision={currencyPrecision}
               tooltip={`Amount to be deposited into the ${
                 depositType ? 'KDA Fee' : 'FPR'
               } pool`}

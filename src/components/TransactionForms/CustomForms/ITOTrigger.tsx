@@ -32,7 +32,7 @@ const ITOTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
 
   const { queue } = useMulticontract();
 
-  const collection = queue[formKey]?.collection;
+  const collection = queue.find(item => item.elementId === formKey)?.collection;
 
   const triggerType = watch('triggerType');
 
@@ -81,7 +81,7 @@ const getITOTriggerForm = (
 ) => {
   switch (triggerType) {
     case 0:
-      return <PackInfoSection top={2} />;
+      return <PackInfoSection />;
     case 1:
       return (
         <FormSection>
@@ -167,9 +167,12 @@ const getITOTriggerForm = (
         </FormSection>
       );
     case 7:
-      return <WhitelistSection top={2.5} />;
     case 8:
-      return <WhitelistSection top={2.5} />;
+      return (
+        <WhitelistSection
+          precision={collection?.isNFT ? 0 : collection?.precision}
+        />
+      );
     case 9:
       return (
         <FormSection>

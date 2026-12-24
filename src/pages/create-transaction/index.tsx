@@ -1,28 +1,23 @@
 import { PropsWithChildren } from 'react';
-import { WarningIcon } from '@/assets/calendar';
 import { Transactions as Icon } from '@/assets/title-icons';
 import MultiContract from '@/components/Contract/MultiContract';
-import { ContainerQueueMobile } from '@/components/Contract/MultiContract/styles';
-import {
-  Container as ContainerContract,
-  CreateTxContainer,
-} from '@/components/Contract/styles';
+import FormSkeletonGate from '@/components/Contract/FormSkeleton';
+import TransactionSummary from '@/components/Contract/TransactionSummary';
 import AdvancedOptions from '@/components/Form/AdvancedOptions';
 import Title from '@/components/Layout/Title';
 import WarningModal from '@/components/Modals/Warning';
 import { useContract } from '@/contexts/contract';
 import { useMulticontract } from '@/contexts/contract/multicontract';
 import { useExtension } from '@/contexts/extension';
-import { useMobile } from '@/contexts/mobile';
 import { Header } from '@/styles/common';
 import {
   Container,
-  CreateTxCard,
-  CreateTxCardContainer,
+  Intro,
+  Layout,
+  MainColumn,
+  Notice,
   QueueItemContainer,
   QueueOutContainer,
-  WarningContainer,
-  WarningText,
 } from '@/views/create-transaction';
 import Link from 'next/link';
 import React, { useEffect } from 'react';
@@ -33,17 +28,9 @@ const CreateTransaction: React.FC<PropsWithChildren> = () => {
   const [isAccountEmpty, setIsAccountEmpty] = React.useState<boolean>(false);
   const { extensionInstalled, walletAddress } = useExtension();
 
-  const { isTablet } = useMobile();
-
   const { getAssets } = useContract();
 
-  const {
-    isMultiContract,
-    queue,
-    selectedId,
-    showMultiContracts,
-    setShowMultiContracts,
-  } = useMulticontract();
+  const { isMultiContract, queue, selectedId } = useMulticontract();
 
   useEffect(() => {
     const isAccountEmpty = async () => {
@@ -63,79 +50,21 @@ const CreateTransaction: React.FC<PropsWithChildren> = () => {
 
   return (
     <Container>
-      {extensionInstalled === false && (
-        <WarningContainer>
-          <WarningIcon />
-          <WarningText>
-            Your wallet is not connected. You can preview the transaction, but
-            you will not be able to send it.
-            <p>
-              To send transactions{' '}
-              <a
-                href="https://chromewebstore.google.com/detail/klever-wallet/ifclboecfhkjbpmhgehodcjpciihhmif"
-                target="_blank"
-                rel="noreferrer nofollow"
-              >
-                download the Klever Extension
-              </a>{' '}
-              if you are in a desktop.
-            </p>
-            <p>
-              Or enter this page via{' '}
-              <a
-                href="https://www.klever.io/"
-                target="_blank"
-                rel="noreferrer nofollow"
-              >
-                the Klever Wallet App internal browser
-              </a>{' '}
-              if you are in a mobile device.
-            </p>
-          </WarningText>
-        </WarningContainer>
-      )}
-      {extensionInstalled && isAccountEmpty && (
-        <WarningContainer>
-          <WarningIcon />
-          <WarningText>
-            Your KLV balance{' '}
-            {process.env.DEFAULT_API_HOST?.includes('testnet') && '(testnet)'}{' '}
-            {process.env.DEFAULT_API_HOST?.includes('devnet') && '(devnet)'} is
-            zero. You can preview the transaction, but you will not be able to
-            send it.
-          </WarningText>
-        </WarningContainer>
-      )}
       <Header>
         <Title Icon={Icon} title={'Create Transaction'} />
       </Header>
 
-      <CreateTxCardContainer>
-        <CreateTxCard>
-          <div>
-            <span>
-              Select a contract type, fill in the form fields and click on the
-              &quot;Create Transaction&quot; button. A Klever Extension window
-              will appear and you will fill in your wallet password. At the end,
-              the hash of your transaction will be generated. You can view your
-              transaction details on the{' '}
-              <Link href="/transactions">Transactions</Link> page.
-            </span>
-          </div>
-        </CreateTxCard>
-      </CreateTxCardContainer>
+      <Intro>
+        Pick a transaction type, fill in the form and press Create Transaction.
+        Your Klever wallet opens to sign it. Afterwards you can follow it on the{' '}
+        <Link href="/transactions">Transactions</Link> page.
+      </Intro>
 
-      <ContainerContract>
-        <CreateTxContainer isMultiContract={isMultiContract}>
+      <Layout>
+        <MainColumn>
           {isMultiContract && <MultiContract />}
-          {isTablet && isMultiContract && (
-            <ContainerQueueMobile
-              onClick={() => setShowMultiContracts(!showMultiContracts)}
-            >
-              Queue ( {queue.length} )
-            </ContainerQueueMobile>
-          )}
           <QueueOutContainer>
+            <FormSkeletonGate queueLength={queue.length} />
             {queue.map(item => {
               return (
                 <QueueItemContainer
@@ -147,9 +76,42 @@ const CreateTransaction: React.FC<PropsWithChildren> = () => {
               );
             })}
           </QueueOutContainer>
-        </CreateTxContainer>
-        <AdvancedOptions />
-      </ContainerContract>
+          <AdvancedOptions />
+        </MainColumn>
+        <TransactionSummary>
+          {extensionInstalled === false && (
+            <Notice>
+              Your wallet is not connected. You can preview every form, but to
+              send a transaction you need the{' '}
+              <a
+                href="https://chromewebstore.google.com/detail/klever-wallet/ifclboecfhkjbpmhgehodcjpciihhmif"
+                target="_blank"
+                rel="noreferrer nofollow"
+              >
+                Klever Extension
+              </a>{' '}
+              or the{' '}
+              <a
+                href="https://www.klever.io/"
+                target="_blank"
+                rel="noreferrer nofollow"
+              >
+                Klever Wallet app
+              </a>
+              .
+            </Notice>
+          )}
+          {extensionInstalled && isAccountEmpty && (
+            <Notice>
+              Your KLV balance{' '}
+              {process.env.DEFAULT_API_HOST?.includes('testnet') && '(testnet)'}{' '}
+              {process.env.DEFAULT_API_HOST?.includes('devnet') && '(devnet)'}{' '}
+              is zero. You can preview every form, but you cannot send a
+              transaction.
+            </Notice>
+          )}
+        </TransactionSummary>
+      </Layout>
       <WarningModal message={warningMessage} />
     </Container>
   );

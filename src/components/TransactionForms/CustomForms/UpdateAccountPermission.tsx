@@ -5,7 +5,7 @@ import { setCharAt } from '@/utils/convertString';
 import { binaryOperationsToHex } from '@/utils/permissions';
 import React from 'react';
 import { useFieldArray, useFormContext } from 'react-hook-form';
-import { HiTrash } from 'react-icons/hi';
+import RemoveButton from '../RemoveButton';
 import { IContractProps } from '.';
 import FormInput from '../FormInput';
 import {
@@ -82,9 +82,7 @@ const UpdateAccountPermission: React.FC<PropsWithChildren<IContractProps>> = ({
 
   return (
     <FormBody onSubmit={handleSubmit(onSubmit)} key={formKey}>
-      <FormSection>
-        <PermissionsSection />
-      </FormSection>
+      <PermissionsSection />
     </FormBody>
   );
 };
@@ -115,7 +113,10 @@ const PermissionsSection: React.FC<PropsWithChildren> = () => {
         return (
           <FormSection inner key={field.id}>
             <SectionTitle>
-              <HiTrash onClick={() => removePermission(permissionIndex)} />
+              <RemoveButton
+                label={`Remove permission ${permissionIndex + 1}`}
+                onClick={() => removePermission(permissionIndex)}
+              />
               Permission {permissionIndex + 1}
             </SectionTitle>
             <FormInput
@@ -267,7 +268,10 @@ const SignersSection: React.FC<PropsWithChildren<SignersSectionProps>> = ({
       {fields.map((field, index) => (
         <FormSection inner key={field.id}>
           <SectionTitle>
-            <HiTrash onClick={() => removeSigner(index)} />
+            <RemoveButton
+              label={`Remove signer ${index + 1}`}
+              onClick={() => removeSigner(index)}
+            />
             Signer {index + 1}
           </SectionTitle>
           <FormInput

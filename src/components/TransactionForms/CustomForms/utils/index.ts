@@ -107,6 +107,9 @@ export const parseKDAFeePool = (data: any): void => {
   data.kdaPool.fRatioKLV = 1;
 };
 
+export const PACK_CURRENCY_DUPLICATE =
+  'This currency is already used in another block';
+
 export const parsePackInfo = (data: any, isNFT?: boolean): void => {
   if (data.packInfo === undefined) {
     return;
@@ -114,14 +117,26 @@ export const parsePackInfo = (data: any, isNFT?: boolean): void => {
 
   const packInfoReference = data.packInfo;
 
+  // The node keeps one block per currency: a second one would replace the
+  // first without a word. Checked first, so a refusal leaves data as it was.
+  const labels: string[] = packInfoReference.map((item: any) =>
+    item.currencyId.toUpperCase(),
+  );
+  const duplicate = labels.find(
+    (label, index) => labels.indexOf(label) !== index,
+  );
+  if (duplicate !== undefined) {
+    throw new Error(`${PACK_CURRENCY_DUPLICATE}: ${duplicate}`);
+  }
+
   delete data.packInfo;
 
   if (packInfoReference.length === 0) return;
 
   const packInfo: PackInfo = {};
 
-  packInfoReference.forEach((item: any) => {
-    const label = item.currencyId.toUpperCase();
+  packInfoReference.forEach((item: any, index: number) => {
+    const label = labels[index];
     const parsedPacks = item.packs.map((pack: Pack, index: number) => {
       if (item.packs.length > 1 && index === item.packs.length - 1 && !isNFT) {
         return {
@@ -258,21 +273,22 @@ export const percentageProps = {
 
 export const parseStringToNumberSupply = (data: any): void => {
   if (data.maxSupply && data.maxSupply !== '') {
-    const maxSupply = parseInt(
+    const maxSupply = parseFloat(
       data?.maxSupply?.toString()?.replace(/,/g, ''),
-      10,
     );
     data.maxSupply = maxSupply;
   }
   if (data.initialSupply && data.initialSupply !== '') {
-    const initialSupply = parseInt(
+    const initialSupply = parseFloat(
       data?.initialSupply?.toString()?.replace(/,/g, ''),
-      10,
     );
     data.initialSupply = initialSupply;
   }
   if (data.maxAmount && data.maxAmount !== '') {
-    const maxAmount = parseInt(data?.maxAmount?.replace(/,/g, ''), 10);
+    const maxAmount = parseInt(
+      data?.maxAmount?.toString()?.replace(/,/g, ''),
+      10,
+    );
     data.maxAmount = maxAmount;
   }
 };

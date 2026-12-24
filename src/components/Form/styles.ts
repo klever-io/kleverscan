@@ -1,6 +1,6 @@
-import { lighten } from 'polished';
 import { IoIosArrowDown, IoIosArrowUp } from 'react-icons/io';
 import styled, { css } from 'styled-components';
+import { primaryButton } from '../TransactionForms/formKit';
 
 interface IButton {
   submit?: boolean;
@@ -22,13 +22,14 @@ export const InputWrapper = styled.div``;
 export const FormGap = styled.div<ISpaceForm>``;
 
 export const SubmitContainer = styled.div`
-  margin-top: 1.7rem;
   display: flex;
   flex-direction: column-reverse;
-  gap: 2rem;
+  gap: 12px;
 
   @media screen and (min-width: ${props => props.theme.breakpoints.mobile}) {
     flex-direction: row;
+    align-items: center;
+    gap: 16px;
   }
 `;
 
@@ -39,10 +40,13 @@ export const FeeContainer = styled.div<{ isMulticontract?: boolean }>`
   color: ${props => props.theme.darkText};
 
   ${props =>
-    props.isMulticontract &&
-    css`
-      flex-direction: column;
-    `}
+    props.isMulticontract
+      ? css`
+          flex-direction: column;
+        `
+      : css`
+          font-size: 0.875rem;
+        `}
 `;
 
 export const FeeDetailsContainer = styled.small<{ open: boolean }>`
@@ -91,32 +95,8 @@ export const DetailsArrowContainer = styled.span<{ isOpen: boolean }>`
 `;
 
 export const ButtonContainer = styled.button<IButton>`
-  background-color: ${props => props.theme.violet};
-  padding-top: 15px;
-  padding-bottom: 15px;
-  padding-left: 10px;
-  padding-right: 10px;
-  width: 30%;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  color: white;
-  border-radius: 10px;
-  cursor: pointer;
-
-  border: 0.2px solid ${({ theme }) => theme.input.border};
-  box-shadow: 0 0 0.5rem -0.125rem ${props => (props.theme.dark ? '#000' : lighten(0.6, '#000'))};
-
-  user-select: none;
-
-  @media (max-width: ${props => props.theme.breakpoints.tablet}) {
-    width: 40%;
-  }
-
-  &[type='submit'] {
-    background-color: ${props =>
-      props.theme.dark ? props.theme.violet : props.theme.purple};
-  }
+  ${primaryButton}
+  min-width: 200px;
 `;
 
 export const HiddenSubmitButton = styled.button`

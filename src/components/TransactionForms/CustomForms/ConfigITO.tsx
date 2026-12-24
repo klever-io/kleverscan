@@ -1,14 +1,19 @@
 import { useMulticontract } from '@/contexts/contract/multicontract';
 import { useExtension } from '@/contexts/extension';
 import { IAsset, ICollectionList } from '@/types';
-import { useDebounce, useFetchPartial } from '@/utils/hooks';
+import {
+  useDebounce,
+  useDidUpdateEffect,
+  useFetchPartial,
+} from '@/utils/hooks';
+import { getPrecision } from '@/utils/precisionFunctions';
 import { useRouter } from 'next/router';
-import React, { PropsWithChildren, useEffect, useState } from 'react';
+import React, { PropsWithChildren, useEffect, useRef, useState } from 'react';
 import { useFieldArray, useFormContext } from 'react-hook-form';
-import { HiTrash } from 'react-icons/hi';
 import { toast } from 'react-toastify';
 import { IContractProps } from '.';
 import FormInput from '../FormInput';
+import RemoveButton from '../RemoveButton';
 import { KDASelect } from '../KDASelect';
 import {
   ButtonContainer,
@@ -18,6 +23,7 @@ import {
   SectionTitle,
 } from '../styles';
 import {
+  PACK_CURRENCY_DUPLICATE,
   parseDates,
   parsePackInfo,
   parseWhitelistInfo,
@@ -47,6 +53,20 @@ interface ISectionProps {
   collection?: ICollectionList;
 }
 
+type PackCurrency = Pick<IAsset, 'assetId' | 'precision'>;
+
+const CURRENCY_LOADING = 'Loading this currency';
+const CURRENCY_FAILED = 'Could not load this currency';
+const CURRENCY_MESSAGES = [
+  PACK_CURRENCY_DUPLICATE,
+  CURRENCY_LOADING,
+  CURRENCY_FAILED,
+];
+
+// parsePackInfo sends the id in upper case, so that is the one looked up.
+const currencyKey = (currencyId: unknown): string =>
+  typeof currencyId === 'string' ? currencyId.toUpperCase() : '';
+
 export const statusOptions = [
   {
     label: 'ActiveITO (1)',
@@ -74,7 +94,7 @@ const ConfigITO: React.FC<PropsWithChildren<IContractProps>> = ({
 
   const { queue } = useMulticontract();
 
-  const collection = queue[formKey].collection;
+  const collection = queue.find(item => item.elementId === formKey)?.collection;
 
   const onSubmit = async (data: ConfigITOData) => {
     const dataCopy = JSON.parse(JSON.stringify(data));
@@ -100,7 +120,9 @@ const ConfigITO: React.FC<PropsWithChildren<IContractProps>> = ({
         <>
           <MainSection {...sectionProps} />
           <WhitelistConfigSection {...sectionProps} />
-          <WhitelistSection />
+          <WhitelistSection
+            precision={collection.isNFT ? 0 : collection.precision}
+          />
           <PackInfoSection collection={collection} />
         </>
       )}
@@ -194,8 +216,8 @@ const WhitelistConfigSection: React.FC<PropsWithChildren<ISectionProps>> = ({
 };
 
 export const WhitelistSection: React.FC<
-  PropsWithChildren<{ top?: number }>
-> = ({ top }) => {
+  PropsWithChildren<{ top?: number; precision?: number }>
+> = ({ top, precision }) => {
   const { control, getValues } = useFormContext<any>();
   const router = useRouter();
   const { fields, append, remove } = useFieldArray({
@@ -210,7 +232,8 @@ export const WhitelistSection: React.FC<
       {fields.map((field, index) => (
         <FormSection key={field.id} inner top={top}>
           <SectionTitle>
-            <HiTrash
+            <RemoveButton
+              label={`Remove whitelisted address ${index + 1}`}
               onClick={() =>
                 removeWrapper({ index, remove, getValues, router })
               }
@@ -227,6 +250,7 @@ export const WhitelistSection: React.FC<
             name={`whitelistInfo[${index}].limit`}
             title={`Limit`}
             type="number"
+            precision={precision}
             span={2}
             tooltip={tooltip.whitelistInfo.limit}
           />
@@ -242,7 +266,8 @@ export const WhitelistSection: React.FC<
 export const PackInfoSection: React.FC<
   PropsWithChildren<{ top?: number; collection?: ICollectionList }>
 > = ({ top, collection }) => {
-  const { control, watch, trigger } = useFormContext<any>();
+  const { control, watch, trigger, getValues, getFieldState, formState } =
+    useFormContext<any>();
   const {
     fields,
     append: appendPackInfo,
@@ -270,8 +295,59 @@ export const PackInfoSection: React.FC<
       type: 'Fungible',
     });
   const [assetInput, setAssetInput] = useState<string>('');
-  const [currency, setCurrency] = useState<IAsset>();
+  // Keyed by asset id, so a block keeps its currency when blocks move or go.
+  // Refs, not state: the currency rule can run before the next render.
+  const currencies = useRef<Record<string, PackCurrency>>({});
+  const failedCurrencies = useRef<Record<string, boolean>>({});
+  const lookups = useRef(new Set<string>());
+  const [settled, setSettled] = useState(0);
   const debouncedAssetInput = useDebounce(assetInput, 500);
+
+  const currencyName = (index: number) => `packInfo[${index}].currencyId`;
+  const currencyKeys = fields.map((_, index) =>
+    currencyKey(watch(currencyName(index))),
+  );
+  const debouncedKeys = useDebounce(JSON.stringify(currencyKeys), 500);
+
+  // Packs of an unknown currency are not shown, so they must not be sent.
+  // Two blocks in one currency reach the node as one: the last would win.
+  const checkCurrency = (currencyId: unknown, index: number): true | string => {
+    const key = currencyKey(currencyId);
+    const blocks: { currencyId?: unknown }[] = getValues('packInfo') || [];
+    const shared = blocks.some(
+      (block, other) =>
+        other !== index && currencyKey(block?.currencyId) === key,
+    );
+    if (key && shared) return PACK_CURRENCY_DUPLICATE;
+    if (currencies.current[key]) return true;
+    return key && !failedCurrencies.current[key]
+      ? CURRENCY_LOADING
+      : CURRENCY_FAILED;
+  };
+
+  // Answers are stored by id, so a late one cannot land on another currency.
+  const lookUpCurrency = async (key: string) => {
+    lookups.current.add(key);
+    try {
+      const precision = await getPrecision(key);
+      if (!Number.isInteger(precision) || precision < 0) {
+        throw new Error(CURRENCY_FAILED);
+      }
+      currencies.current[key] = { assetId: key, precision };
+    } catch {
+      failedCurrencies.current[key] = true;
+      // Shown at once, not only on the next submit.
+      const blocks: { currencyId?: unknown }[] = getValues('packInfo') || [];
+      const names = blocks
+        .map((block, index) =>
+          currencyKey(block?.currencyId) === key ? currencyName(index) : '',
+        )
+        .filter(Boolean);
+      if (names.length) trigger(names);
+    }
+    lookups.current.delete(key);
+    setSettled(count => count + 1);
+  };
 
   useEffect(() => {
     if (debouncedAssetInput) {
@@ -280,9 +356,41 @@ export const PackInfoSection: React.FC<
     }
   }, [debouncedAssetInput]);
 
+  // A block from a link or a typed id was never picked from the list.
   useEffect(() => {
-    trigger('packInfo');
-  }, [currency]);
+    (JSON.parse(debouncedKeys || '[]') as string[]).forEach(key => {
+      if (key && !currencies.current[key] && !lookups.current.has(key)) {
+        lookUpCurrency(key);
+      }
+    });
+  }, [debouncedKeys]);
+
+  // A check that ran before the answer came leaves its message behind.
+  useEffect(() => {
+    const stale = currencyKeys
+      .map((_, index) => currencyName(index))
+      .filter((name, index) => {
+        const message = getFieldState(name, formState).error?.message;
+        return (
+          CURRENCY_MESSAGES.includes(message as string) &&
+          message !== checkCurrency(currencyKeys[index], index)
+        );
+      });
+    if (stale.length) trigger(stale);
+  });
+
+  // The block that had the currency first was not checked when another one
+  // took it. Once per change: a check per render could go on without end.
+  const sharedNames = currencyKeys
+    .map((key, index) =>
+      key && currencyKeys.indexOf(key) !== currencyKeys.lastIndexOf(key)
+        ? currencyName(index)
+        : '',
+    )
+    .filter(Boolean);
+  useEffect(() => {
+    if (sharedNames.length) trigger(sharedNames);
+  }, [sharedNames.join(), settled]);
 
   return (
     <FormSection>
@@ -290,17 +398,21 @@ export const PackInfoSection: React.FC<
         <span>Pack Info</span>
       </SectionTitle>
       {fields.map((field, index) => {
-        const currencyId = watch(`packInfo[${index}].currencyId`);
+        const currencyId = watch(currencyName(index));
+        const currency = currencies.current[currencyKeys[index]];
 
         return (
           <FormSection key={field.id} inner top={top}>
             <SectionTitle>
-              <HiTrash onClick={() => removePackInfo(index)} />
+              <RemoveButton
+                label={`Remove pack info ${index + 1}`}
+                onClick={() => removePackInfo(index)}
+              />
               Pack Info for {getOrder(index + 1)} Currency{' '}
               {currencyId ? `(${currencyId})` : ''}
             </SectionTitle>
             <FormInput
-              name={`packInfo[${index}].currencyId`}
+              name={currencyName(index)}
               title="Pack Currency ID"
               span={2}
               tooltip={tooltip.packInfo.packCurrency}
@@ -314,9 +426,16 @@ export const PackInfoSection: React.FC<
                 setAssetInput(value);
               }}
               customOnChange={value => {
-                setCurrency(value.asset);
+                const asset: IAsset | undefined = value?.asset;
+                if (asset) {
+                  currencies.current[currencyKey(asset.assetId)] = asset;
+                  setSettled(count => count + 1);
+                }
               }}
               loading={loading}
+              propsValidate={() =>
+                checkCurrency(getValues(currencyName(index)), index)
+              }
               required
             />
             {currency && (
@@ -343,14 +462,27 @@ const PackSection = ({
 }: {
   packInfoIndex: number;
   asset?: ICollectionList;
-  currency?: IAsset;
+  currency?: PackCurrency;
 }) => {
-  const { control, getValues, setValue, watch } = useFormContext<any>();
+  const { control, getValues, setValue, watch, trigger } =
+    useFormContext<any>();
 
   const fieldArray = useFieldArray({
     control,
     name: `packInfo[${packInfoIndex}].packs`,
   });
+
+  // Only the filled prices of this block: an empty field must not turn red
+  // because a currency was picked.
+  useDidUpdateEffect(() => {
+    const packs: Pack[] = getValues(`packInfo[${packInfoIndex}].packs`) || [];
+    const filled = packs
+      .map((pack, index) =>
+        pack?.price ? `packInfo[${packInfoIndex}].packs[${index}].price` : '',
+      )
+      .filter(Boolean);
+    if (filled.length) trigger(filled);
+  }, [currency?.assetId]);
 
   const { fields, replace, update, append: appendPack } = fieldArray;
 
@@ -382,7 +514,7 @@ const PackSection = ({
               { label: 'Fixed', value: 0 },
               { label: 'Variable', value: 1 },
             ]}
-            dynamicInitialValue={1}
+            dynamicInitialValue={packType === undefined ? 1 : undefined}
             span={2}
           />
 
@@ -467,7 +599,12 @@ const NFTPackItems = ({
   return (
     <FormSection inner>
       <SectionTitle>
-        {fields.length > 2 && <HiTrash onClick={() => removePack(packIndex)} />}
+        {fields.length > 2 && (
+          <RemoveButton
+            label={`Remove pack ${packIndex + 1}`}
+            onClick={() => removePack(packIndex)}
+          />
+        )}
         Pack {packIndex + 1}
       </SectionTitle>
       <FormInput
@@ -514,7 +651,12 @@ const FungibleMultiPackItems = ({
     return (
       <FormSection inner key={field.id}>
         <SectionTitle>
-          {fields.length > 2 && <HiTrash onClick={() => removePack(index)} />}
+          {fields.length > 2 && (
+            <RemoveButton
+              label={`Remove pack ${index + 1}`}
+              onClick={() => removePack(index)}
+            />
+          )}
           Pack {index + 1}
         </SectionTitle>
         <PackRange>
@@ -581,8 +723,9 @@ const SinglePackItem = ({
   const { control, setValue } = useFormContext<any>();
   const { fields, remove: removePack, replace } = fieldArray;
 
+  // One pack is what a link or a restored form brings: it keeps its values.
   useEffect(() => {
-    replace([{ amount: 100, price: 0 }]);
+    if (fields.length !== 1) replace([{ amount: 100, price: 0 }]);
   }, []);
 
   return (

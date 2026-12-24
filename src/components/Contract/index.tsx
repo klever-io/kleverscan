@@ -1,12 +1,10 @@
+import FeeValue from '@/components/Contract/FeeValue';
 import { useContract } from '@/contexts/contract';
 import { useFees } from '@/contexts/contract/fees';
 import { IQueue, useMulticontract } from '@/contexts/contract/multicontract';
-import { Card } from '@/styles/common';
-import { setQueryAndRouter } from '@/utils';
 import { useForceUpdate } from '@/utils/hooks';
 import * as clipboard from 'clipboard-polyfill';
 import Link from 'next/link';
-import { useRouter } from 'next/router';
 import React, { PropsWithChildren, useEffect, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { FormProvider, useForm } from 'react-hook-form';
@@ -15,25 +13,28 @@ import { FiShare2 } from 'react-icons/fi';
 import { IoOpenOutline } from 'react-icons/io5';
 import { toast } from 'react-toastify';
 import Copy from '../Copy';
-import { Button } from '../CreateTxShortCut/styles';
 import MetadataOptions from '../Form/Metadata';
 import SubmitButton from '../Form/SubmitButton';
 import { InlineLoader } from '../Loader';
 import { Loader } from '../Loader/styles';
 import ConfirmPayload from '../Modals/ConfirmPayload';
 import { RenderContract } from '../TransactionForms/CustomForms';
+import { FormElementIdContext } from '../TransactionForms/KDASelect/formElement';
 import Select from './Select';
 import {
-  CardContainer,
+  ActionButton,
   CloseIcon,
   Container,
   ExtraOptionContainer,
   FormActions,
   IconsContainer,
   LoadingBackground,
+  TypeCard,
+  TypeFee,
+  TypeInfo,
+  TypeLabel,
 } from './styles';
 import { contractsDescription } from './utils';
-import { useTheme } from '@/contexts/theme';
 
 export interface IContract {
   modalContractType?: { value: string };
@@ -50,7 +51,6 @@ export const HashComponent: React.FC<
   PropsWithChildren<IHashComponentProps>
 > = ({ hash, setHash }) => {
   const [loading, setLoading] = useState<boolean>(true);
-  const { theme } = useTheme();
 
   useEffect(() => {
     (async () => {
@@ -64,22 +64,23 @@ export const HashComponent: React.FC<
   }, [hash]);
 
   return (
-    <ExtraOptionContainer>
+    <ExtraOptionContainer role="status">
+      <strong>Transaction sent</strong>
       {!loading ? (
         <Link
           href={`/transaction/${hash}`}
           target="_blank"
           rel="noopener noreferrer"
         >
-          Hash:{hash}
+          <span>{hash}</span>
           <IoOpenOutline size={20} />
         </Link>
       ) : (
-        <InlineLoader color={theme.black} />
+        <InlineLoader color="currentColor" />
       )}
       <IconsContainer>
         {!loading && (
-          <Copy data={hash ? hash : ''} color={theme.black} svgSize={20} />
+          <Copy data={hash ? hash : ''} color="currentColor" svgSize={20} />
         )}
         <CloseIcon onClick={() => setHash(null)} />
       </IconsContainer>
@@ -99,17 +100,18 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
     isMultisig,
     contractOptions,
     payload,
+    broadcasting,
   } = useContract();
 
   const {
     setSelectedContractAndQuery,
     queue,
-    isMultiContract,
     clearQuery,
     isModal,
+    setCollection,
+    setSelectedRoyaltiesFees,
   } = useMulticontract();
   const { getKappFee } = useFees();
-  const router = useRouter();
   const forceUpdate = useForceUpdate();
 
   const currentContract = queue.find(
@@ -137,36 +139,53 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
     }
   }, [loading]);
 
-  useEffect(() => {
-    if (!isMultiContract && router.isReady && !router.query) {
-      setQueryAndRouter(
-        {
-          contract: currentContract?.contractType,
-          contractDetails: JSON.stringify(formMethods.getValues()),
-        },
-        router,
-      );
-    }
-  }, [isMultiContract, router.isReady]);
-
   const handleFormSubmit = async (data: any) => {
     await handleSubmit(
       data,
       currentContract?.metadata || '',
       currentContract?.contractType,
-      queue.length,
+      elementId,
     );
   };
 
+  // Enter in a field submits that one form: a queue is only sent as a whole.
+  const blockLoneSubmit = (event: React.FormEvent) => {
+    if (queue.length > 1 && !broadcasting.current) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+
+  // The queue item holds the asset and its royalty next to the form: no
+  // reset reaches those, and only Transfer zeroes a royalty by itself.
+  const clearAsset = () => {
+    formMethods.setValue('collection', undefined);
+    formMethods.setValue('collectionAssetId', undefined);
+    setCollection(undefined);
+    setSelectedRoyaltiesFees(0);
+  };
+
+  const emptyForm = () => {
+    // reset() also empties the inputs, but restores the defaults (a shared
+    // link's): the second reset drops those as well.
+    formMethods.reset();
+    formMethods.reset(
+      Object.fromEntries(
+        Object.keys(formMethods.getValues()).map(name => [name, undefined]),
+      ),
+    );
+    clearAsset();
+  };
+
   const handleClear = () => {
-    formMethods.reset({});
+    emptyForm();
     clearQuery();
     forceUpdate();
   };
 
   const changeHandler = (contractType: any) => {
     setSelectedContractAndQuery(contractType.value);
-    formMethods.reset({});
+    emptyForm();
 
     isMultisig.current = false;
   };
@@ -203,20 +222,40 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
     setHash: setTxHash,
   };
 
+  const description =
+    contractsDescription[
+      currentContract?.contractType as keyof typeof contractsDescription
+    ];
+
   return (
-    <Container>
-      {!isModal && (
-        <Select
-          options={contractOptions}
-          selectedValue={contractOptions.find(
-            item => item.value === currentContract?.contractType,
+    <Container onSubmitCapture={blockLoneSubmit}>
+      {(!isModal || description) && (
+        <TypeCard>
+          {!isModal && (
+            <>
+              <TypeLabel>Transaction type</TypeLabel>
+              <Select
+                options={contractOptions}
+                selectedValue={contractOptions.find(
+                  item => item.value === currentContract?.contractType,
+                )}
+                onChange={changeHandler}
+                title={'Contract'}
+                zIndex={5}
+                isModal={false}
+              />
+            </>
           )}
-          onChange={changeHandler}
-          isDisabled={true}
-          title={'Contract'}
-          zIndex={5}
-          isModal={false}
-        />
+          <TypeInfo>
+            {description && <span>{description}</span>}
+            <TypeFee>
+              KApp fee{' '}
+              <b>
+                <FeeValue text={`${kappFee} KLV`} />
+              </b>
+            </TypeFee>
+          </TypeInfo>
+        </TypeCard>
       )}
 
       <FormProvider {...formMethods}>
@@ -230,43 +269,26 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
         {payload && <ConfirmPayload />}
         {txHash && <HashComponent {...hashProps} />}
 
-        {contractsDescription[
-          currentContract?.contractType as keyof typeof contractsDescription
-        ] && (
-          <CardContainer>
-            <Card>
-              <div>
-                <span>
-                  {
-                    contractsDescription[
-                      currentContract?.contractType as keyof typeof contractsDescription
-                    ]
-                  }
-                </span>
-                <span>KApp Fee: {kappFee} KLV</span>
-              </div>
-            </Card>
-          </CardContainer>
-        )}
-
-        <RenderContract
-          contractName={currentContract?.contractType}
-          contractProps={formProps}
-        />
+        <FormElementIdContext.Provider value={elementId}>
+          <RenderContract
+            contractName={currentContract?.contractType}
+            contractProps={formProps}
+          />
+        </FormElementIdContext.Provider>
 
         <FormActions>
-          <Button onClick={handleClear}>
+          <ActionButton type="button" onClick={handleClear}>
             <AiOutlineClear />
-            Clear Contract
-          </Button>
-          <Button onClick={handleShare}>
+            Clear form
+          </ActionButton>
+          <ActionButton type="button" onClick={handleShare}>
             <FiShare2 />
-            Share Contract
-          </Button>
+            Share link
+          </ActionButton>
         </FormActions>
 
         <MetadataOptions />
-        <SubmitButton />
+        <SubmitButton hidden={!isModal} />
       </FormProvider>
     </Container>
   );

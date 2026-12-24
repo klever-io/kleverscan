@@ -231,16 +231,16 @@ export const WizCreateITO: React.FC<PropsWithChildren<any>> = ({
     }
 
     const contractType = 'ConfigITOContract';
-    parseDates(data);
-    parseUndefinedValues(data);
-    parseWhitelistInfo(data);
-    parsePackInfo(data);
-    const payload = JSON.parse(JSON.stringify(parseKda(data, contractType)));
-    await precisionParse(payload, contractType);
-    const parseTransaction = {
-      ...payload,
-    };
     try {
+      parseDates(data);
+      parseUndefinedValues(data);
+      parseWhitelistInfo(data);
+      parsePackInfo(data);
+      const payload = JSON.parse(JSON.stringify(parseKda(data, contractType)));
+      await precisionParse(payload, contractType);
+      const parseTransaction = {
+        ...payload,
+      };
       if (!wallet) {
         toast.error('Wallet not connected. Please connect your wallet.');
         return;

@@ -142,15 +142,6 @@ export const NamedKDASelect: React.FC<
           <ReloadWrapper onClick={refetch} $loading={loading}>
             <IoReloadSharp />
           </ReloadWrapper>
-          {collection?.balance && (
-            <BalanceLabel>
-              Balance:{' '}
-              {toLocaleFixed(
-                assetBalance / 10 ** (collection?.precision || 0),
-                collection?.precision || 0,
-              )}
-            </BalanceLabel>
-          )}
         </BalanceContainer>
         <FormInput
           name={props.name || 'collection'}
@@ -167,8 +158,17 @@ export const NamedKDASelect: React.FC<
           }}
           titleLess
         />
+        {collection?.balance && (
+          <BalanceLabel>
+            Balance:{' '}
+            {toLocaleFixed(
+              assetBalance / 10 ** (collection?.precision || 0),
+              collection?.precision || 0,
+            )}
+          </BalanceLabel>
+        )}
         {collectionError && (
-          <ErrorMessage style={{ color: 'red', fontSize: '0.8rem' }}>
+          <ErrorMessage>
             {collectionError?.message || 'This field is required'}
           </ErrorMessage>
         )}
@@ -302,7 +302,7 @@ const CollectionIDField: React.FC<
         />
       )}
       {assetIdError && (
-        <ErrorMessage style={{ color: 'red', fontSize: '0.8rem' }}>
+        <ErrorMessage>
           {assetIdError?.message || 'This field is required'}
         </ErrorMessage>
       )}

@@ -4,7 +4,7 @@ import { IParamList } from '@/types';
 import { useRouter } from 'next/router';
 import React from 'react';
 import { useFieldArray, useFormContext } from 'react-hook-form';
-import { HiTrash } from 'react-icons/hi';
+import RemoveButton from '../RemoveButton';
 import { useQuery } from '@tanstack/react-query';
 import { IContractProps } from '.';
 import FormInput from '../FormInput';
@@ -123,7 +123,8 @@ export const ParametersSection: React.FC<
       {fields.map((field, index) => (
         <FormSection key={field.id} inner>
           <SectionTitle>
-            <HiTrash
+            <RemoveButton
+              label={`Remove Parameter ${index + 1}`}
               onClick={() =>
                 removeWrapper({ index, remove, getValues, router })
               }
@@ -135,6 +136,7 @@ export const ParametersSection: React.FC<
             title={`Parameter`}
             type="dropdown"
             options={paramsList}
+            required
           />
           <FormInput
             name={`parameters[${index}].value`}

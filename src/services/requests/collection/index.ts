@@ -4,6 +4,7 @@ import {
   ICollection,
   ICollectionIdListResponse,
 } from '@/types';
+import { parseContractDetails } from '@/utils/contractDetails';
 import { NextRouter } from 'next/router';
 
 export const collectionListCall = async (
@@ -17,9 +18,11 @@ export const collectionListCall = async (
     // segment: unescaped, a `?` or `&` in it rewrote the request's parameters.
     // The wallet address below is escaped only for consistency, it comes from
     // the extension rather than the URL and is not attacker-reachable.
-    const parsedCollection = encodeURIComponent(
-      JSON.parse(router?.query?.contractDetails as string).collection,
-    );
+    const { collection } = parseContractDetails(router?.query?.contractDetails);
+    // No collection in the link: no request, as before when the parse threw.
+    if (collection === undefined) return;
+
+    const parsedCollection = encodeURIComponent(collection as string);
 
     if (isSFT) {
       const res: IAssetsResponse = await api.get({

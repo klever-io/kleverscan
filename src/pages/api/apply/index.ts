@@ -1,3 +1,4 @@
+import { getDescriptionError } from '@/utils/assetDescription';
 import { broadcastTXandCheckStatus } from '@/utils/transaction';
 import type { NextApiRequest, NextApiResponse } from 'next';
 
@@ -11,32 +12,45 @@ export default async function handler(
   const body = JSON.parse(await req.body);
 
   const signedTransaction = body.signedTransaction;
-  delete body.signedTransaction;
 
-  const errors = [];
+  const descriptionError = getDescriptionError(
+    body.short_description,
+    body.project_description,
+  );
+  if (descriptionError) {
+    return res.status(400).json({ error: descriptionError });
+  }
 
-  // Broadcast transaction first
+  let paidHash = '';
+
   try {
-    const { error, status, hash } = await broadcastTXandCheckStatus(
+    const { status, hash } = await broadcastTXandCheckStatus(
       JSON.parse(signedTransaction),
     );
 
-    if (error || status !== 'success') {
-      errors.push('Payment failed.');
-      return res.status(400).json({ errors: errors });
+    if (!hash || status === 'fail') {
+      return res
+        .status(400)
+        .json({ error: 'Payment failed, the description was not saved' });
     }
 
-    // Create asset info with the hash
+    if (status !== 'success') {
+      return res.status(400).json({
+        error: `Payment sent but not confirmed in time, so the description was not saved. Do not submit again, contact support with the transaction hash ${hash}`,
+        hash,
+      });
+    }
+
+    paidHash = hash;
+
     const payload = {
       asset_id: body.id || body.asset_id,
       project_description: body.project_description,
       short_description: body.short_description,
-      hash: hash,
+      hash,
     };
 
-    const targetUrl = `${API_URL}/api/v1/asset-info/`;
-
-    const response = await fetch(targetUrl, {
+    const response = await fetch(`${API_URL}/api/v1/asset-info/`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -46,14 +60,19 @@ export default async function handler(
     });
 
     if (!response.ok) {
-      errors.push('Asset Info creation failed.');
-      return res.status(400).json({ errors: errors });
+      const reason = await response.text().catch(() => '');
+      throw new Error(`asset-info returned ${response.status}: ${reason}`);
     }
 
     const data = await response.json();
-    return res.status(200).json(data);
+    return res.status(200).json({ ...data, hash });
   } catch (error) {
-    errors.push('An error occurred while processing your request.');
-    return res.status(400).json({ errors: errors });
+    console.error('Asset description error:', error);
+    return res.status(400).json({
+      error: paidHash
+        ? `Payment sent but the description was not saved. Do not submit again, contact support with the transaction hash ${paidHash}`
+        : 'An error occurred while processing your request',
+      hash: paidHash,
+    });
   }
 }

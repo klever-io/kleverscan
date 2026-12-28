@@ -29,6 +29,7 @@ import {
 import { useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Toolbar } from './Toolbar';
+import { getDescriptionError } from '@/utils/assetDescription';
 import { mapTransactionError } from '@/utils/transactionError';
 import { toastIfMultisigPaymentPending } from '@/utils/multisign/toast';
 import { KLV_PRECISION } from '@/utils/globalVariables';
@@ -102,6 +103,16 @@ export const ApplyFormModal: React.FC<
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+
+    const descriptionError = getDescriptionError(
+      shortDescription,
+      projectDescription,
+    );
+    if (descriptionError) {
+      toast.error(descriptionError);
+      return;
+    }
+
     setLoading(true);
     setTxHash('');
 
@@ -167,7 +178,12 @@ export const ApplyFormModal: React.FC<
         tries: 1,
       });
 
-      setTxHash && setTxHash(res?.hash);
+      if (res?.error) {
+        toast.error(mapTransactionError(res.error), { autoClose: false });
+        return;
+      }
+
+      setTxHash(res.hash);
       refetchAssetInfo();
       closeModal();
     } catch (error) {

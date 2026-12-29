@@ -163,6 +163,10 @@ describe('asset pages when the wallet hands the transaction to Multisign', () =>
         isOpenApplyFormModal
         setOpenApplyFormModal={setOpen}
         asset={{ assetId: 'TKN-1234' } as never}
+        defaultValues={{
+          short_description: 'Short',
+          project_description: '<p>About</p>',
+        }}
         setTxHash={jest.fn()}
         setLoading={setLoading}
         refetchAssetInfo={jest.fn()}

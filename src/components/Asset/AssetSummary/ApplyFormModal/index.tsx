@@ -1,8 +1,7 @@
 import { PropsWithChildren } from 'react';
 import { StyledArrow } from '@/components/Layout/Title/styles';
 import AssetLogo from '@/components/Logo/AssetLogo';
-import api from '@/services/api';
-import { IAsset, Service } from '@/types';
+import { IAsset } from '@/types';
 import { useExtension } from '@/contexts/extension';
 import { Transaction } from '@klever/connect';
 import { useTranslation } from 'next-i18next';
@@ -29,16 +28,42 @@ import {
 import { useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Toolbar } from './Toolbar';
-import { getDescriptionError } from '@/utils/assetDescription';
+import {
+  byteLength,
+  getDescriptionError,
+  SHORT_DESCRIPTION_MAX_BYTES,
+} from '@/utils/assetDescription';
 import { mapTransactionError } from '@/utils/transactionError';
 import { toastIfMultisigPaymentPending } from '@/utils/multisign/toast';
 import { KLV_PRECISION } from '@/utils/globalVariables';
 import { formatAmount } from '@/utils/formatFunctions';
 import { InfoIcon } from '@/components/MultsignComponent/styles';
 
-const SHORT_DESCRIPTION_MAX_LENGTH = 255;
 const PROJECT_DESCRIPTION_MAX_LENGTH = 5000;
 const PROJECT_DESCRIPTION_COUNTER_THRESHOLD = 3000;
+const APPLY_TIMEOUT = 60000;
+const PAYMENT_UNKNOWN_MESSAGE =
+  "The payment may have been sent, but we could not confirm that the description was saved. Check your account's transactions before trying again";
+
+const submitDescription = async (
+  body: Record<string, string>,
+): Promise<{ hash?: string; error?: string }> => {
+  try {
+    const response = await fetch('/api/apply', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(APPLY_TIMEOUT),
+    });
+    const result = await response.json();
+    if (response.ok && result?.hash) return { hash: result.hash };
+    if (typeof result?.error === 'string' && result.error) {
+      return { error: result.error };
+    }
+  } catch (error) {
+    console.error(error);
+  }
+  return { error: PAYMENT_UNKNOWN_MESSAGE };
+};
 
 interface ApplyFormModalProps {
   isOpenApplyFormModal: boolean;
@@ -171,19 +196,14 @@ export const ApplyFormModal: React.FC<
         signedTransaction: JSON.stringify(signedTransaction),
       };
 
-      const res = await api.post({
-        service: Service.EXPLORER,
-        route: 'api/apply',
-        body: JSON.stringify(body),
-        tries: 1,
-      });
+      const { hash, error } = await submitDescription(body);
 
-      if (res?.error) {
-        toast.error(mapTransactionError(res.error), { autoClose: false });
+      if (!hash) {
+        toast.error(error, { autoClose: false });
         return;
       }
 
-      setTxHash(res.hash);
+      setTxHash(hash);
       refetchAssetInfo();
       closeModal();
     } catch (error) {
@@ -238,13 +258,14 @@ export const ApplyFormModal: React.FC<
             <Label>
               Short Description
               <span>
-                {shortDescription.length} / {SHORT_DESCRIPTION_MAX_LENGTH}
+                {byteLength(shortDescription)} / {SHORT_DESCRIPTION_MAX_BYTES}{' '}
+                bytes
               </span>
             </Label>
             <Input
               value={shortDescription}
               onChange={e => {
-                if (e.target.value.length > SHORT_DESCRIPTION_MAX_LENGTH) {
+                if (byteLength(e.target.value) > SHORT_DESCRIPTION_MAX_BYTES) {
                   return;
                 }
                 setShortDescription(e.target.value);

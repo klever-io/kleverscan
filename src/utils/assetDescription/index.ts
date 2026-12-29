@@ -1,8 +1,8 @@
-const SHORT_DESCRIPTION_MAX_BYTES = 500;
+export const SHORT_DESCRIPTION_MAX_BYTES = 500;
 const PROJECT_DESCRIPTION_MAX_BYTES = 50000;
-const EMPTY_MARKUP = /<\/?p>|<br\s*\/?>|&nbsp;|\s/gi;
+const EMPTY_MARKUP = /<[^>]*>|&nbsp;|\s/gi;
 
-const byteLength = (text: string): number => new Blob([text]).size;
+export const byteLength = (text: string): number => new Blob([text]).size;
 
 export const getDescriptionError = (
   shortDescription: unknown,
@@ -18,10 +18,10 @@ export const getDescriptionError = (
     return 'About the Project is required';
   }
   if (byteLength(shortDescription) > SHORT_DESCRIPTION_MAX_BYTES) {
-    return 'Short Description is too long';
+    return `Short Description is too long (maximum ${SHORT_DESCRIPTION_MAX_BYTES} bytes)`;
   }
   if (byteLength(projectDescription) > PROJECT_DESCRIPTION_MAX_BYTES) {
-    return 'About the Project is too long';
+    return `About the Project is too long (maximum ${PROJECT_DESCRIPTION_MAX_BYTES} bytes)`;
   }
   return null;
 };

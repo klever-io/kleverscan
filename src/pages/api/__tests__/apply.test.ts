@@ -27,7 +27,19 @@ const apply = async (overrides: Record<string, unknown> = {}) => {
   return { status, body: json.mock.calls[0][0] };
 };
 
+const reply = (status: number, body: unknown = {}) => ({
+  ok: status < 400,
+  status,
+  json: async () => body,
+  text: async () => JSON.stringify(body),
+});
+
 beforeEach(() => {
+  AbortSignal.timeout = jest.fn(() => new AbortController().signal);
+  jest.spyOn(global, 'setTimeout').mockImplementation(((run: () => void) => {
+    run();
+    return 0;
+  }) as unknown as typeof setTimeout);
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
   broadcast.mockReset();
   broadcast.mockResolvedValue({ error: '', status: 'success', hash: HASH });
@@ -47,7 +59,10 @@ describe('asset description submission', () => {
     { project_description: '<p></p>' },
     { short_description: 'あ'.repeat(200) },
     { project_description: 'a'.repeat(50001) },
-  ])('refuses invalid descriptions before the broadcast', async overrides => {
+    { project_description: '<h2></h2><ul><li></li></ul>' },
+    { id: undefined },
+    { id: '../TKN' },
+  ])('refuses invalid input before the broadcast', async overrides => {
     const { status } = await apply(overrides);
 
     expect(status).toHaveBeenCalledWith(400);
@@ -69,15 +84,21 @@ describe('asset description submission', () => {
     });
   });
 
-  it.each([
-    { error: 'refused', status: '', hash: '' },
-    { error: '', status: 'fail', hash: HASH },
-  ])('does not save when the payment fails', async result => {
-    broadcast.mockResolvedValue(result);
+  it('does not save when the payment fails', async () => {
+    broadcast.mockResolvedValue({ error: '', status: 'fail', hash: HASH });
     const { status, body } = await apply();
 
     expect(status).toHaveBeenCalledWith(400);
     expect(body.error).toContain('Payment failed');
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('warns that the payment may be out when the broadcast has no hash', async () => {
+    broadcast.mockResolvedValue({ error: 'offline', status: '', hash: '' });
+    const { status, body } = await apply();
+
+    expect(status).toHaveBeenCalledWith(400);
+    expect(body.error).toContain('may have been sent');
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
@@ -92,19 +113,40 @@ describe('asset description submission', () => {
   });
 
   it.each([
-    () =>
-      Promise.resolve({
-        ok: false,
-        status: 502,
-        text: async () => 'bad gateway',
-      }),
+    () => Promise.resolve(reply(502)),
     () => Promise.reject(new Error('offline')),
-  ])('returns the hash when a paid description is not saved', async reply => {
-    (global.fetch as jest.Mock).mockImplementation(reply);
+  ])('returns the hash after three failed saves', async save => {
+    (global.fetch as jest.Mock).mockImplementation(save);
     const { status, body } = await apply();
 
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+    expect(broadcast).toHaveBeenCalledTimes(1);
     expect(status).toHaveBeenCalledWith(400);
     expect(body.error).toContain('not saved');
+    expect(body.error).toContain(HASH);
+  });
+
+  it.each([reply(201, { id: 1 }), reply(409)])(
+    'saves on a retry without paying again',
+    async second => {
+      (global.fetch as jest.Mock)
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce(second);
+      const { status, body } = await apply();
+
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+      expect(broadcast).toHaveBeenCalledTimes(1);
+      expect(status).toHaveBeenCalledWith(200);
+      expect(body.hash).toBe(HASH);
+    },
+  );
+
+  it('does not accept a used hash on the first attempt', async () => {
+    (global.fetch as jest.Mock).mockResolvedValue(reply(409));
+    const { status, body } = await apply();
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(status).toHaveBeenCalledWith(400);
     expect(body.error).toContain(HASH);
   });
 });

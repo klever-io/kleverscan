@@ -3,7 +3,11 @@ import QrCodeModal from '@/components/QrCodeModal';
 import Skeleton from '@/components/Skeleton';
 import Tooltip from '@/components/Tooltip';
 import { CardContent, Row, Status } from '@/styles/common';
-import { formatDate, toLocaleFixed } from '@/utils/formatFunctions';
+import {
+  formatDate,
+  formatElapsed,
+  toLocaleFixed,
+} from '@/utils/formatFunctions';
 import {
   ButtonExpand,
   CenteredRow,
@@ -12,6 +16,7 @@ import {
   SignatureSpan,
 } from '@/views/transactions/detail';
 import { ReceiveBackground } from '@/views/validator';
+import { useTranslation } from 'next-i18next';
 import Link from 'next/link';
 import React, { PropsWithChildren, useState } from 'react';
 
@@ -65,6 +70,7 @@ const OverviewDetails: React.FC<PropsWithChildren<IOverviewDetails>> = ({
   MultiSignList,
   receipts,
 }) => {
+  const { t } = useTranslation('common');
   const [expandSignature, setExpandSignature] = useState(false);
   const handleExpandSignature = () => setExpandSignature(!expandSignature);
 
@@ -221,9 +227,7 @@ const OverviewDetails: React.FC<PropsWithChildren<IOverviewDetails>> = ({
             </span>
             <span>
               <p suppressHydrationWarning>
-                {formatDate(timestamp, {
-                  showElapsedTime: true,
-                })}
+                {`${formatElapsed(timestamp, t)} (${formatDate(timestamp)})`}
               </p>
             </span>
           </Row>

@@ -6,19 +6,12 @@ import { getAge, normalizeTimestamp } from '../timeFunctions';
 import { TFunction } from 'i18next';
 
 /**
- * given a timestamp returns a human readable date string in UTC format with relative time
+ * given a timestamp returns a human readable date string in UTC format
  * @param timestamp number
- * @returns a formatted date in a string type in format "MM/DD/YY HH:mm (X seconds/minutes/hours/days ago)"
+ * @returns a formatted date in a string type in format "MM/DD/YY HH:mm UTC"
  */
-export const formatDate = (
-  timestamp: number,
-  { showElapsedTime, t }: { showElapsedTime?: boolean; t?: TFunction } = {
-    showElapsedTime: false,
-    t: undefined,
-  },
-): string => {
+export const formatDate = (timestamp: number): string => {
   const date = new Date(normalizeTimestamp(timestamp));
-  const relativeTime = getAge(date, t);
 
   const year = date.getUTCFullYear();
   const month = String(date.getUTCMonth() + 1).padStart(2, '0');
@@ -26,12 +19,17 @@ export const formatDate = (
   const hours = String(date.getUTCHours()).padStart(2, '0');
   const minutes = String(date.getUTCMinutes()).padStart(2, '0');
 
-  const dateString = `${month}/${day}/${String(year).slice(-2)} ${hours}:${minutes}`;
-
-  return showElapsedTime
-    ? `${relativeTime} ${t ? t('Date.Elapsed_Time') : 'ago'} (${dateString} UTC)`
-    : `${dateString} UTC`;
+  return `${month}/${day}/${String(year).slice(-2)} ${hours}:${minutes} UTC`;
 };
+
+/**
+ * given a timestamp returns how long ago it was, in the locale of the given translator
+ * @param timestamp number
+ * @param t translator bound to `common`
+ * @returns a string in format "X secs/mins/hours/days ago"
+ */
+export const formatElapsed = (timestamp: number, t: TFunction): string =>
+  `${getAge(new Date(timestamp), t)} ${t('Date.Elapsed_Time')}`;
 
 /**
  * The full moment down to the second, "MM/DD/YY HH:mm:ss UTC", for hover

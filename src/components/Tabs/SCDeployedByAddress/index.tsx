@@ -11,6 +11,7 @@ import { CONTRACT_COLUMNS } from '@/components/SmartContractsList/columns';
 import Table, { ITable } from '@/components/Table';
 import { IInnerTableProps } from '@/types';
 import { SmartContractsList } from '@/types/smart-contract';
+import { useTranslation } from 'next-i18next';
 import React, { PropsWithChildren } from 'react';
 
 interface ISCDeployedByAddress {
@@ -29,6 +30,7 @@ const SCDeployedByAddress: React.FC<
 > = ({ smartContractsTableProps }) => {
   const header = useColumnHeaders(CONTRACT_COLUMNS);
   const deferred = useDeferred();
+  const { t } = useTranslation('common');
   // This tab narrows by route segment: the request pins the deployer to the
   // account, so every row shares it and a count badge would be a dead end.
   // ITxQuery does not name `deployer`; the account page adds it untyped when
@@ -42,7 +44,7 @@ const SCDeployedByAddress: React.FC<
     type: 'smartContracts',
     header,
     rowSections: (contract: SmartContractsList | string) =>
-      contractRowSections(contract, { deferred, scopedTo }),
+      contractRowSections(contract, { deferred, scopedTo, t }),
     dataName: 'sc',
     showLimit: true,
     Filters: ContractsFilters,

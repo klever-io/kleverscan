@@ -68,7 +68,10 @@ jest.mock('react-dom', () => {
 });
 
 import { BLOCK_COLUMNS } from '../columns';
+import { translatorFor } from '@/utils/localeKeys';
 import { blockRowSections, COLUMN_LAYOUT } from '../rows';
+
+const commonT = translatorFor('en', 'common');
 
 // Block 32739281 on mainnet, trimmed to the fields the row reads.
 const BLOCK = {
@@ -89,7 +92,7 @@ const BLOCK = {
 const renderCell = (
   key: string,
   block: IBlock = BLOCK,
-  t?: Parameters<typeof blockRowSections>[2],
+  t: Parameters<typeof blockRowSections>[2] = commonT,
 ) => {
   const sections = blockRowSections(block, 'Epoch', t);
   const index = BLOCK_COLUMNS.findIndex(column => column.key === key);
@@ -104,7 +107,7 @@ describe('blockRowSections', () => {
   // dereferences that argument crashes the whole page while rendering its own
   // header, which is exactly how the Pools tab once went down.
   it('answers the header-string probe with the layout, not a crash', () => {
-    const layout = blockRowSections('Block');
+    const layout = blockRowSections('Block', 'Epoch', commonT);
 
     expect(layout).toBe(COLUMN_LAYOUT);
     expect(layout).toHaveLength(BLOCK_COLUMNS.length);
@@ -117,7 +120,7 @@ describe('blockRowSections', () => {
   });
 
   it('builds one section per column, in column order', () => {
-    const sections = blockRowSections(BLOCK);
+    const sections = blockRowSections(BLOCK, 'Epoch', commonT);
 
     expect(sections).toHaveLength(BLOCK_COLUMNS.length);
     sections.forEach((section, index) => {
@@ -193,7 +196,11 @@ describe('blockRowSections', () => {
     const t = jest.fn((key: string) =>
       key === 'Date.Elapsed_Time' ? 'atrás' : key,
     );
-    renderCell('age', BLOCK, t as unknown as Parameters<typeof blockRowSections>[2]);
+    renderCell(
+      'age',
+      BLOCK,
+      t as unknown as Parameters<typeof blockRowSections>[2],
+    );
 
     expect(t).toHaveBeenCalledWith('Date.Elapsed_Time');
     expect(screen.getByText(/atrás/)).toBeTruthy();

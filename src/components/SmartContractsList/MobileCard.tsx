@@ -10,7 +10,7 @@ import {
 import { useContractName } from '@/components/TransactionsList/useContractName';
 import { SmartContractsList } from '@/types/smart-contract';
 import { safeContractName } from '@/utils/contractName';
-import { formatDate, formatDateWithSeconds } from '@/utils/formatFunctions';
+import { formatDateWithSeconds, formatElapsed } from '@/utils/formatFunctions';
 import { parseAddress } from '@/utils/parseValues';
 import { useTranslation } from 'next-i18next';
 import React from 'react';
@@ -42,6 +42,7 @@ const ContractsMobileCard: React.FC<IContractsMobileCardProps> = ({
   scopedTo,
 }) => {
   const { t } = useTranslation(['smartContracts']);
+  const { t: commonT } = useTranslation('common');
   const label = (key: ContractColumnKey): string => {
     const column = CONTRACT_COLUMNS.find(c => c.key === key);
     return column ? t(column.i18nKey, { defaultValue: column.header }) : key;
@@ -60,9 +61,7 @@ const ContractsMobileCard: React.FC<IContractsMobileCardProps> = ({
   const resolved = useContractName(contractAddress, deferred && !name);
   const raw = name || resolved || '';
   const shown = raw ? safeContractName(raw) : '';
-  const elapsed = formatDate(timestamp, { showElapsedTime: true }).split(
-    ' (',
-  )[0];
+  const elapsed = formatElapsed(timestamp, commonT);
   const upgradeCount = Array.isArray(upgrades) ? upgrades.length : 0;
   const deployerCount = useDeployerCount(deployer, deferred);
 

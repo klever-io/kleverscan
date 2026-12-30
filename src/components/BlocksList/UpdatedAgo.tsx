@@ -14,16 +14,16 @@ import { UpdatedNote } from './styles';
  */
 const UpdatedAgo: React.FC<{ at: number }> = ({ at }) => {
   const { t } = useTranslation(['common']);
-  const [age, setAge] = useState(() => (at ? getAge(new Date(at)) : ''));
+  const [age, setAge] = useState(() => (at ? getAge(new Date(at), t) : ''));
 
   useEffect(() => {
     // Recomputed on every `at`, so fresh data resets the count instead of
     // letting the previous fetch keep ageing.
-    setAge(at ? getAge(new Date(at)) : '');
+    setAge(at ? getAge(new Date(at), t) : '');
     if (!at) return;
-    const id = setInterval(() => setAge(getAge(new Date(at))), 1000);
+    const id = setInterval(() => setAge(getAge(new Date(at), t)), 1000);
     return () => clearInterval(id);
-  }, [at]);
+  }, [at, t]);
 
   if (!age) return null;
   return (

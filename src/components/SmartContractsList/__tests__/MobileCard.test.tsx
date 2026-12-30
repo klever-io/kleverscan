@@ -34,30 +34,10 @@ jest.mock('next/router', () => ({
 // Resolved against the shipped bundle, so a card asking for a key the locale
 // file does not carry fails here rather than rendering the raw key.
 jest.mock('next-i18next', () => {
-  const bundle = jest.requireActual(
-    '../../../../public/locales/en/smartContracts.json',
-  );
-  const lookup = (path: string): unknown =>
-    path
-      .split('.')
-      .reduce<unknown>(
-        (node, part) =>
-          node && typeof node === 'object'
-            ? (node as Record<string, unknown>)[part]
-            : undefined,
-        bundle,
-      );
+  const { translatorFor } = jest.requireActual('@/utils/localeKeys');
   return {
-    useTranslation: () => ({
-      t: (key: string, options?: Record<string, unknown>) => {
-        const path = key.includes(':') ? key.split(':')[1] : key;
-        const value = lookup(path);
-        if (typeof value !== 'string')
-          throw new Error(`missing smartContracts locale key: ${key}`);
-        return value.replace(/\{\{(\w+)\}\}/g, (whole, name) =>
-          options && name in options ? String(options[name]) : whole,
-        );
-      },
+    useTranslation: (ns: string | string[]) => ({
+      t: translatorFor('en', Array.isArray(ns) ? ns[0] : ns),
     }),
   };
 });

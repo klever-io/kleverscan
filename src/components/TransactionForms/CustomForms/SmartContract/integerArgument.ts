@@ -106,21 +106,32 @@ export const isWideIntegerArgument = (rawType?: unknown): boolean =>
 export const longNumberError = (token: string): string =>
   `Put ${token} in quotes: a number this long loses digits`;
 
-// The first bare number of a JSON text that is rounded once it is parsed:
-// more than 15 digits, or above what a number holds exactly.
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+
+// Counted on the text: a whole number is compared as a BigInt, a fraction
+// keeps fifteen digits and never parses to a whole number.
+const losesDigits = (token: string): boolean => {
+  const [mantissa, exponent = '0'] = token.replace(/^-/, '').split(/[eE]/);
+  const [whole, fraction = ''] = mantissa.split('.');
+  let digits = (whole + fraction).replace(/^0+/, '');
+  let power = Number(exponent) - fraction.length;
+  while (power < 0 && digits.endsWith('0')) {
+    digits = digits.slice(0, -1);
+    power++;
+  }
+  if (digits === '') return false;
+  if (power < 0) return digits.length > 15 || Number.isInteger(Number(token));
+  return (
+    digits.length + power > 16 || BigInt(digits + '0'.repeat(power)) > MAX_SAFE
+  );
+};
+
+// The first bare number of a JSON text that is another number once parsed.
 export const longJsonNumber = (text: unknown): string | undefined => {
   if (typeof text !== 'string') return undefined;
   const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, '""');
   const tokens = bare.match(/-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g) ?? [];
-  return tokens.find(token => {
-    const digits = token
-      .replace(/[eE].*$/, '')
-      .replace(/[-.]/g, '')
-      .replace(/^0+/, '');
-    return (
-      digits.length > 15 || Math.abs(Number(token)) > Number.MAX_SAFE_INTEGER
-    );
-  });
+  return tokens.find(losesDigits);
 };
 
 // The lower bound of a number input, which refuses below zero without one.

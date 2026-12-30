@@ -12,7 +12,7 @@ import { FormBody, FormSection } from '../../styles';
 import { IContractProps } from '../index';
 import { smartContractTooltips as tooltip } from '../utils/tooltips';
 import { ArgumentsSection } from './ArgumentsSection';
-import { nestedBytesType, withBytes } from './bytesArgument';
+import { isBytesType, nestedBytesType, withBytes } from './bytesArgument';
 import { DUPLICATE_TOKEN_ERROR, hasDuplicateToken } from './callValue';
 import { CallValueSection } from './CallValueSection';
 import {
@@ -30,6 +30,7 @@ import {
 } from './scalarArgument';
 import {
   enumProblem,
+  hasNestedTokenType,
   listItemType,
   structArgumentName,
   validateVariadicArgument,
@@ -143,9 +144,12 @@ const buildData = (
   binary: string,
   propertiesString: string,
 ): string | undefined => {
-  const parsedArgs = getParsedArgumentsString(values.arguments, abi);
+  // The number of arguments decides: one that encodes to nothing is still one.
+  const parsedArgs = getParsedArguments(values.arguments, abi);
   if (scType !== DEPLOY && scType !== UPGRADE) {
-    return parsedArgs ? `${values.function}@${parsedArgs}` : values.function;
+    return parsedArgs.length > 0
+      ? `${values.function}@${parsedArgs.join('@')}`
+      : values.function;
   }
   if (!binary) return '';
   const properties = parseInt(propertiesString, 2)
@@ -155,7 +159,7 @@ const buildData = (
     scType === DEPLOY
       ? `${binary}@0500@${properties}`
       : `upgradeContract@${binary}@${properties}`;
-  return parsedArgs ? `${code}@${parsedArgs}` : code;
+  return [code, ...parsedArgs].join('@');
 };
 
 const parseAbiStructs = (abi: string): Record<string, ABIType> => {
@@ -273,13 +277,13 @@ const parseCallValue = (data: FormData) => {
   data.callValue = newCallValue;
 };
 
-const getParsedArgumentsString = (
+const getParsedArguments = (
   args: Argument[] | undefined,
   abi: ABIMap | null,
-): string => {
-  // A variadic row adds no argument: with values it is refused, without
-  // them it is none, not an empty one.
-  const parsedArgs = (args || [])
+): string[] =>
+  // A variadic or an optional row adds no argument: with values it is
+  // refused, without them it is none, not an empty one.
+  (args || [])
     .filter(value => !isVariadicArgument(value.raw_type))
     .map(value => {
       return parseArgument(
@@ -289,9 +293,6 @@ const getParsedArgumentsString = (
         drawnArgumentType(argumentKind(value.raw_type, abi?.types)),
       );
     });
-
-  return parsedArgs.join('@');
-};
 
 const encodeArgument = (
   value: any,
@@ -409,10 +410,12 @@ const encodeArgument = (
 
     // The type the form's rule reads: undefined for a tuple or an array.
     const bytesType = nestedBytesType(raw_type, abi.types, 'array');
+    // A contract reads a top-level list without a count, one under an Option
+    // with it. What is no list is refused by its rule: left as it was.
     parsedValue = encodeLengthPlusData(
       bytesType ? withBytes(argument, bytesType, abi.types) : argument,
       innerType,
-      true,
+      isOptional || listItemType(raw_type) === undefined,
       contractABI,
       track,
     ) as string;
@@ -420,6 +423,12 @@ const encodeArgument = (
     const valueType = required
       ? raw_type
       : (raw_type.match(/<(.*)>/) || [])[1] || raw_type;
+    // Without an ABI a list is not read, and the encoder would put a count
+    // in front of it: only an untouched row goes out, as no items.
+    const isList = /^(List|Vec)</.test(valueType) && !isBytesType(valueType);
+    if (type === 'array' || isList) {
+      return Array.isArray(value) && value.length === 0 ? '' : fail();
+    }
     let argument = withBytes(value, valueType);
     if (isBoolArgument(valueType)) {
       if (value === '') return '';
@@ -452,6 +461,8 @@ const encodeArgument = (
   if (parsedValue === '') {
     return '';
   }
+
+  if (hasNestedTokenType(raw_type, abi?.types, value)) return fail();
 
   if (!required) parsedValue = `01${parsedValue}`;
 

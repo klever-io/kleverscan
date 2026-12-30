@@ -270,7 +270,7 @@ describe('a shared link whose type disagrees with its raw type', () => {
     expect(sent(3)).toBe('07');
   });
 
-  it('keeps the toggle of a bool, and only of a bool', async () => {
+  it('keeps the toggle of a plain bool, and only of a plain bool', async () => {
     await show({
       hasAbi: false,
       defaults: {
@@ -282,8 +282,9 @@ describe('a shared link whose type disagrees with its raw type', () => {
       },
     });
     expect(field(1).getAttribute('type')).toBe('checkbox');
-    expect(field(2).getAttribute('type')).toBe('checkbox');
-    expect(host.querySelectorAll('input[type="checkbox"]').length).toBe(2);
+    // A bool under an Option is a choice with no value in it, not a toggle.
+    expect(field(2).getAttribute('type')).toBe('text');
+    expect(host.querySelectorAll('input[type="checkbox"]').length).toBe(1);
   });
 
   it('shows a row without a raw type, or with one nothing knows, as text', async () => {

@@ -127,6 +127,11 @@ jest.mock('../WriteResult', () => ({
   __esModule: true,
   default: ({ hash }: { hash: string }) => <div>{hash}</div>,
 }));
+const mockLookup = jest.fn();
+jest.mock('@/services/requests/transaction', () => ({
+  __esModule: true,
+  default: (hash: string) => mockLookup(hash),
+}));
 jest.mock('react-toastify', () => ({
   toast: {
     success: jest.fn(),
@@ -233,6 +238,71 @@ describe('ContractWriteTab', () => {
     expect(toast.error).not.toHaveBeenCalled();
     expect(mockWallet.broadcastTransactions).not.toHaveBeenCalled();
     expect(screen.queryByText(/MULTISIG_PENDING/)).toBeNull();
+  });
+
+  describe('a broadcast that fails', () => {
+    const MAY_HAVE_BEEN_SENT =
+      'The transaction may have been sent. Check your account before sending it again.';
+
+    const write = () => {
+      const contractInfo = buildContractInfo({
+        name: 'TestContract',
+        constructor: { inputs: [], outputs: [] },
+        endpoints: [
+          { name: 'claim', mutability: 'mutable', inputs: [], outputs: [] },
+        ],
+        types: {},
+      });
+      renderWithTheme(
+        <ContractWriteTab
+          contractAddress={contractInfo.contractAddress}
+          contractInfo={contractInfo}
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: /claim/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Write' }));
+    };
+
+    it('says the call may have been sent when no answer came back and its hash is not found', async () => {
+      mockWallet.broadcastTransactions.mockRejectedValue(
+        new Error('Failed to broadcast transactions: Failed to fetch'),
+      );
+      mockLookup.mockResolvedValue({ error: 'not found' });
+
+      write();
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(MAY_HAVE_BEEN_SENT),
+      );
+      expect(mockLookup).toHaveBeenCalledWith('fallback-hash');
+      expect(toast.success).not.toHaveBeenCalled();
+    });
+
+    it('reports success when no answer came back and its hash is found', async () => {
+      mockWallet.broadcastTransactions.mockRejectedValue(
+        new Error('Failed to fetch'),
+      );
+      mockLookup.mockResolvedValue({
+        data: { transaction: { hash: 'fallback-hash' } },
+      });
+
+      write();
+
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it('stays a failure when the node refuses the call', async () => {
+      mockWallet.broadcastTransactions.mockRejectedValue(
+        new Error('Failed to broadcast transactions: invalid signature'),
+      );
+
+      write();
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalled());
+      expect(toast.error).not.toHaveBeenCalledWith(MAY_HAVE_BEEN_SENT);
+      expect(mockLookup).not.toHaveBeenCalled();
+    });
   });
 
   it('builds transaction metadata with ABI-encoded arguments', async () => {
@@ -464,10 +534,10 @@ describe('ContractWriteTab bytes arguments', () => {
   });
 
   it.each([
-    ['List<bytes>', '["0x6869"]', '00000001000000026869'],
-    ['List<bytes>', '["6869", "6869"]', '00000002000000026869000000026869'],
+    ['List<bytes>', '["0x6869"]', '000000026869'],
+    ['List<bytes>', '["6869", "6869"]', '000000026869000000026869'],
     ['Option<List<bytes>>', '["0x6869"]', '0100000001000000026869'],
-    ['List<S>', '[{"b":"0x6869","n":1}]', '0000000100000002686900000001'],
+    ['List<S>', '[{"b":"0x6869","n":1}]', '00000002686900000001'],
   ])('sends the real bytes of %s holding %s', async (type, value, data) => {
     openEndpoint([{ name: 'data', type }], STRUCT);
     const input = screen.getByPlaceholderText(type);
@@ -501,8 +571,8 @@ describe('ContractWriteTab bytes arguments', () => {
   });
 
   it.each([
-    ['List<u32>', '[1,2]', '000000020000000100000002'],
-    ['List<ManagedBuffer>', '["hello"]', '000000010000000568656c6c6f'],
+    ['List<u32>', '[1,2]', '0000000100000002'],
+    ['List<ManagedBuffer>', '["hello"]', '0000000568656c6c6f'],
   ])(
     'has no hint and no rule for %s, sent as before',
     async (type, value, data) => {
@@ -755,7 +825,7 @@ describe('ContractWriteTab bytes arguments', () => {
     write();
 
     expect(await sentMetadata()).toBe(
-      'setData@000000010000000178@000000020000000100000001780000000200000000',
+      'setData@000000010000000178@0000000100000001780000000200000000',
     );
   });
 
@@ -1007,8 +1077,8 @@ describe('ContractWriteTab bytes arguments', () => {
       '{"f":{"flag":true,"s":"x"},"flags":[true,false]}',
       '010000000178000000020100',
     ],
-    ['List<F>', '[{"flag":false,"s":"x"}]', '00000001000000000178'],
-    ['List<bool>', '[true,false]', '000000020100'],
+    ['List<F>', '[{"flag":false,"s":"x"}]', '000000000178'],
+    ['List<bool>', '[true,false]', '0100'],
   ])(
     'sends %s holding %s of the right JSON types',
     async (type, value, data) => {
@@ -1104,7 +1174,7 @@ describe('ContractWriteTab bytes arguments', () => {
   });
 
   it.each([
-    ['List<u64>', '[1,2]', '0000000200000000000000010000000000000002'],
+    ['List<u64>', '[1,2]', '00000000000000010000000000000002'],
     ['List<u64>', '[]', ''],
     ['Option<List<u64>>', '[]', '0100000000'],
     ['Option<List<u64>>', '[7]', '01000000010000000000000007'],
@@ -1159,7 +1229,7 @@ describe('ContractWriteTab bytes arguments', () => {
     ['i8', '127', '7f'],
     ['Option<i64>', '-1', '01ffffffffffffffff'],
     ['Option<Mode>', 'On', '0101'],
-    ['List<i8>', '[-128,127]', '00000002807f'],
+    ['List<i8>', '[-128,127]', '807f'],
   ])(
     'sends %s holding %s, inside its type, as %s',
     async (type, value, data) => {
@@ -1261,16 +1331,16 @@ describe('ContractWriteTab bytes arguments', () => {
   );
 
   it.each([
-    ['List<u64>', '["1000000000000000001"]', '000000010de0b6b3a7640001'],
+    ['List<u64>', '["1000000000000000001"]', '0de0b6b3a7640001'],
     [
       'List<ManagedBuffer>',
       '["12345678901234567"]',
-      `0000000100000011${Buffer.from('12345678901234567').toString('hex')}`,
+      `00000011${Buffer.from('12345678901234567').toString('hex')}`,
     ],
-    ['List<bool>', '[0,1]', '000000020001'],
+    ['List<bool>', '[0,1]', '0001'],
     ['F', '{"flag":1,"s":"x"}', '010000000178'],
     ['F', '{"flag":0,"s":"x"}', '000000000178'],
-    ['List<Mode>', '[1,"Off"]', '000000020100'],
+    ['List<Mode>', '[1,"Off"]', '0100'],
     ['Option<Mode>', '1', '0101'],
   ])('sends %s holding %s as %s', async (type, value, data) => {
     fill(type, value);
@@ -1291,4 +1361,259 @@ describe('ContractWriteTab bytes arguments', () => {
       await refused(`${message} (data)`);
     },
   );
+});
+
+describe('ContractWriteTab review repairs', () => {
+  type Input = { name: string; type: string };
+
+  const open = (
+    inputs: Input[],
+    types: Record<string, unknown> = {},
+    payableInTokens?: string[],
+  ) => {
+    const contractInfo = buildContractInfo({
+      name: 'TestContract',
+      constructor: { inputs: [], outputs: [] },
+      endpoints: [
+        {
+          name: 'setData',
+          mutability: 'mutable',
+          inputs,
+          outputs: [],
+          payableInTokens,
+        },
+      ],
+      types,
+    });
+    renderWithTheme(
+      <ContractWriteTab
+        contractAddress={contractInfo.contractAddress}
+        contractInfo={contractInfo}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /setData/i }));
+  };
+
+  const fill = (placeholder: string, value: string) =>
+    fireEvent.change(screen.getByPlaceholderText(placeholder), {
+      target: { value },
+    });
+
+  // The argument boxes in the order of the inputs.
+  const enter = (index: number, value: string) =>
+    fireEvent.change(screen.getAllByRole('textbox')[index], {
+      target: { value },
+    });
+
+  const write = () =>
+    fireEvent.click(screen.getByRole('button', { name: 'Write' }));
+
+  const flush = async () => {
+    for (let i = 0; i < 5; i++) {
+      await React.act(async () => {
+        await Promise.resolve();
+      });
+    }
+  };
+
+  const sent = async () => {
+    await waitFor(() => {
+      expect(mockBuildTransaction).toHaveBeenCalled();
+    });
+    const [contracts, metadata] = mockBuildTransaction.mock.calls[0];
+    return {
+      data: Buffer.from(metadata[0], 'base64').toString('utf-8'),
+      callValue: contracts[0].payload.callValue,
+    };
+  };
+
+  const refused = async (message: string) => {
+    write();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message));
+    await flush();
+    expect(mockBuildTransaction).not.toHaveBeenCalled();
+    expect(mockWallet.signTransaction).not.toHaveBeenCalled();
+  };
+
+  const TYPES = {
+    Token: {
+      type: 'struct',
+      fields: [
+        { name: 'n', type: 'u8' },
+        { name: 'kind', type: 'KdaTokenType' },
+      ],
+    },
+    Action: {
+      type: 'enum',
+      variants: [
+        { name: 'None', discriminant: 0 },
+        {
+          name: 'Pay',
+          discriminant: 1,
+          fields: [{ name: 'amount', type: 'u64' }],
+        },
+      ],
+    },
+    Holder: { type: 'struct', fields: [{ name: 'a', type: 'Action' }] },
+  };
+  const OPTIONAL_ERROR =
+    'Leave this empty: a value for an optional argument cannot be sent from this form yet';
+  const TOKEN_TYPE_ERROR =
+    'A KdaTokenType inside a struct, a list or an Option cannot be sent from this form yet';
+  const WITH_FIELDS = (subject: string) =>
+    `${subject} is a variant of Action with fields, which cannot be sent from this form yet`;
+
+  describe('arguments', () => {
+    it.each([
+      ['List<u32>', '[1,2]', 'setData@' + '00000001' + '00000002'],
+      ['List<u32>', '[]', 'setData@'],
+      ['List<u64>', '[1234567890123456]', 'setData@000462d53c8abac0'],
+      ['Option<List<u32>>', '[1]', 'setData@' + '01' + '00000001' + '00000001'],
+      ['Action', '0', 'setData@00'],
+      ['Holder', '{"a":0}', 'setData@00'],
+    ])('sends %s holding %s as %s', async (type, value, data) => {
+      open([{ name: 'data', type }], TYPES);
+      enter(0, value);
+      write();
+
+      expect((await sent()).data).toBe(data);
+    });
+
+    it('sends a function without inputs bare, with no @ behind it', async () => {
+      open([]);
+      write();
+
+      expect((await sent()).data).toBe('setData');
+    });
+
+    it.each([
+      ['Token', '{"n":1,"kind":"Fungible"}', TOKEN_TYPE_ERROR],
+      ['List<KdaTokenType>', '["Fungible"]', TOKEN_TYPE_ERROR],
+      ['Option<KdaTokenType>', 'Fungible', TOKEN_TYPE_ERROR],
+      ['Action', '1', WITH_FIELDS('This value')],
+      ['Action', 'Pay', WITH_FIELDS('This value')],
+      ['Holder', '{"a":1}', WITH_FIELDS('Field "a" in Holder')],
+      [
+        'List<u64>',
+        '[9007199254740993]',
+        'Put 9007199254740993 in quotes: a number this long loses digits',
+      ],
+    ])(
+      'refuses %s holding %s, and sends nothing',
+      async (type, value, message) => {
+        open([{ name: 'data', type }], TYPES);
+        enter(0, value);
+
+        await refused(`${message} (data)`);
+      },
+    );
+
+    const OPTIONAL = [
+      { name: 'n', type: 'u8' },
+      { name: 'extra', type: 'optional<u32>' },
+    ];
+
+    it('leaves a blank optional<T> input out of the call', async () => {
+      open(OPTIONAL);
+      enter(0, '7');
+      write();
+
+      expect((await sent()).data).toBe('setData@07');
+    });
+
+    it('refuses an optional<T> input with a value, and sends nothing', async () => {
+      open(OPTIONAL);
+      enter(0, '7');
+      enter(1, '5');
+
+      await refused(`${OPTIONAL_ERROR} (extra)`);
+    });
+  });
+
+  describe('call value', () => {
+    const pay = (amount: string, assetId?: string) => {
+      open([], {}, ['KLV']);
+      if (assetId) fill('KLV', assetId);
+      fill('0', amount);
+    };
+
+    it.each<[string, number, number]>([
+      ['1e3', 6, 1000000000],
+      ['1.5', 6, 1500000],
+      ['0.000001', 6, 1],
+      ['4.35', 2, 435],
+      ['1.10', 1, 11],
+      ['2', 0, 2],
+      ['9007199254.740991', 6, 9007199254740991],
+    ])(
+      'sends %s at %s decimals as %s smallest units',
+      async (amount, precision, units) => {
+        mockGetPrecision.mockResolvedValue(precision);
+        pay(amount);
+        write();
+
+        expect((await sent()).callValue).toEqual({ KLV: units });
+      },
+    );
+
+    it('sends the amount under the asset that was typed', async () => {
+      mockGetPrecision.mockResolvedValue(2);
+      pay('1.5', 'TST-AAAA');
+      write();
+
+      expect((await sent()).callValue).toEqual({ 'TST-AAAA': 150 });
+      expect(mockGetPrecision).toHaveBeenCalledWith('TST-AAAA');
+    });
+
+    it.each(['', '0', '0.0'])(
+      'sends no call value for the amount "%s"',
+      async amount => {
+        open([], {}, ['KLV']);
+        if (amount) fill('0', amount);
+        write();
+
+        expect((await sent()).callValue).toEqual({});
+      },
+    );
+
+    it.each<[string, number | undefined, string]>([
+      [
+        '1.2345678',
+        6,
+        'Call value 1.2345678 has too many decimals, KLV allows at most 6',
+      ],
+      [
+        '1e-7',
+        6,
+        'Call value 1e-7 has too many decimals, KLV allows at most 6',
+      ],
+      ['0.5', 0, 'Call value 0.5 has too many decimals, KLV allows at most 0'],
+      ['1', undefined, 'Could not load the precision of KLV'],
+      ['-1', 6, 'Minimum value is 0'],
+      [
+        '9007199254.740993',
+        6,
+        'Call value 9007199254.740993 is too large to send exactly',
+      ],
+    ])(
+      'refuses %s at %s decimals, and sends nothing',
+      async (amount, precision, message) => {
+        mockGetPrecision.mockResolvedValue(precision);
+        pay(amount);
+
+        await refused(message);
+      },
+    );
+
+    it('refuses what the amount box shows when it is no number', async () => {
+      open([], {}, ['KLV']);
+      // A number input hands over an empty text for what it cannot read.
+      Object.defineProperty(screen.getByPlaceholderText('0'), 'validity', {
+        value: { badInput: true },
+        configurable: true,
+      });
+
+      await refused('Only numbers allowed');
+    });
+  });
 });

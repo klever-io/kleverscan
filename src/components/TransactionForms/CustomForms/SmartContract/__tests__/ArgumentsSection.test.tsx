@@ -348,12 +348,11 @@ describe('Smart Contract argument holding bytes in a list or a struct', () => {
       );
     const HI = hexToBytes('6869');
 
-    expect(data(0)).toBe('00000001000000026869');
-    expect(data(0)).toBe(bytesToHex(encodeByType([HI], 'List<bytes>', lib)));
+    expect(data(0)).toBe('000000026869');
     expect(data(3)).toBe(
       bytesToHex(encodeByType({ b: HI, n: 1 }, 'S', lib, true)),
     );
-    expect(data(2)).toBe('000000020000000100000002');
+    expect(data(2)).toBe('0000000100000002');
   });
 });
 
@@ -614,7 +613,7 @@ describe('Smart Contract argument holding a struct', () => {
     expect(mockSubmit).toHaveBeenCalledTimes(1);
 
     expect(sent(0)).toBe('000000010000000178');
-    expect(sent(6)).toBe('0000000200000001000000017800000002' + '00000000');
+    expect(sent(6)).toBe('00000001000000017800000002' + '00000000');
   });
 
   // None of these is encoded as a struct: each went out as an empty argument.
@@ -719,7 +718,7 @@ describe('Smart Contract argument that is a list, an address or a mistyped field
     await submit();
     expect(mockSubmit).toHaveBeenCalledTimes(1);
 
-    expect(sent(0)).toBe('0000000200000000000000010000000000000002');
+    expect(sent(0)).toBe('00000000000000010000000000000002');
     expect(sent(1)).toBe('');
     expect(sent(2)).toBe('');
   });

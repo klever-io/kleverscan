@@ -30,13 +30,17 @@ import {
 } from './bytesArgument';
 import {
   integerInputMin,
+  isIntegerType,
   isWideIntegerArgument,
   validateIntegerArgument,
 } from './integerArgument';
 import {
+  BOOL_CHOICES,
   drawnArgumentType,
   EMPTY_OPTION_HINT,
+  isOptionalBool,
   isOptionalText,
+  isVariadicArgument,
   validateAddressArgument,
 } from './scalarArgument';
 import {
@@ -45,6 +49,7 @@ import {
   validateListArgument,
   validateStructArgument,
   validateStructListArgument,
+  validateTokenTypeArgument,
   validateVariadicArgument,
 } from './structArgument';
 import { smartContractTooltips as tooltip } from '../utils/tooltips';
@@ -67,6 +72,8 @@ const getInitialValue = (
   inner = false,
 ) => {
   const type = getJSType(rawType);
+  // A bool that can be left out starts as no value, not as false.
+  if (!inner && isOptionalBool(rawType)) return '';
   if (type === 'number') {
     // A wide integer is drawn as text, which would show NaN.
     if (!inner && isWideIntegerArgument(rawType)) return '';
@@ -115,9 +122,11 @@ const rowsOf = (args: ABIFunctionArguments, types?: Record<string, ABIType>) =>
       type: args[key].type,
       raw_type: rawType,
       value: getInitialValue(rawType, types),
-      // A variadic of no values is a call without them.
+      // A variadic of no values, or an optional left out, is a call without.
       required:
-        type !== 'checkbox' && type !== 'variadic' && args[key].required,
+        type !== 'checkbox' &&
+        !isVariadicArgument(rawType) &&
+        args[key].required,
       options: types?.[enumName]?.variants?.map(variant => {
         return {
           label: variant.name,
@@ -220,8 +229,14 @@ export const ArgumentsSection: React.FC<PropsWithChildren<IArguments>> = ({
         const enumType = Array.isArray(field.options) ? 'dropdown' : 'number';
         // A number input rounds what a wide integer can hold: typed as text.
         const isWide = argType === 'number' && isWideIntegerArgument(raw);
-        const inputType =
-          argType === 'enum' ? enumType : isWide ? 'text' : argType;
+        const isChoice = isOptionalBool(raw);
+        const inputType = isChoice
+          ? 'dropdown'
+          : argType === 'enum'
+            ? enumType
+            : isWide
+              ? 'text'
+              : argType;
 
         const canDelete = !hasAbi || argType === 'variadic';
 
@@ -252,7 +267,9 @@ export const ArgumentsSection: React.FC<PropsWithChildren<IArguments>> = ({
               tooltip={tooltip.arguments.value}
               required={field.required}
               toggleOptions={['False', 'True']}
-              options={field?.options}
+              options={isChoice ? BOOL_CHOICES : field?.options}
+              selectPlaceholder={isChoice ? BOOL_CHOICES[0].label : undefined}
+              disableCustom={isChoice}
               canBeNaN
               min={integerInputMin(field.raw_type)}
               helperText={
@@ -260,7 +277,7 @@ export const ArgumentsSection: React.FC<PropsWithChildren<IArguments>> = ({
                   ? BYTES_HINT
                   : nestedType
                     ? NESTED_BYTES_HINT
-                    : isOptionalText(raw) && EMPTY_OPTION_HINT
+                    : (isOptionalText(raw) || isChoice) && EMPTY_OPTION_HINT
               }
               propsValidate={
                 isBytes
@@ -272,6 +289,7 @@ export const ArgumentsSection: React.FC<PropsWithChildren<IArguments>> = ({
                         validateVariadicArgument(value, raw, argType),
                         validateAddressArgument(value, raw),
                         validateIntegerArgument(value, raw),
+                        validateTokenTypeArgument(value, raw, types),
                         ...(hasAbi
                           ? [
                               validateEnumArgument(value, raw, types),
@@ -315,6 +333,8 @@ export const ArgumentsSection: React.FC<PropsWithChildren<IArguments>> = ({
                   type: getJSType(newValue.value),
                   raw_type: newValue.value,
                   value: getInitialValue(newValue.value, types),
+                  // A blank number would go out as an empty argument: a 0.
+                  required: isIntegerType(newValue.value),
                 });
               }
             }}

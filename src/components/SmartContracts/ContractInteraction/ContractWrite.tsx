@@ -26,8 +26,13 @@ import {
   validateListArgument,
   validateStructArgument,
   validateStructListArgument,
+  validateTokenTypeArgument,
   validateVariadicArgument,
 } from '@/components/TransactionForms/CustomForms/SmartContract/structArgument';
+import {
+  broadcastOnce,
+  MAY_HAVE_BEEN_SENT,
+} from '@/contexts/contract/broadcastError';
 import { useExtension } from '@/contexts/extension';
 import { ABI, ABIType } from '@/types/contracts';
 import { ContractInfo } from '@/types/smart-contract';
@@ -38,7 +43,7 @@ import { getPrecision } from '@/utils/precisionFunctions';
 import { buildTransaction } from '@/components/Contract/utils';
 import WriteResult from './WriteResult';
 import { Transaction } from '@klever/connect';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'next-i18next';
 import { toast } from 'react-toastify';
 import {
@@ -110,6 +115,60 @@ const isJsonObject = (text: string): boolean => {
   } catch {
     return false;
   }
+};
+
+const NUMBER_ERROR = 'Only numbers allowed';
+
+interface TypedAmount {
+  digits: string;
+  power: number;
+}
+
+// The amount as typed, its digits and the power of ten of the last one.
+// Nothing for zero and for an amount that is not there.
+const typedAmount = (typed: string): TypedAmount | undefined => {
+  if (typed === '') return undefined;
+  const match = typed.match(/^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/);
+  if (!match || !(match[2] || match[3])) throw new Error(NUMBER_ERROR);
+  const [, sign, whole, fraction = '', exponent = '0'] = match;
+  const digits = (whole + fraction).replace(/^0+/, '');
+  if (digits === '') return undefined;
+  if (sign === '-') throw new Error('Minimum value is 0');
+  return { digits, power: Number(exponent) - fraction.length };
+};
+
+// Twin of addAmountPrecision in @/components/Contract/utils, which is not
+// exported: its refusals, counted on the typed text instead of a float.
+const smallestUnits = (
+  amount: TypedAmount,
+  typed: string,
+  assetId: string,
+  precision: unknown,
+): number => {
+  const isLoaded =
+    typeof precision === 'number' &&
+    Number.isInteger(precision) &&
+    precision >= 0;
+  if (!isLoaded) {
+    throw new Error(`Could not load the precision of ${assetId}`);
+  }
+  let digits = amount.digits;
+  let power = amount.power + precision;
+  while (power < 0 && digits.endsWith('0')) {
+    digits = digits.slice(0, -1);
+    power++;
+  }
+  if (power < 0) {
+    throw new Error(
+      `Call value ${typed} has too many decimals, ${assetId} allows at most ${precision}`,
+    );
+  }
+  const units =
+    digits.length + power > 16 ? NaN : Number(digits + '0'.repeat(power));
+  if (!Number.isSafeInteger(units)) {
+    throw new Error(`Call value ${typed} is too large to send exactly`);
+  }
+  return units;
 };
 
 const buildEncodedArgs = (
@@ -210,6 +269,7 @@ function WriteEndpointCard({
     assetId: 'KLV',
     amount: '',
   });
+  const amountRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false);
   const [txHash, setTxHash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -306,6 +366,7 @@ function WriteEndpointCard({
           validateBoolArgument(text, input.type),
           validateAddressArgument(text, input.type),
           validateIntegerArgument(text, input.type),
+          validateTokenTypeArgument(text, input.type, abiTypes),
           validateEnumArgument(text, input.type, abiTypes),
           !argumentFails(
             text,
@@ -324,23 +385,25 @@ function WriteEndpointCard({
           ? `${endpoint.name}@${encodedArgs.join('@')}`
           : endpoint.name;
 
-      const parseTokenAmount = (amount: string, precision: number): number => {
-        const [whole, decimal = ''] = amount.split('.');
-        const paddedDecimal = decimal
-          .padEnd(precision, '0')
-          .slice(0, precision);
-        const combined = whole + paddedDecimal;
-        return parseInt(combined, 10);
-      };
-
       const parsedCallValue: Record<string, number> = {};
-      if (hasPayable && callValue.amount && Number(callValue.amount) > 0) {
-        const assetId = callValue.assetId || 'KLV';
-        const precision = await getPrecision(assetId);
-        parsedCallValue[assetId] = parseTokenAmount(
-          callValue.amount,
-          precision,
-        );
+      if (hasPayable) {
+        // A number input hands over an empty text for what it cannot read.
+        if (amountRef.current?.validity?.badInput) {
+          throw new Error(NUMBER_ERROR);
+        }
+        const typed = callValue.amount.trim();
+        const amount = typedAmount(typed);
+        // Zero and an amount that is not there need no precision.
+        if (amount) {
+          const assetId = callValue.assetId || 'KLV';
+          const precision: unknown = await getPrecision(assetId);
+          parsedCallValue[assetId] = smallestUnits(
+            amount,
+            typed,
+            assetId,
+            precision,
+          );
+        }
       }
 
       const encodedMetadata = Buffer.from(metadata, 'utf-8').toString('base64');
@@ -362,9 +425,16 @@ function WriteEndpointCard({
       const signedTx = await wallet.signTransaction(
         Transaction.fromTransaction(unsignedTx.result as any),
       );
-      const txHashes = await wallet.broadcastTransactions([signedTx]);
+      const txHashes = await broadcastOnce(
+        () => wallet.broadcastTransactions([signedTx]),
+        unsignedTx.txHash,
+      );
+      if (!txHashes) {
+        toast.error(MAY_HAVE_BEEN_SENT);
+        return;
+      }
 
-      const hash = txHashes?.[0] || unsignedTx.txHash;
+      const hash = txHashes[0] || unsignedTx.txHash;
       setTxHash(hash);
       toast.success(
         t(
@@ -466,6 +536,7 @@ function WriteEndpointCard({
                     {t('ContractInteraction.amount', 'Amount')}
                   </InputLabel>
                   <InputField
+                    ref={amountRef}
                     placeholder="0"
                     type="number"
                     value={callValue.amount}

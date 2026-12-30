@@ -13,7 +13,7 @@ import {
   longJsonNumber,
   longNumberError,
 } from './integerArgument';
-import { isVariadicArgument } from './scalarArgument';
+import { isOptionalArgument, isVariadicArgument } from './scalarArgument';
 
 type Types = Record<string, ABIType>;
 
@@ -21,6 +21,10 @@ export const STRUCT_ERROR = 'Enter the struct as JSON, for example {"name": 1}';
 export const LIST_ERROR = 'Enter the list as JSON, for example [1, 2]';
 export const UNSUPPORTED_ERROR =
   'This argument type cannot be sent from this form yet';
+export const OPTIONAL_ERROR =
+  'Leave this empty: a value for an optional argument cannot be sent from this form yet';
+export const TOKEN_TYPE_ERROR =
+  'A KdaTokenType inside a struct, a list or an Option cannot be sent from this form yet';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -66,6 +70,15 @@ export const enumProblem = (
   const isNumeric =
     typeof value === 'number' ||
     (typeof value === 'string' && value.trim() !== '' && !isNaN(Number(value)));
+  // Only the number of a variant goes out: its fields would be left behind.
+  const chosen = variants.find(variant =>
+    isNumeric
+      ? variant?.discriminant === Number(value)
+      : typeof value === 'string' && variant?.name === value.trim(),
+  );
+  if (Array.isArray(chosen?.fields) && chosen.fields.length > 0) {
+    return `${subject} is a variant of ${name} with fields, which cannot be sent from this form yet`;
+  }
   if (!isNumeric || numbers.length === 0) return undefined;
   return numbers.includes(Number(value))
     ? undefined
@@ -82,20 +95,105 @@ export const validateEnumArgument = (
   return enumProblem(value, name, types?.[name]) ?? true;
 };
 
-// A variadic or a multi argument holding anything: not sent from here yet.
+const isBlank = (value: unknown): boolean =>
+  value === '' ||
+  value === undefined ||
+  value === null ||
+  (typeof value === 'number' && isNaN(value)) ||
+  (Array.isArray(value) && value.length === 0);
+
+// A variadic, a multi or an optional argument holding anything: not sent
+// from here yet. Left blank it is no argument.
 export const validateVariadicArgument = (
   value: unknown,
   rawType?: unknown,
   jsType?: string,
 ): true | string => {
-  if (!isVariadicArgument(rawType, jsType)) return true;
-  const empty =
-    value === '' ||
-    value === undefined ||
-    value === null ||
-    (Array.isArray(value) && value.length === 0);
-  return empty || UNSUPPORTED_ERROR;
+  if (!isVariadicArgument(rawType, jsType) || isBlank(value)) return true;
+  return isOptionalArgument(rawType) ? OPTIONAL_ERROR : UNSUPPORTED_ERROR;
 };
+
+// In the order the encoder reads a type: its own names, a struct, Option<,
+// List< or Vec<.
+const holdsTokenType = (
+  type: unknown,
+  types?: Types,
+  seen: string[] = [],
+): boolean => {
+  if (typeof type !== 'string') return false;
+  if (type === 'KdaTokenType') return true;
+  const known = types?.[type];
+  if (known) {
+    const fields: unknown = known.fields;
+    return (
+      known.type === 'struct' &&
+      Array.isArray(fields) &&
+      !seen.includes(type) &&
+      fields.some(field => holdsTokenType(field?.type, types, [...seen, type]))
+    );
+  }
+  if (type.startsWith('Option<')) {
+    return holdsTokenType(type.slice(7, -1), types, seen);
+  }
+  if (type.startsWith('List<') || type.startsWith('Vec<')) {
+    return holdsTokenType(type.slice(type.indexOf('<') + 1, -1), types, seen);
+  }
+  return false;
+};
+
+// Below the top level the encoder sends a KdaTokenType as its name with a
+// length, where a contract reads one byte.
+// Whether the value itself carries one: an Option< left out sends nothing.
+const carriesTokenType = (
+  value: unknown,
+  type: unknown,
+  types?: Types,
+): boolean => {
+  if (value === null || value === undefined) return false;
+  if (typeof type !== 'string' || !holdsTokenType(type, types)) return false;
+  if (type === 'KdaTokenType') return true;
+  const known = types?.[type];
+  if (known) {
+    const fields: { name?: string; type?: string }[] = known.fields || [];
+    return (
+      isRecord(value) &&
+      fields.some(field =>
+        carriesTokenType(value[String(field?.name)], field?.type, types),
+      )
+    );
+  }
+  const inner = type.slice(type.indexOf('<') + 1, -1);
+  if (type.startsWith('Option<')) return carriesTokenType(value, inner, types);
+  return (
+    Array.isArray(value) &&
+    value.some(item => carriesTokenType(item, inner, types))
+  );
+};
+
+const parsed = (value: unknown): unknown => {
+  if (typeof value !== 'string') return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+};
+
+export const hasNestedTokenType = (
+  rawType: unknown,
+  types: Types | undefined,
+  value: unknown,
+): boolean =>
+  rawType !== 'KdaTokenType' && carriesTokenType(parsed(value), rawType, types);
+
+export const validateTokenTypeArgument = (
+  value: unknown,
+  rawType?: unknown,
+  types?: Types,
+): true | string =>
+  isBlank(value) ||
+  !hasNestedTokenType(rawType, types, value) ||
+  TOKEN_TYPE_ERROR;
 
 // The item type of a list as its ABI writes it, also under one Option<.
 export const listItemType = (rawType?: string): string | undefined => {

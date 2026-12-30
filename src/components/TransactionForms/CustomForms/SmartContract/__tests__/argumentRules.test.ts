@@ -158,7 +158,7 @@ describe('values that go out exactly as they are given', () => {
     ['E', '1', undefined, '01'],
     ['E', 0, 'enum', '00'],
     ['All', ALL, 'struct', ALL_HEX],
-    ['List<u64>', '[1,2]', 'array', '0000000200000000000000010000000000000002'],
+    ['List<u64>', '[1,2]', 'array', '00000000000000010000000000000002'],
     ['Option<u8>', '5', undefined, '0105'],
     ['Option<String>', 'hi', undefined, '01000000026869'],
     ['Option<u64>', '7', undefined, '010000000000000007'],
@@ -282,7 +282,7 @@ describe('a signed integer the encoder writes as unsigned bytes', () => {
       '7f' + '00c8' + '00008000' + '0000000000000080' + '000000ff',
     );
     expect(parseArgument('[-1,200]', 'List<i16>', abi, 'array')).toBe(
-      '00000002ffff00c8',
+      'ffff00c8',
     );
     expect(validateStructArgument('{"y":127}', 'Wide', types)).toBe(true);
     expect(parseArgument('{"y":127}', 'Wide', abi, 'struct')).toBe(
@@ -319,9 +319,9 @@ describe('a JSON number too long to keep its digits', () => {
     ['U', `{"a":"${BIG}"}`, 'struct', BIG_HEX],
     ['U', `{"a":"${U64_MAX}"}`, 'struct', 'ffffffffffffffff'],
     ['U', '{"a":999999999999999}', 'struct', '00038d7ea4c67fff'],
-    ['List<u64>', `["${BIG}"]`, 'array', `00000001${BIG_HEX}`],
-    ['List<BigUint>', `["${BIG}"]`, 'array', `0000000100000008${BIG_HEX}`],
-    ['List<U>', `[{"a":"${BIG}"}]`, 'array', `00000001${BIG_HEX}`],
+    ['List<u64>', `["${BIG}"]`, 'array', BIG_HEX],
+    ['List<BigUint>', `["${BIG}"]`, 'array', `00000008${BIG_HEX}`],
+    ['List<U>', `[{"a":"${BIG}"}]`, 'array', BIG_HEX],
   ])('sends %s holding %s exactly', (type, text, jsType, hex) => {
     const rule = type.includes('List')
       ? validateListArgument(text, type, types, jsType)
@@ -345,7 +345,7 @@ describe('a bool given as a number in a struct or a list', () => {
   it.each<[string, string, string | undefined, string]>([
     ['F', '{"flag":1,"s":"x"}', 'struct', '010000000178'],
     ['F', '{"flag":0,"s":"x"}', 'struct', '000000000178'],
-    ['List<bool>', '[0,1]', 'array', '000000020001'],
+    ['List<bool>', '[0,1]', 'array', '0001'],
   ])('sends %s holding %s as its bool', (type, text, jsType, hex) => {
     const rule = type.includes('List')
       ? validateListArgument(text, type, types, jsType)
@@ -411,9 +411,7 @@ describe('an enum given as a number', () => {
 
   it('sends the number or the name of a variant in a list and in a struct field', () => {
     expect(validateListArgument('[1,"A"]', 'List<E>', types)).toBe(true);
-    expect(parseArgument('[1,"A"]', 'List<E>', abi, 'array')).toBe(
-      '000000020100',
-    );
+    expect(parseArgument('[1,"A"]', 'List<E>', abi, 'array')).toBe('0100');
     expect(validateStructArgument('{"e":1}', 'T', types)).toBe(true);
     expect(parseArgument('{"e":1}', 'T', abi, 'struct')).toBe('01');
   });

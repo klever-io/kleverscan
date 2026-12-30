@@ -176,8 +176,8 @@ const parseAbiStructs = (abi: string): Record<string, ABIType> => {
   return result;
 };
 
-// The input an argument is drawn with: an enum under one Option< as well, and
-// the token type as the text the encoder sends it as.
+// The input an argument is drawn with: an enum under one Option< as well. A
+// token type the ABI has no enum for is drawn as text, and refused with a value.
 const argumentInputType = (
   rawType: string,
   types: Record<string, ABIType>,
@@ -349,6 +349,10 @@ const encodeArgument = (
   if (value === null || value === undefined) {
     return '';
   }
+
+  // Not rewritten above: the encoder would write the name as text, where a
+  // contract reads the number of the variant.
+  if (raw_type === 'KdaTokenType' && value !== '') return fail();
 
   const contractABI = abi
     ? ({ types: abi.types || {} } as ContractABI)

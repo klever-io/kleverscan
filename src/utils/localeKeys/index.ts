@@ -78,8 +78,7 @@ export const translatorFor = (
     },
     initAsync: false,
     interpolation: { escapeValue: false },
-    parseMissingKeyHandler: (key, defaultValue) => {
-      if (defaultValue !== undefined) return defaultValue;
+    parseMissingKeyHandler: key => {
       throw new Error(`missing ${locale} locale key: ${key}`);
     },
   });

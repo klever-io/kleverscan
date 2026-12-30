@@ -1,4 +1,5 @@
 import { PropsWithChildren } from 'react';
+import { useAssetPrecision } from '@/components/Contract/utils';
 import { useMulticontract } from '@/contexts/contract/multicontract';
 import { calculateMarketBuyFixedFee } from '@/utils/create-transaction/fees-calculation.ts';
 import { toLocaleFixed } from '@/utils/formatFunctions';
@@ -16,9 +17,17 @@ type FormData = {
   marketplaceId: string;
   currencyId: string;
   price: number;
-  reservePrice: number;
+  reservePrice?: number;
   endTime: string;
   assetId: string;
+};
+
+// The form below asks this to show the input and submit asks it again, so
+// the reserve price of a sell that shows no input for it is not sent.
+const showsReservePrice = (marketType: unknown): boolean => !!marketType;
+
+const dropHiddenFields = (data: FormData): void => {
+  if (!showsReservePrice(data.marketType)) delete data.reservePrice;
 };
 
 const parseSell = (data: FormData) => {
@@ -33,11 +42,18 @@ const Sell: React.FC<PropsWithChildren<IContractProps>> = ({
 }) => {
   const { handleSubmit, watch } = useFormContext<FormData>();
   const marketType = watch('marketType');
-  const { setSelectedRoyaltiesFees, queue } = useMulticontract();
+  const currencyId = watch('currencyId');
+  // parseSell sends the currency in upper case, so that is the one looked up.
+  const currencyPrecision = useAssetPrecision(
+    typeof currencyId === 'string' ? currencyId.toUpperCase() : '',
+  );
+  const { setSelectedRoyaltiesFees, queue, selectedId } = useMulticontract();
 
-  const collection = queue[formKey].collection;
+  const queueItem = queue.find(item => item.elementId === formKey);
+  const collection = queueItem?.collection;
 
   const onSubmit = async (data: FormData) => {
+    dropHiddenFields(data);
     parseSell(data);
     await handleFormSubmit(data);
   };
@@ -53,10 +69,16 @@ const Sell: React.FC<PropsWithChildren<IContractProps>> = ({
   const marketBuyFixedFee = getMarketBuyFixedFee();
 
   useEffect(() => {
+    // Every queue form stays mounted and the setter writes to the selected
+    // item: a hidden form would write its royalty into another item.
+    if (selectedId !== formKey) return;
+
     if (marketBuyFixedFee) {
       setSelectedRoyaltiesFees(marketBuyFixedFee);
+    } else if (queueItem?.royaltiesFeeAmount) {
+      setSelectedRoyaltiesFees(0);
     }
-  }, [collection]);
+  }, [collection, selectedId]);
 
   return (
     <FormBody onSubmit={handleSubmit(onSubmit)} key={formKey}>
@@ -85,6 +107,7 @@ const Sell: React.FC<PropsWithChildren<IContractProps>> = ({
           name="price"
           title="Price"
           type="number"
+          precision={currencyPrecision}
           tooltip={
             marketType
               ? 'The price which the item can be instantly bought for.'
@@ -92,11 +115,12 @@ const Sell: React.FC<PropsWithChildren<IContractProps>> = ({
           }
           required={marketType ? false : true}
         />
-        {marketType && (
+        {showsReservePrice(marketType) && (
           <FormInput
             name="reservePrice"
             title="Reserve Price"
             type="number"
+            precision={currencyPrecision}
             tooltip="The minimum auction price for the asset."
           />
         )}

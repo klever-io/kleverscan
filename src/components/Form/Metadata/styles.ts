@@ -1,77 +1,26 @@
-import { DefaultCardStyleWithBorder } from '@/styles/common';
-import { lighten } from 'polished';
+import { labelText } from '@/components/TransactionForms/formKit';
 import styled from 'styled-components';
-
-interface IContainer {
-  loading?: boolean;
-}
-
-export const Container = styled.div<IContainer>`
-  margin: auto;
-  width: 90%;
-  max-width: 1200px;
-  padding: 2rem 0;
-  opacity: ${props => (props.loading ? 0.4 : 1)};
-`;
-
-export const ExtraOptionContainer = styled.div`
-  ${DefaultCardStyleWithBorder}
-  display: flex;
-  flex-direction: column;
-
-  margin-top: 1rem;
-  margin-bottom: 1rem;
-  border-radius: 12px;
-  padding-top: 1rem;
-  padding-bottom: 1rem;
-  padding-left: 1rem;
-  padding-right: 1.4rem;
-  padding-top: 1.7rem;
-  padding-bottom: 1.7rem;
-`;
-
-export const InputLabel = styled.label`
-  user-select: none;
-
-  display: flex;
-  gap: 0.5rem;
-
-  color: ${({ theme }) => theme.darkText};
-
-  transition: transform 0.2s ease;
-
-  > span {
-    font-size: smaller;
-  }
-`;
 
 export const FieldContainer = styled.div`
   display: flex;
   flex-direction: column;
+  gap: 8px;
   width: 100%;
-
-  &:not(:first-child) {
-    margin-top: 1rem;
-  }
-
-  label {
-    margin-bottom: 0.75rem;
-  }
 `;
 
-export const DataField = styled.textarea`
-  width: 100%;
-  min-height: 10rem;
-  color: ${({ theme }) => theme.darkText};
-  padding: 10px;
-  border: 1px solid ${({ theme }) => theme.darkText};
-`;
-
-export const ToggleContainer = styled.div`
+export const InputLabel = styled.label`
+  ${labelText}
   display: flex;
-  justify-content: flex-start;
-  padding: 0.75rem 2rem;
-  gap: 1rem;
-  color: ${props => props.theme.darkText};
+  align-items: center;
+  gap: 8px;
   user-select: none;
+`;
+
+export const HiddenText = styled.span`
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 `;

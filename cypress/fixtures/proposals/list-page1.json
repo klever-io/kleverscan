@@ -1,0 +1,104 @@
+{
+  "data": {
+    "proposals": [
+      {
+        "proposalId": 25,
+        "proposer": "klv1proposeroneqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        "txHash": "19ababababababababababababababababababababababababababababababab",
+        "proposalStatus": "ActiveProposal",
+        "parameters": {
+          "6": "2000000"
+        },
+        "description": "Raise the block rewards\nSecond line of the text",
+        "epochStart": 300,
+        "epochEnd": 311,
+        "votes": {
+          "0": 52000000,
+          "1": 10000000
+        },
+        "timestamp": 1700000000000,
+        "totalStaked": 100000000
+      },
+      {
+        "proposalId": 24,
+        "proposer": "klv1proposertwoqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        "txHash": "18ababababababababababababababababababababababababababababababab",
+        "proposalStatus": "ApprovedProposal",
+        "parameters": {
+          "0": "1000000",
+          "3": "5"
+        },
+        "description": "Adjust two parameters",
+        "epochStart": 280,
+        "epochEnd": 291,
+        "votes": {
+          "0": 80000000,
+          "1": 0
+        },
+        "timestamp": 1700000000000,
+        "totalStaked": 100000000
+      },
+      {
+        "proposalId": 23,
+        "proposer": "klv1proposerthreeqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        "txHash": "17ababababababababababababababababababababababababababababababab",
+        "proposalStatus": "DeniedProposal",
+        "parameters": {
+          "1": "500000000"
+        },
+        "description": "Lower the validator fee",
+        "epochStart": 260,
+        "epochEnd": 271,
+        "votes": {
+          "0": 5000000,
+          "1": 60000000
+        },
+        "timestamp": 1700000000000,
+        "totalStaked": 100000000
+      },
+      {
+        "proposalId": 22,
+        "proposer": "klv1proposerfourqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        "txHash": "16ababababababababababababababababababababababababababababababab",
+        "proposalStatus": "ApprovedProposal",
+        "parameters": {},
+        "description": "",
+        "epochStart": 240,
+        "epochEnd": 251,
+        "votes": {
+          "0": 70000000,
+          "1": 0
+        },
+        "timestamp": 1700000000000,
+        "totalStaked": 100000000
+      },
+      {
+        "proposalId": 21,
+        "proposer": "klv1proposerfiveqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        "txHash": "15ababababababababababababababababababababababababababababababab",
+        "proposalStatus": "DeniedProposal",
+        "parameters": {
+          "6": "1000000"
+        },
+        "description": "Proposal without staking data",
+        "epochStart": 220,
+        "epochEnd": 231,
+        "votes": {
+          "0": 1000000,
+          "1": 2000000
+        },
+        "timestamp": 1700000000000
+      }
+    ]
+  },
+  "pagination": {
+    "self": 1,
+    "next": 1,
+    "previous": 1,
+    "perPage": 10,
+    "totalPages": 2,
+    "totalRecords": 7
+  },
+  "error": "",
+  "code": "successful"
+}

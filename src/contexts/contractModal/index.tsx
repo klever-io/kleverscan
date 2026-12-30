@@ -9,6 +9,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import ReactDOM from 'react-dom';
@@ -55,6 +56,7 @@ export const ContractModalProvider: React.FC<PropsWithChildren> = ({
       router.query.contract &&
       router.pathname !== '/create-transaction'
     ) {
+      setModalOptions(options => ({ ...options, fromLink: true }));
       setOpenModal(true);
     }
   };
@@ -62,6 +64,13 @@ export const ContractModalProvider: React.FC<PropsWithChildren> = ({
   useEffect(() => {
     checkInitialUrl();
   }, [router.isReady]);
+
+  // A popup belongs to the page it opened on: a link out of it closes it.
+  const openedOn = useRef(router.pathname);
+  useEffect(() => {
+    if (openedOn.current !== router.pathname) setOpenModal(false);
+    openedOn.current = router.pathname;
+  }, [router.pathname]);
 
   const getInteractionsButtons = useCallback(
     (

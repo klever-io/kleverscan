@@ -1,6 +1,7 @@
 import { ContractProvider, IContractContext, useContract } from '..';
 import { submitMultisignTx } from '@/utils/multisign/submit';
 import { buildTransaction } from '@/components/Contract/utils';
+import { MULTISIGN_PENDING_MESSAGE } from '@/utils/multisign';
 import { toast } from 'react-toastify';
 import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
@@ -112,6 +113,8 @@ beforeEach(() => {
   mockedBuild.mockReset().mockResolvedValue(unsignedTx);
   toastSuccess.mockReset();
   toastError.mockReset();
+  mockWallet.signTransaction.mockReset();
+  mockWallet.broadcastTransactions.mockReset();
   container = document.createElement('div');
   root = createRoot(container);
   act(() => {
@@ -198,5 +201,40 @@ describe('ContractProvider multisig submit', () => {
 
     expect(context.multisignExport).toBeNull();
     expect(toastSuccess).toHaveBeenCalledWith('posted');
+  });
+});
+
+describe('ContractProvider submit without the multisig option', () => {
+  const submit = async () => {
+    context.isMultisig.current = false;
+    context.ignoreCheckAmount.current = true;
+    await act(async () => {
+      await context.formSend([{ type: 0, payload: {}, metadata: '' }]);
+    });
+  };
+
+  it('reports success without broadcasting when the wallet hands it to Multisign', async () => {
+    mockWallet.signTransaction.mockRejectedValue(
+      new Error('Failed to sign transaction: MULTISIG_PENDING'),
+    );
+
+    await submit();
+
+    expect(toastSuccess).toHaveBeenCalledTimes(1);
+    expect(toastSuccess).toHaveBeenCalledWith(MULTISIGN_PENDING_MESSAGE);
+    expect(toastError).not.toHaveBeenCalled();
+    expect(mockWallet.broadcastTransactions).not.toHaveBeenCalled();
+    expect(context.txLoading).toBe(false);
+  });
+
+  it('shows an error when the user rejects in the wallet', async () => {
+    mockWallet.signTransaction.mockRejectedValue(
+      new Error('Failed to sign transaction: Unknown error'),
+    );
+
+    await submit();
+
+    expect(toastError).toHaveBeenCalledWith('mapped error');
+    expect(toastSuccess).not.toHaveBeenCalled();
   });
 });

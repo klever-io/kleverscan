@@ -1,9 +1,16 @@
-import { DefaultCardStyleWithBorder, DefaultCardStyles } from '@/styles/common';
 import { Form } from '@unform/web';
-import { lighten } from 'polished';
 import { IoIosArrowDown, IoIosArrowUp } from 'react-icons/io';
 import styled, { css } from 'styled-components';
 import { ReactSelectStyles } from '../Contract/Select/styles';
+import {
+  cardSurface,
+  hasFieldMessage,
+  errorColor,
+  focusRing,
+  formGrid,
+  primaryButton,
+  secondaryButton,
+} from './formKit';
 
 interface IButton {
   submit?: boolean;
@@ -14,23 +21,23 @@ interface ISpaceForm {
 }
 
 export const FormSection = styled.div<{ inner?: boolean; top?: number }>`
-  ${DefaultCardStyleWithBorder}
-  border-radius: 1rem;
-
-  padding: 1.5rem;
+  ${cardSurface}
+  ${formGrid}
   position: relative;
 
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(40%, 1fr));
-  grid-auto-columns: auto;
-  column-gap: 1rem;
-  row-gap: 3rem;
+  & & {
+    padding: 16px;
+  }
+
+  /* Tripled: the nested padding above would outweigh the room for a message. */
+  &&&${hasFieldMessage} {
+    padding-bottom: 40px;
+  }
 
   ${props =>
     props.inner &&
     css`
-      grid-column: auto / span 2;
-      padding-top: 5rem !important;
+      grid-column: 1 / -1;
     `}
 
   ${props =>
@@ -38,68 +45,46 @@ export const FormSection = styled.div<{ inner?: boolean; top?: number }>`
     css`
       top: ${props.top}rem;
     `}
+`;
 
-  @media screen and (max-width: ${props => props.theme.breakpoints.mobile}) {
-    display: flex;
-    flex-direction: column;
-    gap: 2rem;
-
-    padding: 0.75rem;
-
-    ${props =>
-      props.inner &&
-      css`
-        padding-top: 5rem;
-        margin-top: -1rem;
-      `}
+export const FlatPicker = styled.div`
+  > div {
+    padding: 0;
+    border: 0;
+    background: none;
   }
 `;
 
 export const FormBody = styled(Form as any)<{ inner?: boolean }>`
   display: flex;
   flex-direction: column;
-  gap: 2rem;
-
-  > ${FormSection} {
-    padding-top: 1.5rem;
-    ${props =>
-      props.inner &&
-      css`
-        padding-top: 5rem;
-      `}
-  }
-
-  > ${FormSection} + ${FormSection} {
-    padding-top: 5rem;
-  }
+  gap: 16px;
 `;
 
 export const SectionTitle = styled.div`
-  width: calc(100% - 2rem);
+  grid-column: 1 / -1;
   display: flex;
-  color: ${props => props.theme.darkText};
-  position: absolute;
-  top: 1rem;
-  left: 1rem;
+  color: ${props => props.theme.black};
+  font-size: 1rem;
+  font-weight: 600;
   user-select: none;
-  gap: 0.5rem;
+  gap: 8px;
   align-items: center;
+  margin-bottom: -0.75rem; /* row gap 28px minus the 16px heading gap */
 
   > span {
-    font-size: 1.2rem;
-    font-weight: 600;
     min-width: fit-content;
   }
 
   > svg {
-    font-size: 1.5rem;
-    color: ${props => props.theme.error};
-
-    transition: color 0.2s;
+    order: 1;
+    margin-left: auto;
+    font-size: 1.25rem;
+    color: ${errorColor};
+    cursor: pointer;
 
     &:hover {
-      cursor: pointer;
-      color: red;
+      opacity: 0.8;
     }
   }
 `;
@@ -116,38 +101,14 @@ export const InputWrapper = styled.div``;
 export const FormGap = styled.div<ISpaceForm>``;
 
 export const ButtonContainer = styled.button<IButton>`
-  background-color: ${props =>
-    props.theme.dark ? props.theme.purple : props.theme.violet};
-
-  padding: 12px 10px;
-  width: 30%;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  color: white;
-  border-radius: 10px;
-  margin-top: 1.7rem;
-  cursor: pointer;
-
-  transition:
-    background-color 0.5s,
-    opacity 0.4s 0.1s;
-
-  box-shadow: 0 0 0.5rem -0.125rem ${props => (props.theme.dark ? '#000' : lighten(0.6, '#000'))};
-
-  user-select: none;
-
-  @media (max-width: ${props => props.theme.breakpoints.tablet}) {
-    width: 40%;
-  }
+  ${secondaryButton}
+  align-self: start;
+  justify-self: start;
 
   &[type='submit'] {
-    background-color: ${props => props.theme.purple};
-  }
-  &:disabled {
-    background-color: ${props => props.theme.lightGray};
-    opacity: 0.5;
-    cursor: not-allowed;
+    ${primaryButton}
+    height: 48px;
+    font-size: 1rem;
   }
 `;
 
@@ -233,6 +194,10 @@ export const Checkbox = styled.input`
     background-color: transparent;
     background-size: contain;
     box-shadow: inset 0 0 0 1px ${({ theme }) => theme.darkText};
+  }
+
+  &:focus-visible {
+    ${focusRing}
   }
 
   &:checked {

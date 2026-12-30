@@ -8,6 +8,8 @@ import api from '@/services/api';
 import { toast } from 'react-toastify';
 import {
   MULTISIGN_ALREADY_SIGNED_ERROR,
+  MULTISIGN_PENDING_JSON_MESSAGE,
+  MULTISIGN_PENDING_MESSAGE,
   MULTISIGN_STALE_NONCE_PENDING_ERROR,
   MULTISIGN_UNSIGNED_ERROR,
 } from '@/utils/multisign';
@@ -198,13 +200,13 @@ describe('ButtonsComponent co-signing a pending transaction', () => {
   it("shows the service's message when the post is refused", async () => {
     mockedPost.mockResolvedValue({
       data: null,
-      error: 'address has already signed this transaction',
+      error: 'permission id not found on sender account',
     });
 
     const { refetchMultisignData } = await cosign(tx('pending-1'));
 
     expect(toastError).toHaveBeenCalledWith(
-      'Address has already signed this transaction',
+      'Permission id not found on sender account',
     );
     expect(refetchMultisignData).not.toHaveBeenCalled();
     expect(toastSuccess).not.toHaveBeenCalled();
@@ -361,6 +363,72 @@ describe('ButtonsComponent co-signing a pending transaction', () => {
     expect(mockedPost).not.toHaveBeenCalled();
     expect(toastError).toHaveBeenCalledWith(MULTISIGN_UNSIGNED_ERROR);
     expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
+  const rejectingWallet = (message: string) => ({
+    signTransaction: jest.fn().mockRejectedValue(new Error(message)),
+  });
+
+  it('reports success and refetches when the wallet handed the signature to Multisign itself', async () => {
+    mockExtension.wallet = rejectingWallet(
+      'Failed to sign transaction: MULTISIG_PENDING',
+    );
+
+    const { refetchMultisignData } = await cosign(tx('pending-1'));
+
+    expect(mockedPost).not.toHaveBeenCalled();
+    expect(toastSuccess).toHaveBeenCalledTimes(1);
+    expect(toastSuccess).toHaveBeenCalledWith(MULTISIGN_PENDING_MESSAGE);
+    expect(toastError).not.toHaveBeenCalled();
+    expect(refetchMultisignData).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an imported JSON transaction unchanged when the wallet handed it to Multisign', async () => {
+    mockExtension.wallet = rejectingWallet(
+      'Failed to sign transaction: MULTISIG_PENDING',
+    );
+    const imported = withSignatures(tx('json-1', true), ['cHJvcG9zZXI=']);
+
+    const { refetchMultisignData } = await cosign(imported);
+
+    expect(mockedPost).not.toHaveBeenCalled();
+    expect(toastSuccess).toHaveBeenCalledWith(MULTISIGN_PENDING_JSON_MESSAGE);
+    expect(toastError).not.toHaveBeenCalled();
+    expect(refetchMultisignData).not.toHaveBeenCalled();
+    expect(
+      (imported.raw as unknown as { Signature: string[] }).Signature,
+    ).toEqual(['cHJvcG9zZXI=']);
+  });
+
+  it('reports success when the service already holds the new signature the wallet returned', async () => {
+    mockedPost.mockResolvedValue({
+      data: null,
+      error: 'address has already signed this transaction',
+    });
+    mockExtension.wallet = signingWallet(['cHJvcG9zZXI=', 'c2ln']);
+    const pending = withSignatures(tx('pending-1'), ['cHJvcG9zZXI=']);
+
+    const { refetchMultisignData } = await cosign(pending);
+
+    expect(toastSuccess).toHaveBeenCalledWith(
+      'Transaction signed successfully',
+    );
+    expect(toastError).not.toHaveBeenCalled();
+    expect(refetchMultisignData).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows an error when the user rejects in the wallet', async () => {
+    mockExtension.wallet = rejectingWallet(
+      'Failed to sign transaction: Unknown error',
+    );
+
+    const { refetchMultisignData } = await cosign(tx('pending-1'));
+
+    expect(toastError).toHaveBeenCalledWith(
+      'Something went wrong, please try again',
+    );
+    expect(toastSuccess).not.toHaveBeenCalled();
+    expect(refetchMultisignData).not.toHaveBeenCalled();
   });
 
   it('explains a stale nonce refused on broadcast', async () => {

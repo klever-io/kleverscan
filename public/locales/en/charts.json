@@ -1,5 +1,36 @@
 {
-  "toalKlvBurnedMinted": "Total KLV Burned vs Minted",
-  "blocksRewardsVsTransactions": "Blocks Rewards vs Transactions Rewards",
-  "klvRewardsPoolVsKFIRewardsPool": "KLV Rewards Pool vs KFI Rewards Pool"
+  "Period": {
+    "Label": "Period",
+    "Days": "{{days}}D",
+    "DaysAria": "Last {{days}} days"
+  },
+  "Summary": {
+    "Aria": "Chart statistics",
+    "Transactions": "Transactions ({{period}})",
+    "Minted": "KLV minted ({{period}})",
+    "Burned": "KLV burned ({{period}})",
+    "Net": "Net issuance ({{period}})",
+    "PerDay": "{{average}} per day",
+    "ShareOfMinted": "{{share}} of minted",
+    "NetSub": "Minted minus burned"
+  },
+  "Charts": {
+    "DailyTransactions": "Daily transactions",
+    "MintedVsBurned": "KLV minted vs burned",
+    "BlockVsTransactionRewards": "Block rewards vs transaction rewards",
+    "RewardPools": "KLV rewards pool vs KFI rewards pool"
+  },
+  "Series": {
+    "Transactions": "Transactions",
+    "Minted": "Minted",
+    "Burned": "Burned",
+    "BlockRewards": "Block rewards",
+    "TransactionRewards": "Transaction rewards",
+    "KlvPool": "KLV pool (staking rewards)",
+    "KfiPool": "KFI pool (kApp fees)"
+  },
+  "Range": "{{from}} to {{to}} · UTC days",
+  "Error": "This chart could not be loaded.",
+  "Retry": "Try again",
+  "Empty": "No data for this period."
 }

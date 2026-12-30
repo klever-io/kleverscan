@@ -24,20 +24,27 @@ const Transfer: React.FC<PropsWithChildren<IContractProps>> = ({
   handleFormSubmit,
 }) => {
   const { handleSubmit, watch } = useFormContext<FormData>();
-  const { setSelectedRoyaltiesFees, queue } = useMulticontract();
+  const { setSelectedRoyaltiesFees, queue, selectedId } = useMulticontract();
   const amount = watch('amount');
 
-  const collection = queue[formKey]?.collection;
+  const queueItem = queue.find(item => item.elementId === formKey);
+  const collection = queueItem?.collection;
 
   useEffect(() => {
+    // Every queue form stays mounted and the setter writes to the selected
+    // item: a hidden form would write its royalty into another item.
+    if (selectedId !== formKey) return;
+
     if (collection?.royalties?.transferPercentage) {
       setSelectedRoyaltiesFees(
         calculateTransterPercentageFee(amount, collection),
       );
     } else if (collection?.royalties?.transferFixed) {
       setSelectedRoyaltiesFees(calculateTransferFixedFee(collection));
+    } else if (queueItem?.royaltiesFeeAmount) {
+      setSelectedRoyaltiesFees(0);
     }
-  }, [amount, collection]);
+  }, [amount, collection, selectedId]);
 
   const transferParse = (data: FormData) => {
     if (collection?.isNFT) {

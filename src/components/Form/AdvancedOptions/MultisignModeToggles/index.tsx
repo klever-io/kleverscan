@@ -1,11 +1,9 @@
 import { PropsWithChildren, useEffect, useState } from 'react';
 import {
-  InputLabel,
   Slider,
   StyledInput,
-  Toggle,
 } from '@/components/TransactionForms/FormInput/styles';
-import { FieldContainer, FlexContainer, ToggleContainer } from '../styles';
+import { Row, RowLabel, RowSwitch } from '../styles';
 
 interface IMultisignModeToggles {
   signTxMultiSign: React.MutableRefObject<boolean>;
@@ -43,45 +41,37 @@ export const MultisignModeToggles: React.FC<
   };
 
   return (
-    <FlexContainer>
-      <FieldContainer>
-        <InputLabel>
-          <span>Download JSON instead of using multisign service?</span>
-        </InputLabel>
-        <ToggleContainer>
-          No
-          <Toggle>
+    <>
+      <Row>
+        <RowLabel>
+          <span>Download JSON instead of using the multisign service</span>
+        </RowLabel>
+        <RowSwitch>
+          <StyledInput
+            type="checkbox"
+            aria-label="Download JSON instead of using the multisign service"
+            checked={downloadJSONState}
+            onChange={toggleDownloadJSON}
+          />
+          <Slider active={String(downloadJSONState)} />
+        </RowSwitch>
+      </Row>
+      {downloadJSONState && (
+        <Row>
+          <RowLabel>
+            <span>Sign the transaction now</span>
+          </RowLabel>
+          <RowSwitch>
             <StyledInput
               type="checkbox"
-              aria-label="Download JSON instead of using multisign service"
-              checked={downloadJSONState}
-              onChange={toggleDownloadJSON}
+              aria-label="Sign the transaction now"
+              checked={signTx}
+              onChange={toggleSignTx}
             />
-            <Slider active={String(downloadJSONState)} />
-          </Toggle>
-          Yes
-        </ToggleContainer>
-      </FieldContainer>
-      {downloadJSONState && (
-        <FieldContainer>
-          <InputLabel>
-            <span>Do you want to sign transaction now?</span>
-          </InputLabel>
-          <ToggleContainer>
-            No
-            <Toggle>
-              <StyledInput
-                type="checkbox"
-                aria-label="Sign the transaction now"
-                checked={signTx}
-                onChange={toggleSignTx}
-              />
-              <Slider active={String(signTx)} />
-            </Toggle>
-            Yes
-          </ToggleContainer>
-        </FieldContainer>
+            <Slider active={String(signTx)} />
+          </RowSwitch>
+        </Row>
       )}
-    </FlexContainer>
+    </>
   );
 };

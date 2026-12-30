@@ -1,4 +1,5 @@
 import { PropsWithChildren } from 'react';
+import { useAssetPrecision } from '@/components/Contract/utils';
 import { useContract } from '@/contexts/contract';
 import { useMulticontract } from '@/contexts/contract/multicontract';
 import { getAsset } from '@/services/requests/asset';
@@ -17,8 +18,21 @@ type FormData = {
   buyType: number;
   id: string;
   currencyId: string;
-  currencyAmount: number;
+  currencyAmount?: number;
   amount: number;
+};
+
+// parseBuy sends both ids in upper case, so those are the ones looked up.
+const sentId = (id: unknown): string =>
+  typeof id === 'string' ? id.toUpperCase() : '';
+
+// The form below asks this to show the input and submit asks it again, so
+// the currency amount of a buy that shows no input for it is not sent.
+const showsCurrencyAmount = (buyType: unknown): boolean =>
+  !buyType && isKVMAvailable(getNetwork());
+
+const dropHiddenFields = (data: FormData): void => {
+  if (!showsCurrencyAmount(data.buyType)) delete data.currencyAmount;
 };
 
 const parseBuy = (data: FormData) => {
@@ -34,11 +48,17 @@ const Buy: React.FC<PropsWithChildren<IContractProps>> = ({
   const { handleSubmit, watch } = useFormContext<FormData>();
   const buyType = watch('buyType');
   const id = watch('id');
-  const { setSelectedRoyaltiesFees } = useMulticontract();
+  const currencyId = watch('currencyId');
+  // A market buy has an order id there, and its price is in the currency.
+  const assetPrecision = useAssetPrecision(buyType ? '' : sentId(id));
+  const currencyPrecision = useAssetPrecision(sentId(currencyId));
+  const { setSelectedRoyaltiesFees, queue, selectedId } = useMulticontract();
   const [ITOFixedFee, setITOFixedFee] = useState(0);
-  const network = getNetwork();
+
+  const queueItem = queue.find(item => item.elementId === formKey);
 
   const onSubmit = async (data: FormData) => {
+    dropHiddenFields(data);
     parseBuy(data);
     await handleFormSubmit(data);
   };
@@ -54,21 +74,32 @@ const Buy: React.FC<PropsWithChildren<IContractProps>> = ({
   };
 
   useEffect(() => {
+    // The answer for an id that was replaced since must not win.
+    let outdated = false;
     (async function () {
+      let fee = 0;
       if (idIsAsset(id)) {
-        const res = await getAsset(id);
-        if (!res.error || res.error === '') {
-          const asset = res.data?.asset;
-          if (asset) {
-            setSelectedRoyaltiesFees(calculateITOBuyFixedFee(asset));
-            setITOFixedFee(calculateITOBuyFixedFee(asset));
-          }
-        }
-      } else {
-        setSelectedRoyaltiesFees(0);
+        const res = await getAsset(id).catch(() => undefined);
+        if (outdated) return;
+        const asset = res?.error ? undefined : res?.data?.asset;
+        if (asset) fee = calculateITOBuyFixedFee(asset);
       }
+      setITOFixedFee(fee);
     })();
+    return () => {
+      outdated = true;
+    };
   }, [id]);
+
+  useEffect(() => {
+    // Every queue form stays mounted and the setter writes to the selected
+    // item: a hidden form would write its royalty into another item.
+    if (selectedId !== formKey) return;
+
+    if (queueItem?.royaltiesFeeAmount !== ITOFixedFee) {
+      setSelectedRoyaltiesFees(ITOFixedFee);
+    }
+  }, [ITOFixedFee, selectedId]);
 
   return (
     <FormBody onSubmit={handleSubmit(onSubmit)} key={formKey}>
@@ -89,13 +120,15 @@ const Buy: React.FC<PropsWithChildren<IContractProps>> = ({
           name="amount"
           title={buyType ? 'Price' : 'Amount'}
           type="number"
+          precision={buyType ? currencyPrecision : assetPrecision}
           required
         />
-        {!buyType && isKVMAvailable(network) && (
+        {showsCurrencyAmount(buyType) && (
           <FormInput
             name="currencyAmount"
             title={'Currency Amount'}
             type="number"
+            precision={currencyPrecision}
             required
           />
         )}

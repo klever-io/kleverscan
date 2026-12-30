@@ -1,27 +1,24 @@
 import { DefaultCardStyleWithBorder, DefaultCardStyles } from '@/styles/common';
 import { lighten, transparentize } from 'polished';
 import { BsPersonSquare } from 'react-icons/bs';
-import { IoMdCloseCircle } from 'react-icons/io';
+import { IoMdClose } from 'react-icons/io';
 import { RiCopperCoinLine } from 'react-icons/ri';
 import styled, { css, keyframes } from 'styled-components';
+import { createElement } from 'react';
+import {
+  accentText,
+  cardSurface,
+  errorColor,
+  fieldSurface,
+  formGrid,
+  labelText,
+  focusRing,
+  mobileOnly,
+  secondaryButton,
+  successNotice,
+} from '../TransactionForms/formKit';
 
-const defaultStyles = css`
-  width: 100%;
-
-  padding: 0.5rem 1rem;
-  border: 1px solid ${({ theme }) => theme.darkText};
-  border-radius: 0.5rem;
-
-  color: ${({ theme }) => theme.darkText};
-
-  background-color: transparent;
-
-  box-shadow: unset;
-
-  font-weight: 500;
-
-  transition: all 0.1s ease-in-out;
-`;
+const defaultStyles = fieldSurface;
 
 export const LoadingBackground = styled.div`
   position: fixed;
@@ -32,7 +29,7 @@ export const LoadingBackground = styled.div`
   height: 100vh;
   z-index: 8;
 
-  background-color: ${props => transparentize(0.2, props.theme.true.black)};
+  background-color: ${props => transparentize(0.4, props.theme.true.black)};
 
   display: grid;
   place-items: center;
@@ -48,12 +45,24 @@ export const LoadingBackground = styled.div`
   }
 `;
 
-export const CloseIcon = styled(IoMdCloseCircle).attrs(props => ({
-  color: props.theme.black,
-  size: 24,
-}))`
-  min-width: 24px;
+export const CloseIcon = styled.button.attrs({
+  type: 'button',
+  'aria-label': 'Dismiss',
+  children: createElement(IoMdClose, { size: 20 }),
+})`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: inherit;
   cursor: pointer;
+
+  &:focus-visible {
+    ${focusRing}
+  }
 `;
 
 export const Container = styled.div`
@@ -63,7 +72,7 @@ export const Container = styled.div`
 
   display: flex;
   flex-direction: column;
-  gap: 2rem;
+  gap: 16px;
 
   @media screen and (max-width: ${props => props.theme.breakpoints.tablet}) {
     width: 100%;
@@ -142,7 +151,7 @@ export const ChooseItem = styled.button`
   transition: 0.2s ease;
 
   &:hover {
-    background-color: '#AA33B5';
+    background-color: ${props => props.theme.violet};
 
     ${ChooseItemText} {
       color: ${props => props.theme.white};
@@ -177,98 +186,84 @@ const ColorChangeAnimation = keyframes`
 `;
 
 export const ExtraOptionContainer = styled.div`
+  ${successNotice}
   display: flex;
-  margin-top: 1rem;
-  margin-bottom: 1rem;
-  border-radius: 6px;
-
-  padding: 0.6rem 0.75rem;
-
-  border: 1px solid ${props => props.theme.black};
-  background-color: ${props => props.theme.white};
-
-  justify-content: flex-start;
   align-items: center;
+  gap: 12px;
+  margin: 1rem 0;
+  padding: 12px 16px;
+  border-radius: 12px;
+  font-size: 0.875rem;
+  line-height: 1.45;
 
-  gap: 0.5rem;
+  strong {
+    flex: none;
+    font-weight: 700;
+  }
 
   a {
-    font-family: monospace;
-    font-size: 0.875rem;
-
-    color: ${props => props.theme.black};
-
     display: flex;
-    gap: 0.5rem;
     align-items: center;
-
+    gap: 8px;
+    min-width: 0;
+    font-family: 'Fira Mono', monospace;
+    font-size: 0.8125rem;
+    color: inherit;
     text-decoration: none;
     animation: none;
 
     &:hover {
-      color: ${props => props.theme.black};
+      text-decoration: underline;
     }
 
-    &:visited {
-      color: ${props => props.theme.black};
+    &:focus-visible {
+      ${focusRing}
     }
 
-    &:active {
-      color: ${props => props.theme.black};
+    span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     svg {
-      font-size: 1.2rem;
-    }
-  }
-
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-
-  @media screen and (max-width: ${props => props.theme.breakpoints.tablet}) {
-    flex-direction: column-reverse;
-    align-items: flex-start;
-    justify-content: flex-start;
-    gap: 1rem;
-
-    a {
-      max-width: 100%;
-      white-space: pre-wrap;
-      word-break: break-all;
-
-      display: block;
+      flex: none;
     }
   }
 `;
 
 export const IconsContainer = styled.div`
-  width: 100%;
-
   display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex: none;
 
-  svg:last-child {
-    margin-left: auto;
-  }
+  ${mobileOnly(css`
+    > button:not(:last-child) {
+      box-sizing: content-box;
+      min-width: 20px;
+      min-height: 20px;
+      padding: 10px 8px 10px 12px;
+      margin: -10px -8px -10px -12px;
+    }
+  `)}
 `;
 
 export const SelectContainer = styled.div<{ span?: number }>`
-  ${DefaultCardStyleWithBorder}
-  display: flex;
-  align-items: flex-end;
-  flex-direction: row;
-  padding: 1.37rem;
-  border-radius: 1rem;
+  ${cardSurface}
+  ${formGrid}
+  align-items: start;
   width: 100%;
-  gap: 1rem;
 
   ${props => css`
-    grid-column: auto / span ${props.span};
+    grid-column: auto / span ${props.span ?? 1};
   `}
 
-  @media screen and (max-width: ${props => props.theme.breakpoints.tablet}) {
-    flex-direction: column;
-  }
+  ${mobileOnly(css`
+    grid-column: auto / span 1;
+  `)}
 `;
 
 interface ISelect {
@@ -280,14 +275,16 @@ export const SelectContent = styled.div<ISelect>`
   position: relative;
   display: flex;
   flex-direction: column;
-  width: ${props => (props.configITO ? '100%' : 'calc(50% - 0.5rem)')};
+  width: 100%;
+  min-width: 0;
 
   max-width: ${props => (props.size ? `${props.size}%` : 'unset')};
 
-  @media screen and (max-width: ${props => props.theme.breakpoints.tablet}) {
-    width: 100%;
-    margin-left: 0;
-  }
+  ${props =>
+    props.configITO &&
+    css`
+      grid-column: 1 / -1;
+    `}
 `;
 
 export const AssetTriggerContainer = styled.div`
@@ -297,13 +294,12 @@ export const AssetTriggerContainer = styled.div`
 `;
 
 export const FieldLabel = styled.label`
+  ${labelText}
   user-select: none;
-  font-size: 0.875rem;
-  color: ${({ theme }) => theme.darkText};
-  margin-bottom: 0.3rem;
+  margin-bottom: 6px;
 
   display: flex;
-  justify-content: flex-end;
+  justify-content: flex-start;
   align-items: center;
   gap: 8px;
 
@@ -315,40 +311,41 @@ export const FieldLabel = styled.label`
 export const BalanceLabel = styled.label`
   user-select: none;
   display: flex;
-  color: ${({ theme }) => (theme.dark ? theme.lightPurple : theme.purple)};
-  font-size: 0.875rem;
+  color: ${accentText};
+  font-size: 0.75rem;
+  margin-top: 6px;
 
   white-space: nowrap;
 `;
 
 export const AssetIDInput = styled.input<{ $error?: boolean }>`
-  height: 3rem;
-
   ${defaultStyles}
 
   ${props =>
     props.$error &&
     css`
-      border: 1px solid ${props.theme.error};
-      background-color: ${transparentize(0.9, props.theme.red)};
+      border: 1px solid ${errorColor(props)};
     `}
 `;
 
 export const BalanceContainer = styled.div`
   display: flex;
   flex-direction: row;
-  justify-content: space-between;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+
+  > label {
+    margin-bottom: 0;
+  }
 `;
 
 export const CardContainer = styled.div`
   width: 100%;
   max-width: 1200px;
 
-  font-family: Rubik;
-  font-family: Rubik;
-  font-style: normal;
-  font-weight: normal;
-  font-size: 15px;
+  font-size: 0.875rem;
 
   div {
     span {
@@ -372,5 +369,45 @@ export const SectionFormContainer = styled.div`
 
 export const FormActions = styled.div`
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 12px;
+`;
+
+export const ActionButton = styled.button`
+  ${secondaryButton}
+`;
+
+export const TypeCard = styled.div`
+  ${cardSurface}
+  display: flex;
+  flex-direction: column;
+`;
+
+export const TypeLabel = styled.span`
+  ${labelText}
+  margin-bottom: 6px;
+`;
+
+export const TypeInfo = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px 16px;
+
+  font-size: 0.875rem;
+  color: ${props => props.theme.darkText};
+
+  &:not(:first-child) {
+    margin-top: 12px;
+  }
+
+  b {
+    color: ${props => props.theme.black};
+    font-weight: 600;
+  }
+`;
+
+export const TypeFee = styled.span`
+  white-space: nowrap;
 `;

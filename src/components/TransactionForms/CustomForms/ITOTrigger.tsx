@@ -16,6 +16,7 @@ import {
   statusOptions,
   WhitelistSection,
 } from './ConfigITO';
+import { heldAsset } from './utils';
 import { ITOTooltips as tooltip } from './utils/tooltips';
 import { toast } from 'react-toastify';
 
@@ -27,12 +28,13 @@ const ITOTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
   formKey,
   handleFormSubmit,
 }) => {
-  const { handleSubmit, watch, reset } = useFormContext<ITOTriggerData>();
+  const { handleSubmit, watch, reset, getValues } =
+    useFormContext<ITOTriggerData>();
   const { walletAddress } = useExtension();
 
   const { queue } = useMulticontract();
 
-  const collection = queue[formKey]?.collection;
+  const collection = queue.find(item => item.elementId === formKey)?.collection;
 
   const triggerType = watch('triggerType');
 
@@ -51,6 +53,7 @@ const ITOTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
   useEffect(() => {
     reset({
       triggerType,
+      ...heldAsset(getValues()),
     });
   }, [triggerType]);
 
@@ -81,7 +84,7 @@ const getITOTriggerForm = (
 ) => {
   switch (triggerType) {
     case 0:
-      return <PackInfoSection top={2} />;
+      return <PackInfoSection collection={collection} />;
     case 1:
       return (
         <FormSection>
@@ -167,9 +170,12 @@ const getITOTriggerForm = (
         </FormSection>
       );
     case 7:
-      return <WhitelistSection top={2.5} />;
     case 8:
-      return <WhitelistSection top={2.5} />;
+      return (
+        <WhitelistSection
+          precision={collection?.isNFT ? 0 : collection?.precision}
+        />
+      );
     case 9:
       return (
         <FormSection>

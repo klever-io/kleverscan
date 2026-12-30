@@ -42,7 +42,7 @@ describe('Smoke Test - All Routes', () => {
       path: '/proposals',
       name: 'Proposals',
       selector: '[data-testid="proposal-link"]',
-      detailPath: '/account/',
+      detailPath: '/proposal/',
     },
     {
       path: '/smart-contracts',

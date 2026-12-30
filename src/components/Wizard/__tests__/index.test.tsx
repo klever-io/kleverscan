@@ -11,6 +11,7 @@ import Wizard from '..';
 const mockRefs = {
   isMultisig: { current: false },
   downloadJSON: { current: false },
+  resetSendOptions: jest.fn(),
 };
 
 jest.mock('@/contexts/contract', () => ({ useContract: () => mockRefs }));
@@ -38,6 +39,24 @@ describe('Wizard', () => {
 
     expect(mockRefs.isMultisig.current).toBe(false);
     expect(mockRefs.downloadJSON.current).toBe(false);
+  });
+
+  it('resets what an earlier form set in Advanced options when it opens, once', () => {
+    mockRefs.resetSendOptions.mockClear();
+    const root = createRoot(document.createElement('div'));
+    const view = () => (
+      <ThemeProvider theme={theme}>
+        <Wizard isOpen closeModal={jest.fn()} />
+      </ThemeProvider>
+    );
+
+    act(() => root.render(view()));
+    expect(mockRefs.resetSendOptions).toHaveBeenCalledTimes(1);
+
+    // A step of the wizard renders it again.
+    act(() => root.render(view()));
+    expect(mockRefs.resetSendOptions).toHaveBeenCalledTimes(1);
+    act(() => root.unmount());
   });
 
   it('leaves multisign mode off when it was off', () => {

@@ -106,7 +106,7 @@ const Page: React.FC = () => {
 const settle = async () => {
   for (let i = 0; i < 4; i++) {
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 0));
+      jest.advanceTimersByTime(0);
     });
   }
 };
@@ -155,6 +155,7 @@ const builtAmounts = () =>
   );
 
 beforeEach(async () => {
+  jest.useFakeTimers();
   mockSetWarningOpen.mockReset();
   mockedBuild.mockReset().mockResolvedValue({ txHash: 'h', result: {} });
   mockedPrecisionParse.mockReset();
@@ -185,6 +186,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   jest.restoreAllMocks();
+  jest.useRealTimers();
 });
 
 describe('a payload edited in the payload dialog', () => {

@@ -74,6 +74,10 @@ jest.mock('@/services/requests/asset', () => ({
 jest.mock('react-toastify', () => ({
   toast: { error: jest.fn(), success: jest.fn(), info: jest.fn() },
 }));
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useIsFetching: () => 0,
+}));
 jest.mock('../../KDASelect', () => ({ KDASelect: () => null }));
 jest.mock('@/components/Select', () => ({
   __esModule: true,

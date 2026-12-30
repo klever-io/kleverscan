@@ -83,6 +83,7 @@ const mockHandleSubmit = jest.fn();
 const mockBroadcasting = { current: false };
 
 jest.mock('@tanstack/react-query', () => ({
+  useIsFetching: () => 0,
   useQuery: ({ queryKey }: any) => ({
     data: ['assetsList', 'kAssetsList'].includes(queryKey[0])
       ? mockData.loaded
@@ -293,7 +294,7 @@ const render = async (content: React.ReactNode = <Page />) => {
 const settle = async () => {
   for (let i = 0; i < 6; i++) {
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 0));
+      jest.advanceTimersByTime(0);
     });
   }
 };
@@ -385,6 +386,7 @@ const twoTransfers = async () => {
 };
 
 beforeEach(() => {
+  jest.useFakeTimers();
   mockStore.log = [];
   mockStore.listeners.clear();
   mockData.assets = mockMakeAssets(10);
@@ -400,6 +402,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  jest.useRealTimers();
 });
 
 describe('two queue forms with different assets', () => {

@@ -130,7 +130,9 @@ const navigate = (pathname: string) => {
   mountProvider();
 };
 
-const later = () => new Promise(resolve => setTimeout(resolve, 0));
+const later = async () => {
+  jest.advanceTimersByTime(0);
+};
 
 const hold = () => {
   let resolve: (value: unknown) => void = () => undefined;
@@ -190,6 +192,7 @@ const sentContracts = () =>
   mockedBuild.mock.calls.flatMap(([contracts]) => contracts);
 
 beforeEach(() => {
+  jest.useFakeTimers();
   mockAssets = [];
   mockPathname = '/create-transaction';
   served = () => FAILED;
@@ -235,6 +238,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   jest.restoreAllMocks();
+  jest.useRealTimers();
 });
 
 describe('a submit while a send is in flight', () => {

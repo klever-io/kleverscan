@@ -125,10 +125,19 @@ const Harness = ({ defaults }: { defaults: Record<string, unknown> }) => {
 let root: Root;
 let host: HTMLDivElement;
 
+beforeEach(() => {
+  jest.useFakeTimers();
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
 const settle = async () => {
   for (let i = 0; i < 6; i++) {
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 0));
+      jest.advanceTimersByTime(0);
+      await Promise.resolve();
     });
   }
 };
@@ -496,5 +505,78 @@ describe('types the form cannot send yet', () => {
     await invoke([{ name: 'a', type: 'Action' }], ['0'], TYPES);
 
     expect(handedOver()).toEqual(['call@00']);
+  });
+});
+
+describe('a KdaTokenType in the form', () => {
+  // As a generated ABI declares it. The numbers are those of this fixture.
+  const KdaTokenType = {
+    type: 'enum',
+    variants: [
+      { name: 'Fungible', discriminant: 0 },
+      { name: 'NonFungible', discriminant: 1 },
+      { name: 'SemiFungible', discriminant: 2 },
+    ],
+  };
+  const Token = {
+    type: 'struct',
+    fields: [
+      { name: 'n', type: 'u8' },
+      { name: 'kind', type: 'KdaTokenType' },
+    ],
+  };
+  const ENUM_ERROR =
+    'A KdaTokenType can only be sent with an ABI that describes it as an enum';
+  const TOKEN_TYPE_ERROR =
+    'A KdaTokenType inside a struct, a list or an Option cannot be sent from this form yet';
+
+  it.each([
+    ['KdaTokenType', 'call@01'],
+    ['Option<KdaTokenType>', 'call@0101'],
+  ])(
+    'sends the chosen variant of %s as %s when the ABI has its enum',
+    async (type, data) => {
+      await invoke([{ name: 'kind', type }], ['1'], { KdaTokenType });
+
+      expect(mockDrawn[argument(0)]?.options).toEqual([
+        { label: 'Fungible', value: 0 },
+        { label: 'NonFungible', value: 1 },
+        { label: 'SemiFungible', value: 2 },
+      ]);
+      expect(refusal(0)).toBeUndefined();
+      expect(handedOver()).toEqual([data]);
+    },
+  );
+
+  it('sends an untouched Option of one as no value', async () => {
+    await invoke([{ name: 'kind', type: 'Option<KdaTokenType>' }], [''], {
+      KdaTokenType,
+    });
+
+    expect(handedOver()).toEqual(['call@']);
+  });
+
+  it.each([
+    ['KdaTokenType', ENUM_ERROR],
+    ['Option<KdaTokenType>', TOKEN_TYPE_ERROR],
+  ])(
+    'refuses %s typed without its enum in the ABI, and sends nothing',
+    async (type, message) => {
+      await invoke([{ name: 'kind', type }], ['Fungible']);
+
+      expect(mockHandOver).not.toHaveBeenCalled();
+      expect(refusal(0)).toBe(message);
+    },
+  );
+
+  it('still refuses one inside a struct when the ABI has its enum', async () => {
+    await invoke(
+      [{ name: 't', type: 'Token' }],
+      ['{"n":1,"kind":"NonFungible"}'],
+      { Token, KdaTokenType },
+    );
+
+    expect(mockHandOver).not.toHaveBeenCalled();
+    expect(refusal(0)).toBe(TOKEN_TYPE_ERROR);
   });
 });

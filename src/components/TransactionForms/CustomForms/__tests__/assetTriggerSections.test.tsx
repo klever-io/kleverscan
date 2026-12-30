@@ -39,6 +39,10 @@ jest.mock('@/utils/contracts', () => ({
 }));
 jest.mock('@/utils/kvm', () => ({ isKVMAvailable: () => false }));
 jest.mock('@/utils/networkFunctions', () => ({ getNetwork: () => 'Testnet' }));
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useIsFetching: () => 0,
+}));
 jest.mock('../../KDASelect', () => ({ KDASelect: () => null }));
 jest.mock('@/components/Select', () => ({
   __esModule: true,

@@ -338,6 +338,98 @@ describe('the balance check of a form of the queue', () => {
     expect(mockedBuild).not.toHaveBeenCalled();
   });
 
+  const account = (klv: number) => ({
+    data: {
+      account: {
+        balance: klv,
+        assets: { KLV: { assetId: 'KLV', balance: klv } },
+      },
+    },
+    error: '',
+  });
+  // An answer the account cannot be read from: the list on screen is all
+  // there is, before the lookup and after it.
+  const NOT_LOADED = { data: { account: {} }, error: '' };
+
+  // Too little is listed; the lookup the check waits for is held, then
+  // answers with `after`.
+  const submitWhileLookedUp = async (
+    closePopup: boolean,
+    before: unknown = account(100 * KLV),
+    after: unknown = account(10000 * KLV),
+  ) => {
+    mockTotalFees = 9000;
+    holding(100 * KLV);
+    let answer: (value: unknown) => void = () => {};
+    const held = new Promise(resolve => {
+      answer = resolve;
+    });
+    let hold = false;
+    mockedGet.mockImplementation(async ({ route }: { route: string }) => {
+      if (route === 'assets/list') {
+        return { data: { assets: [{ assetId: 'KLV' }] } };
+      }
+      if (route !== 'address/klv1wallet') {
+        return { data: { account: { Nonce: 0 }, assets: [] }, error: '' };
+      }
+      return hold ? held.then(() => after) : before;
+    });
+
+    // A new sender: nothing an earlier test fetched is known for it.
+    act(() => context.setSenderAccount(''));
+    mountProvider();
+    act(() => context.setSenderAccount('klv1wallet'));
+    await act(async () => {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    mountProvider();
+    let sending: Promise<void> = Promise.resolve();
+    await act(async () => {
+      hold = true;
+      sending = context.handleSubmit(
+        { name: 'Invented' },
+        '',
+        'TransferContract',
+        0,
+      );
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+    if (closePopup) act(() => context.resetFormsData());
+    await act(async () => {
+      answer(undefined);
+      await sending;
+    });
+  };
+
+  it('sends nothing when its popup closed while the balance was looked up again and found enough', async () => {
+    await submitWhileLookedUp(true);
+
+    expect(warned()).toBe(false);
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when its popup closed while a lookup ran that could not read the account', async () => {
+    await submitWhileLookedUp(true, NOT_LOADED, NOT_LOADED);
+
+    expect(warned()).toBe(false);
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
+
+  it('sends a form that is still open when the lookup could not read the account', async () => {
+    await submitWhileLookedUp(false, NOT_LOADED, NOT_LOADED);
+
+    expect(warned()).toBe(false);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a form that is still open when the balance looked up again is enough', async () => {
+    await submitWhileLookedUp(false);
+
+    expect(warned()).toBe(false);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(mockedBuild.mock.calls)).toContain('Invented');
+  });
+
   it('adds the royalties of the queue again after a wizard sent', async () => {
     mockKappFees = { ConfigITOContract: 2 };
     mockRoyalties = { KLV: { totalFee: '9000', precision: 6 } };

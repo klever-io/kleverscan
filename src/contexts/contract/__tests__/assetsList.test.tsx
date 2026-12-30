@@ -84,7 +84,7 @@ const Capture: React.FC = () => {
 const settle = async () => {
   for (let i = 0; i < 6; i++) {
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 0));
+      jest.advanceTimersByTime(0);
     });
   }
 };
@@ -126,6 +126,7 @@ const holding = (...ids: string[]) => ({
 });
 
 beforeEach(() => {
+  jest.useFakeTimers();
   mockSetWarningOpen.mockReset();
   mockedBuild.mockReset().mockResolvedValue({ txHash: 'h', result: {} });
   accounts = { klv1wallet: holding('TKN') };
@@ -162,6 +163,7 @@ afterEach(() => {
   act(() => root.unmount());
   client.clear();
   jest.restoreAllMocks();
+  jest.useRealTimers();
 });
 
 describe('the asset list after a failed load', () => {

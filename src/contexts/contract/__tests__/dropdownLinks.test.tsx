@@ -470,7 +470,7 @@ const Popup: React.FC<{ popup: any }> = ({ popup }) =>
 const settle = async () => {
   for (let i = 0; i < 8; i++) {
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 0));
+      jest.advanceTimersByTime(0);
     });
   }
 };
@@ -571,6 +571,7 @@ const unmountRoot = () => {
 };
 
 beforeEach(async () => {
+  jest.useFakeTimers();
   mockStore.listeners.clear();
   mockSent.length = 0;
   mockData.assets = [...mockMakeAssets(), TOK];
@@ -584,7 +585,10 @@ beforeEach(async () => {
   mountRoot();
 });
 
-afterEach(unmountRoot);
+afterEach(() => {
+  unmountRoot();
+  jest.useRealTimers();
+});
 
 describe('a dropdown in a row that a preset or a link fills', () => {
   it('shows the parameter of the Propose Change popup and sends it', async () => {

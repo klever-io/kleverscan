@@ -168,6 +168,31 @@ describe('ITO Trigger: Set ITO Prices', () => {
     });
   });
 
+  it('adds an NFT pack and leaves the typed ones as they are', async () => {
+    await openBlock({ precision: 0, isNFT: true });
+    await type(amount(0), '1');
+    await type(price(0), '5');
+    await type(amount(1), '3');
+    await type(price(1), '12');
+
+    const addPack = Array.from(host.querySelectorAll('button')).find(
+      button => button.textContent === 'Add Pack',
+    ) as HTMLButtonElement;
+    await click(addPack);
+    await type(price(2), '100');
+    await submit();
+
+    expect(mockSubmit.mock.calls[0][0].packInfo).toEqual({
+      KLV: {
+        packs: [
+          { amount: 1, price: 5 },
+          { amount: 3, price: 12 },
+          { amount: 30, price: 100 },
+        ],
+      },
+    });
+  });
+
   it('refuses an NFT pack whose amount is left empty', async () => {
     await openBlock({ precision: 0, isNFT: true });
 

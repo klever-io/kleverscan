@@ -250,7 +250,7 @@ export const WizCreateITO: React.FC<PropsWithChildren<any>> = ({
         return;
       }
 
-      const { result: unsignedTx } = await buildTransaction([
+      const { result: unsignedTx, txHash } = await buildTransaction([
         {
           type: getType(contractType),
           payload: parseTransaction,
@@ -259,9 +259,9 @@ export const WizCreateITO: React.FC<PropsWithChildren<any>> = ({
       const signedTx = await wallet.signTransaction(
         Transaction.fromTransaction(unsignedTx as any),
       );
-      // The wallet's own build gives no hash to look the transaction up by.
-      const txHashes = await broadcastOnce(() =>
-        wallet.broadcastTransactions([signedTx]),
+      const txHashes = await broadcastOnce(
+        () => wallet.broadcastTransactions([signedTx]),
+        txHash,
       );
       if (!txHashes) {
         toast.error(MAY_HAVE_BEEN_SENT);

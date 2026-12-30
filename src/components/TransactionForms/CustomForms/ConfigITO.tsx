@@ -567,6 +567,14 @@ const PackSection = ({
       <ButtonContainer
         type="button"
         onClick={() => {
+          // An NFT pack is a fixed amount: a new one leaves the others alone.
+          if (asset?.isNFT) {
+            const packs: Pack[] =
+              getValues(`packInfo[${packInfoIndex}].packs`) || [];
+            const last = Number(packs[packs.length - 1]?.amount) || 1;
+            appendPack({ amount: last * 10, price: 0 });
+            return;
+          }
           const updatedFields = (
             getValues(`packInfo[${packInfoIndex}].packs`) as unknown as Pack[]
           ).map((field, index) => {

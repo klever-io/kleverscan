@@ -21,13 +21,14 @@ import { showsMarketRoyalties, showsTransferPercentage } from '../hiddenFields';
 
 // For the percentages that are text inputs: "4,5" is no number to the node,
 // and guessing 4.5 would send what was not typed.
-const plainNumber = (value: unknown): true | string =>
-  value === undefined ||
-  value === null ||
-  value === '' ||
-  /^\d+(\.\d+)?$/.test(String(value).trim())
-    ? true
-    : 'Only numbers allowed';
+const plainNumber = (value: unknown): true | string => {
+  if (value === undefined || value === null || value === '') return true;
+  const text = String(value).trim();
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(text)) return 'Only numbers allowed';
+  if ((text.split('.')[1] || '').length > 2)
+    return 'Maximum 2 decimals allowed';
+  return Number(text) <= 100 ? true : 'Maximum value is 100';
+};
 
 export const SplitRoyaltiesSection: React.FC<
   PropsWithChildren<ISectionProps>

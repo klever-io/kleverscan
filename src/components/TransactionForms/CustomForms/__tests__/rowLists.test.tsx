@@ -227,30 +227,41 @@ describe('Split Royalties percentages', () => {
   });
 
   // The regions of what a text field can hold, not only the comma.
-  it.each(['abc', '-1', '1e2', 'Infinity', 'NaN', '.5', '4.5.6', ' '])(
-    'refuses %p in a percentage',
+  it.each([
+    ['abc', 'Only numbers allowed'],
+    ['-1', 'Only numbers allowed'],
+    ['1e2', 'Only numbers allowed'],
+    ['Infinity', 'Only numbers allowed'],
+    ['NaN', 'Only numbers allowed'],
+    ['4.5.6', 'Only numbers allowed'],
+    [' ', 'Only numbers allowed'],
+    ['150', 'Maximum value is 100'],
+    ['100.01', 'Maximum value is 100'],
+    ['12.345', 'Maximum 2 decimals allowed'],
+  ])('refuses %p in a percentage', async (typed, message) => {
+    await render(<SplitRoyaltiesSection isFungible={false} />, one);
+
+    await type(percent('percentITOFixed'), typed);
+    await submit();
+
+    expect(errorOf(percent('percentITOFixed'))).toBe(message);
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each(['0', '100', '12.25', '.5', '12.'])(
+    'takes %p in a percentage',
     async typed => {
       await render(<SplitRoyaltiesSection isFungible={false} />, one);
 
       await type(percent('percentITOFixed'), typed);
       await submit();
 
-      expect(errorOf(percent('percentITOFixed'))).toBe('Only numbers allowed');
-      expect(mockSubmit).not.toHaveBeenCalled();
+      expect(errors()).toEqual([]);
+      expect(
+        mockSubmit.mock.calls[0][0].royalties.splitRoyalties[0].percentITOFixed,
+      ).toBe(typed);
     },
   );
-
-  it.each(['0', '100', '12.25'])('takes %p in a percentage', async typed => {
-    await render(<SplitRoyaltiesSection isFungible={false} />, one);
-
-    await type(percent('percentITOFixed'), typed);
-    await submit();
-
-    expect(errors()).toEqual([]);
-    expect(
-      mockSubmit.mock.calls[0][0].royalties.splitRoyalties[0].percentITOFixed,
-    ).toBe(typed);
-  });
 
   it('sends a dot decimal as it is shown', async () => {
     await render(<SplitRoyaltiesSection isFungible={false} />, one);

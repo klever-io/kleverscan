@@ -441,9 +441,58 @@ describe('buildTransaction', () => {
     expect(sentBody().nonce).toBe(9);
   });
 
-  it('falls back to nonce 0 when the nonce response has no data', async () => {
+  const NO_NONCE = 'Could not load the nonce of your account';
+
+  it('refuses the send when the nonce response has no data', async () => {
     fetchMock
       .mockResolvedValueOnce(jsonOf({}))
+      .mockResolvedValueOnce(jsonOf(sendResponse));
+
+    await expect(buildTransaction(contracts)).rejects.toThrow(NO_NONCE);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [
+      'an error of the node',
+      { data: null, error: 'could not get requested account', code: 'x' },
+    ],
+    ['an error next to a number', { data: { nonce: 3 }, error: 'stale' }],
+    ['a negative number', { data: { nonce: -1 }, error: '' }],
+    ['a fraction', { data: { nonce: 1.5 }, error: '' }],
+    ['a number past 2^53', { data: { nonce: 2 ** 53 }, error: '' }],
+    ['a text', { data: { nonce: '7' }, error: '' }],
+    ['null', { data: { nonce: null }, error: '' }],
+  ])('refuses the send when the nonce answer is %s', async (_, answer) => {
+    fetchMock
+      .mockResolvedValueOnce(jsonOf(answer))
+      .mockResolvedValueOnce(jsonOf(sendResponse));
+
+    await expect(buildTransaction(contracts)).rejects.toThrow(NO_NONCE);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses the send when the nonce request itself fails', async () => {
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(jsonOf(sendResponse));
+
+    await expect(buildTransaction(contracts)).rejects.toThrow(NO_NONCE);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends with nonce 0 when the node answers 0 for an account that never sent', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonOf({
+          data: { nonce: 0, firstPendingNonce: 0, txPending: 0 },
+          error: '',
+          code: 'successful',
+        }),
+      )
       .mockResolvedValueOnce(jsonOf(sendResponse));
 
     await buildTransaction(contracts);

@@ -774,6 +774,23 @@ const getNonce = async (): Promise<IAccountNonce> => {
 
   return (await req.json()) as IAccountNonce;
 };
+
+// The node answers 0 for an account that never sent, and no number at all
+// when it could not read the account: only the first is a nonce.
+const ownNonce = async (): Promise<number> => {
+  const res = await getNonce().catch(() => null);
+  const nonce: unknown = res?.data?.nonce;
+  if (
+    res?.error ||
+    typeof nonce !== 'number' ||
+    !Number.isSafeInteger(nonce) ||
+    nonce < 0
+  ) {
+    throw new Error('Could not load the nonce of your account');
+  }
+  return nonce;
+};
+
 export interface ITransactionResult {
   result: ITransaction;
   txHash: string;
@@ -798,10 +815,7 @@ const buildTransaction = async (
   });
 
   // 0 is a real nonce (an account that never sent); only undefined means unset.
-  const nonce =
-    options?.nonce !== undefined
-      ? options.nonce
-      : (await getNonce())?.data?.nonce || 0;
+  const nonce = options?.nonce !== undefined ? options.nonce : await ownNonce();
 
   const permID = options?.permID || 0;
 

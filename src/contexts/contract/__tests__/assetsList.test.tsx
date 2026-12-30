@@ -185,7 +185,7 @@ describe('the asset list after a failed load', () => {
     expect(listed()).toEqual(['KLV', 'TKN']);
   });
 
-  it('keeps the list and sends without a warning when the refetch of the send fails', async () => {
+  it('keeps the list and warns on the loaded balance when the refetch of the send fails', async () => {
     await mount();
     accounts.klv1wallet = FAILED;
 
@@ -200,8 +200,8 @@ describe('the asset list after a failed load', () => {
     await settle();
 
     expect(listed()).toEqual(['KLV', 'TKN']);
-    expect(mockSetWarningOpen).not.toHaveBeenCalled();
-    expect(mockedBuild).toHaveBeenCalledTimes(1);
+    expect(mockSetWarningOpen).toHaveBeenCalledWith(true);
+    expect(mockedBuild).not.toHaveBeenCalled();
     expect(context.txLoading).toBe(false);
   });
 

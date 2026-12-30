@@ -6,13 +6,18 @@ import { CloseModal, WizardContainer, WizardModal } from './createAsset/styles';
 
 const Wizard: React.FC<PropsWithChildren<any>> = ({ isOpen, closeModal }) => {
   const [txHash, setTxHash] = useState('');
-  const { isMultisig, downloadJSON } = useContract();
+  const { isMultisig, downloadJSON, resetSendOptions } = useContract();
 
   // The wizards have no multisig toggles; refs left on by a contract form must not apply.
   useEffect(() => {
     isMultisig.current = false;
     downloadJSON.current = false;
   }, [isMultisig, downloadJSON]);
+
+  // A wizard shows no sender, permission, fee asset or payload switch either.
+  useEffect(() => {
+    resetSendOptions();
+  }, []);
 
   const createWizProps = {
     isOpen,

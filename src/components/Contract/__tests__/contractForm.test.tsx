@@ -1,6 +1,6 @@
 import { sumAllRoyaltiesFees } from '@/components/Contract/MultiContract';
 import theme from '@/styles/theme';
-import { fireEvent } from '@testing-library/dom';
+import { fireEvent, screen } from '@testing-library/dom';
 import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { ThemeProvider } from 'styled-components';
@@ -17,6 +17,7 @@ let mockQueue: {
   contractType: string;
   collection?: unknown;
   royaltiesFeeAmount?: number;
+  metadata?: string;
 }[] = [];
 let mockTypeChanges: string[] = [];
 let mockRoyaltyWrites: number[] = [];
@@ -94,6 +95,10 @@ jest.mock('@/contexts/contract/multicontract', () => ({
     },
     setSelectedContractAndQuery: (contractType: string) => {
       mockTypeChanges.push(contractType);
+    },
+    setMetadata: (metadata: string, elementId = 0) => {
+      const item = mockQueue.find(entry => entry.elementId === elementId);
+      if (item) item.metadata = metadata;
     },
   }),
 }));
@@ -380,6 +385,70 @@ describe('the asset and its royalty in the queue item', () => {
   });
 });
 
+describe('the transaction data in the queue item', () => {
+  const sentData = () => mockHandleSubmit.mock.calls[0][1];
+  const fill = async () => {
+    await type('amount', '1');
+    await type('receiver', 'klv1new');
+  };
+
+  it('Clear form empties it: the next send carries none', async () => {
+    await mount(1);
+    mockQueue[0].metadata = 'funcA@05';
+
+    await clickClear();
+    expect(mockQueue[0].metadata).toBe('');
+    await fill();
+    await submitForm();
+
+    expect(sentData()).toBe('');
+  });
+
+  it('a type switch empties it: the next send carries none', async () => {
+    await mount(1);
+    mockQueue[0].metadata = 'funcA@05';
+
+    await switchType('Freeze');
+    expect(mockQueue[0].metadata).toBe('');
+    await fill();
+    await submitForm();
+
+    expect(sentData()).toBe('');
+  });
+
+  it('empties the data of its own item, not of the one beside it', async () => {
+    await mount(2);
+    mockQueue[0].metadata = 'funcA@05';
+    mockQueue[1].metadata = 'kept';
+
+    await clickClear();
+
+    expect(mockQueue.map(item => item.metadata)).toEqual(['', 'kept']);
+  });
+
+  it('sends what is written after a type switch', async () => {
+    await mount(1);
+    mockQueue[0].metadata = 'funcA@05';
+
+    await switchType('Freeze');
+    mockQueue[0].metadata = 'typed after';
+    await fill();
+    await submitForm();
+
+    expect(sentData()).toBe('typed after');
+  });
+
+  it('typing and submitting leave it alone', async () => {
+    await mount(1);
+    mockQueue[0].metadata = 'kept';
+
+    await fill();
+    await submitForm();
+
+    expect(sentData()).toBe('kept');
+  });
+});
+
 describe('switching the transaction type', () => {
   it('does not bring back the values of a shared link', async () => {
     await mount(1, { amount: 10.5, receiver: 'klv1link' });
@@ -415,5 +484,15 @@ describe('switching the transaction type', () => {
 
     expect(mockTypeChanges).toEqual([]);
     expect(submitted()).toEqual({ amount: 10.5, receiver: 'klv1link' });
+  });
+});
+
+describe('Contract: the transaction type dropdown', () => {
+  it('has a name a screen reader can say', async () => {
+    await mount(1);
+
+    expect(
+      screen.getByRole('combobox', { name: 'Transaction type' }),
+    ).not.toBeNull();
   });
 });

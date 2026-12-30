@@ -91,8 +91,15 @@ jest.mock('@tanstack/react-query', () => ({
 // zIndex tells the dropdowns apart: 3 is the asset.
 jest.mock('@/components/Contract/Select', () => ({
   __esModule: true,
-  default: ({ collection, onChange, zIndex }: any) => {
+  default: ({ collection, onChange, zIndex, title }: any) => {
     const { createElement } = jest.requireActual('react');
+    // The type picker of a form: one button, for the switch to a Transfer.
+    if (title === 'Contract')
+      return createElement('button', {
+        type: 'button',
+        'data-type': 'TransferContract',
+        onClick: () => onChange({ value: 'TransferContract' }),
+      });
     if (zIndex !== 3) return null;
     return createElement(
       'span',
@@ -613,5 +620,87 @@ describe('a single form', () => {
     await note(0, 'hello');
 
     expect(await send()).toMatchObject([{ ...TRANSFER, metadata: 'hello' }]);
+  });
+});
+
+describe('a form that is emptied', () => {
+  const switchToTransfer = () =>
+    click(items()[0].querySelector('[data-type="TransferContract"]'));
+  const clearForm = () =>
+    click(
+      Array.from(items()[0].querySelectorAll('button')).find(
+        button => button.textContent === 'Clear form',
+      ) ?? null,
+    );
+  const fillTransfer = async () => {
+    await pick(0, 'KLV');
+    await type(0, 'amount', '1');
+    await type(0, 'receiver', 'klv1one');
+  };
+  // What the Metadata field of the form shows.
+  const shownNote = async () => {
+    const item = items()[0];
+    if (!item.querySelector('textarea:not([name])'))
+      await click(item.querySelector('button[aria-expanded]'));
+    return (item.querySelector('textarea:not([name])') as HTMLTextAreaElement)
+      .value;
+  };
+
+  // A submit of the invoke writes its call data to the queue item, and the
+  // form stays on screen after it.
+  const openInvoke = async () => {
+    await open(invoke('funcA', 5));
+    await send();
+    expect(notes()).toEqual(['funcA@05']);
+  };
+
+  it('does not carry the call data of an invoke into the Transfer it becomes', async () => {
+    await openInvoke();
+
+    await switchToTransfer();
+    expect(context.queue[0].contractType).toBe('TransferContract');
+    expect(notes()).toEqual(['']);
+    await fillTransfer();
+
+    expect(await shownNote()).toBe('');
+    expect(await send()).toMatchObject([{ ...TRANSFER, metadata: '' }]);
+  });
+
+  it('sends the text typed in the Metadata field after the switch', async () => {
+    await openInvoke();
+
+    await switchToTransfer();
+    await fillTransfer();
+    await note(0, 'after the switch');
+
+    expect(await send()).toMatchObject([
+      { ...TRANSFER, metadata: 'after the switch' },
+    ]);
+  });
+
+  it('Clear form empties the Metadata field and what is sent', async () => {
+    await open({ contract: 'TransferContract' });
+    await fillTransfer();
+    await note(0, 'hello');
+
+    await clearForm();
+    expect(notes()).toEqual(['']);
+    expect(await shownNote()).toBe('');
+    await fillTransfer();
+
+    expect(await send()).toMatchObject([{ ...TRANSFER, metadata: '' }]);
+  });
+
+  it('sends the text typed in the Metadata field after Clear form', async () => {
+    await open({ contract: 'TransferContract' });
+    await note(0, 'hello');
+
+    await clearForm();
+    await fillTransfer();
+    await note(0, 'after the clear');
+
+    expect(await send()).toMatchObject([
+      { ...TRANSFER, metadata: 'after the clear' },
+    ]);
   });
 });

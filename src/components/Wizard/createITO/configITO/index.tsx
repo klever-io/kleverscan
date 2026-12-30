@@ -11,6 +11,10 @@ import {
   parseUndefinedValues,
   parseWhitelistInfo,
 } from '@/components/TransactionForms/CustomForms/utils';
+import {
+  broadcastOnce,
+  MAY_HAVE_BEEN_SENT,
+} from '@/contexts/contract/broadcastError';
 import { useExtension } from '@/contexts/extension';
 import { mapTransactionError } from '@/utils/transactionError';
 import { toastIfMultisigPending } from '@/utils/multisign/toast';
@@ -255,7 +259,14 @@ export const WizCreateITO: React.FC<PropsWithChildren<any>> = ({
       const signedTx = await wallet.signTransaction(
         Transaction.fromTransaction(unsignedTx as any),
       );
-      const txHashes = await wallet.broadcastTransactions([signedTx]);
+      // The wallet's own build gives no hash to look the transaction up by.
+      const txHashes = await broadcastOnce(() =>
+        wallet.broadcastTransactions([signedTx]),
+      );
+      if (!txHashes) {
+        toast.error(MAY_HAVE_BEEN_SENT);
+        return;
+      }
       setTxHash(txHashes[0]);
       window.scrollTo(0, 0);
       toast.success('Transaction broadcast successfully');

@@ -37,6 +37,7 @@ import { useQuery } from '@tanstack/react-query';
 import { toast } from 'react-toastify';
 import { useExtension } from '../extension';
 import { accountBalances, exceedsBalance, sumCosts } from './balanceCheck';
+import { broadcastOnce, MAY_HAVE_BEEN_SENT } from './broadcastError';
 import { useFees } from './fees';
 import { useModal } from './modals';
 import { useMulticontract } from './multicontract';
@@ -92,6 +93,7 @@ export interface IContractContext {
   getKAssets: () => Promise<ICollectionList[] | undefined>;
   formSend: (payload?: IFormPayload[]) => Promise<void>;
   resetFormsData: () => void;
+  resetSendOptions: () => void;
   handleSubmit: (
     contractValues: any,
     metadata: string,
@@ -132,8 +134,13 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
   const loadedLists = useRef(new Map<string, ICollectionList[]>());
   const [permID, setPermID] = useState<number>(0);
 
-  const { queue, totalFees, selectedContractType, getEstimatedFees } =
-    useMulticontract();
+  const {
+    queue,
+    totalFees,
+    selectedContractType,
+    getEstimatedFees,
+    setKdaFeeAsset,
+  } = useMulticontract();
   const currentQueue = useRef(queue);
   currentQueue.current = queue;
   const { getKappFee, bandwidthFeeMultiplier } = useFees();
@@ -356,6 +363,8 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
       return;
     }
 
+    if (refusedWhileSending()) return;
+
     // A form that failed on an earlier attempt left the others' payloads behind.
     formsData.current = [];
     collected.current.clear();
@@ -439,12 +448,17 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     setTxLoading(true);
     const refetched = await refetchAssetsList().catch(() => null);
     const fresh = fetchedBalances.current.get(sender);
-    // A refetch that did not load the account proves nothing: no warning.
-    if (!fresh || fresh === known) return true;
-    if (!exceeds(refetched?.data, fresh)) return true;
+    const reloaded = !!fresh && fresh !== known;
+    // A refetch that did not load the account leaves it to what was fetched
+    // before; a list alone may be another account's and proves nothing.
+    if (!reloaded && !known) return true;
+    if (reloaded && !exceeds(refetched?.data, fresh)) return true;
 
     // The form that asked is gone (its popup closed during the refetch).
-    if (formsData.current !== formPayloads) return false;
+    if (formsData.current !== formPayloads) {
+      setTxLoading(false);
+      return false;
+    }
 
     // A wizard has no warning dialog on its page: say it, keep nothing armed.
     if (sentType !== null) {
@@ -540,7 +554,14 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
         const signedTx = await wallet.signTransaction(
           Transaction.fromTransaction(unsignedTx.result as any),
         );
-        const txHashes = await wallet.broadcastTransactions([signedTx]);
+        const txHashes = await broadcastOnce(
+          () => wallet.broadcastTransactions([signedTx]),
+          unsignedTx.txHash,
+        );
+        if (!txHashes) {
+          toast.error(MAY_HAVE_BEEN_SENT);
+          return;
+        }
         setTxHash(txHashes[0]);
         toast.success('Transaction broadcast successfully');
         gtagEvent('send_transaction', {
@@ -574,6 +595,42 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     setTxLoading(false);
   };
 
+  // What Advanced options set for one form: the next form does not show it,
+  // so a popup, a wizard and the page each start without it.
+  const resetSendOptions = () => {
+    setSenderAccount(walletAddress);
+    setPermID(0);
+    kdaFee.current = {} as ICollectionList;
+    setKdaFeeAsset(null);
+    showPayload.current = false;
+    isMultisig.current = false;
+    downloadJSON.current = false;
+    signTxMultiSign.current = false;
+  };
+
+  const onPage = router.pathname === '/create-transaction';
+  const wasOnPage = useRef(onPage);
+  useEffect(() => {
+    if (wasOnPage.current === onPage) return;
+    wasOnPage.current = onPage;
+    if (onPage) {
+      resetSendOptions();
+      return;
+    }
+    // A warning left open on the page would show over the next form, and
+    // "Continue anyway" would send what the page had collected.
+    setWarningOpen(false);
+    setShowPayloadOpen(false);
+    resetFormsData();
+  }, [onPage]);
+
+  // A send in flight owns what was collected: a new submit changes nothing.
+  const refusedWhileSending = () => {
+    if (!sending.current) return false;
+    toast.error('A transaction is still waiting in your wallet');
+    return true;
+  };
+
   // Enter in a field can submit the form again while the wallet still signs.
   const formSend = async (payload?: IFormPayload[]) => {
     if (sending.current) return;
@@ -591,6 +648,7 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     contractType: string,
     elementId?: number,
   ) => {
+    if (refusedWhileSending()) return;
     setTxLoading(true);
 
     let payload;
@@ -620,6 +678,9 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
       payload,
       metadata,
     };
+
+    // A send that started while this one was parsed keeps the overlay.
+    if (refusedWhileSending()) return;
 
     if (elementId === undefined) {
       // A wizard sends its one contract outside the queue.
@@ -666,6 +727,7 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     payload,
     setPayload,
     resetFormsData,
+    resetSendOptions,
     submitForms,
     kdaFee,
     permID,

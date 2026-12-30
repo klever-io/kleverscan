@@ -91,6 +91,7 @@ const Select: React.FC<PropsWithChildren<IFilter>> = ({
     onCreateOption,
     onInputChange,
     isSearching,
+    'aria-label': rest['aria-label'],
   };
 
   const getPlaceholder = () => {

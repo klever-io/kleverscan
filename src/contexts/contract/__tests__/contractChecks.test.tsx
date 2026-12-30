@@ -688,20 +688,20 @@ describe('a second look before the balance warning', () => {
     expect(mockedBuild).toHaveBeenCalledTimes(1);
   });
 
-  it('sends without a warning when the refetch answers without an account', async () => {
+  it('warns on the fetched balance when the refetch answers without an account', async () => {
     await fetchAccount({ balance: 1000000, assets: { TKN: { balance: 0 } } });
     serveAccount(() => null, { data: null, error: 'request failed' });
     await submit({ collection: 'TKN', amount: 5 });
-    expect(warned()).toBe(false);
-    expect(mockedBuild).toHaveBeenCalledTimes(1);
+    expect(warned()).toBe(true);
+    expect(mockedBuild).not.toHaveBeenCalled();
   });
 
-  it('sends without a warning when the refetch request throws', async () => {
+  it('warns on the fetched balance when the refetch request throws', async () => {
     await fetchAccount({ balance: 1000000, assets: { TKN: { balance: 0 } } });
     mockedGet.mockRejectedValue(new Error('network down'));
     await submit({ collection: 'TKN', amount: 5 });
-    expect(warned()).toBe(false);
-    expect(mockedBuild).toHaveBeenCalledTimes(1);
+    expect(warned()).toBe(true);
+    expect(mockedBuild).not.toHaveBeenCalled();
     expect(context.txLoading).toBe(false);
   });
 

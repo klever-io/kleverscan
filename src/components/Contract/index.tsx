@@ -110,6 +110,7 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
     isModal,
     setCollection,
     setSelectedRoyaltiesFees,
+    setMetadata,
   } = useMulticontract();
   const { getKappFee } = useFees();
   const forceUpdate = useForceUpdate();
@@ -175,6 +176,9 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
       ),
     );
     clearAsset();
+    // The item holds the transaction data too: a call's would go out with
+    // the next type.
+    setMetadata('', elementId);
   };
 
   const handleClear = () => {
@@ -242,6 +246,7 @@ const Contract: React.FC<PropsWithChildren<IContract>> = ({
                 onChange={changeHandler}
                 title={'Contract'}
                 zIndex={5}
+                aria-label="Transaction type"
                 isModal={false}
               />
             </>

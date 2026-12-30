@@ -96,6 +96,7 @@ jest.mock('react-toastify', () => ({
 let mockWarningOpen = false;
 const mockSetWarningOpen = jest.fn();
 const mockResetFormsData = jest.fn();
+const mockResetSendOptions = jest.fn();
 jest.mock('@/contexts/contract/modals', () => ({
   useModal: () => ({
     warningOpen: mockWarningOpen,
@@ -103,7 +104,10 @@ jest.mock('@/contexts/contract/modals', () => ({
   }),
 }));
 jest.mock('@/contexts/contract', () => ({
-  useContract: () => ({ resetFormsData: mockResetFormsData }),
+  useContract: () => ({
+    resetFormsData: mockResetFormsData,
+    resetSendOptions: mockResetSendOptions,
+  }),
 }));
 
 jest.mock('@/components/Form/AdvancedOptions', () => ({
@@ -631,5 +635,32 @@ describe('a popup of a link on the home page', () => {
 
     expect(popup()).not.toBeNull();
     expect(context.queue[0].contractType).toBe('FreezeContract');
+  });
+});
+
+describe('what an earlier form set in Advanced options', () => {
+  it('is reset when a popup starts, and not again while it stays open', () => {
+    load(ACCOUNT_PAGE, ACCOUNT_QUERY);
+    expect(mockResetSendOptions).not.toHaveBeenCalled();
+
+    clickOpener();
+    expect(popup()).not.toBeNull();
+    expect(mockResetSendOptions).toHaveBeenCalledTimes(1);
+
+    // A keystroke in the popup renders it again: what was typed stays.
+    rewriteQuery({ ...ACCOUNT_QUERY, contract: 'UnfreezeContract' });
+    expect(popup()).not.toBeNull();
+    expect(mockResetSendOptions).toHaveBeenCalledTimes(1);
+  });
+
+  it('is reset again for the popup after it', () => {
+    load(ACCOUNT_PAGE, ACCOUNT_QUERY);
+    clickOpener();
+    closePopup();
+    expect(popup()).toBeNull();
+
+    clickOpener();
+
+    expect(mockResetSendOptions).toHaveBeenCalledTimes(2);
   });
 });

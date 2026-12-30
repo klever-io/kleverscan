@@ -38,8 +38,8 @@ const ModalContract: React.FC<PropsWithChildren<IModalContract>> = ({
   } = useMulticontract();
 
   const { setOpenModal } = useContractModal();
-  const { resetFormsData } = useContract();
-  const { warningOpen, setWarningOpen } = useModal();
+  const { resetFormsData, resetSendOptions } = useContract();
+  const { warningOpen, setWarningOpen, setShowPayloadOpen } = useModal();
   const warningShown = useRef(warningOpen);
   warningShown.current = warningOpen;
   const router = useRouter();
@@ -61,6 +61,9 @@ const ModalContract: React.FC<PropsWithChildren<IModalContract>> = ({
       setSelectedContractAndQuery(contractType);
     }
     setIsModal(true);
+    // The sender, permission, fee asset and payload switch of an earlier form
+    // are not on screen here until Advanced options is opened.
+    resetSendOptions?.();
     // For a link the URL names the type and the values: nothing writes it
     // before the form has read it, and `contractType` is only the fallback.
     resetForms(fromLink ? undefined : defaultValues, contractType);
@@ -72,6 +75,7 @@ const ModalContract: React.FC<PropsWithChildren<IModalContract>> = ({
       // What this popup collected, and a warning left open for it, would
       // show over the next form and send this one.
       if (warningShown.current) setWarningOpen(false);
+      setShowPayloadOpen?.(false);
       resetFormsData?.();
     };
   }, []);

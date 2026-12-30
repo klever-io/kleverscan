@@ -239,6 +239,11 @@ export const ArgumentsSection: React.FC<PropsWithChildren<IArguments>> = ({
               : argType;
 
         const canDelete = !hasAbi || argType === 'variadic';
+        // The raw type decides the encoding, so it is the one to show.
+        const shownType =
+          typeof field.raw_type === 'string' && field.raw_type
+            ? field.raw_type
+            : kind;
 
         return (
           <FormSection key={field.id} inner>
@@ -255,11 +260,7 @@ export const ArgumentsSection: React.FC<PropsWithChildren<IArguments>> = ({
             </SectionTitle>
             <FormInput
               name={name}
-              title={
-                field.name
-                  ? `${field.name} (${kind})`
-                  : `Value ${index + 1} (${kind})`
-              }
+              title={`${field.name || `Value ${index + 1}`} (${shownType})`}
               dynamicInitialValue={field.value}
               customOnChange={handleInputChange}
               type={inputType}

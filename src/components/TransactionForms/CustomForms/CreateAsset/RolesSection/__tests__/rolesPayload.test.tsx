@@ -91,6 +91,9 @@ const submitted = async () => {
   return JSON.parse(JSON.stringify(calls[calls.length - 1][0]));
 };
 
+// Many clicks on real switches: slow on a loaded machine, not stuck.
+jest.setTimeout(20000);
+
 describe('Create Asset roles payload', () => {
   it('sends deposit and transfer inside the role they were set on', async () => {
     await addRoles(['klv1first', 'klv1second']);

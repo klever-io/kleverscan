@@ -139,6 +139,8 @@ let root: Root;
 let host: HTMLDivElement;
 
 beforeEach(() => {
+  // The forms wait on a debounce: the clock is stepped, not slept on.
+  jest.useFakeTimers();
   mockSubmit.mockClear();
   mockGetPrecision.mockReset();
   mockGetPrecision.mockImplementation(async (id: string) => precisions[id]);
@@ -151,6 +153,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  jest.useRealTimers();
 });
 
 const settle = async () => {
@@ -164,7 +167,7 @@ const settle = async () => {
 // Longer than the pause a typed asset id is looked up after.
 const lookedUp = async (ms = 600) => {
   await act(async () => {
-    await new Promise(resolve => setTimeout(resolve, ms));
+    jest.advanceTimersByTime(ms);
   });
   await settle();
 };

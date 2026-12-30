@@ -463,3 +463,11 @@ describe('an integer handed over as a number above 2^53', () => {
     expect(validateIntegerArgument(9007199254740991, 'u64')).toBe(true);
   });
 });
+
+describe('a sized signed integer in the form', () => {
+  // Under an Option< it is written at full width, so 200 is exact there.
+  it('takes 200 as Option<i16> and refuses it as a plain i16', () => {
+    expect(validateIntegerArgument('200', 'Option<i16>')).toBe(true);
+    expect(typeof validateIntegerArgument('200', 'i16')).toBe('string');
+  });
+});

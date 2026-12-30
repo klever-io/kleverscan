@@ -147,12 +147,14 @@ describe('an integer wider than a number input holds', () => {
 
   beforeEach(() => show({ args: ARGS, hasAbi: false }));
 
-  it('is typed as text under the label of a number, and shows nothing at first', () => {
+  it('is typed as text under a label that names its raw type, and shows nothing at first', () => {
     [AMOUNT, TOTAL, SIGNED].forEach(index => {
       expect(field(index).getAttribute('type')).toBe('text');
       expect(field(index).value).toBe('');
     });
-    expect(textOf(AMOUNT)).toContain('amount (number)');
+    expect(textOf(AMOUNT)).toContain('amount (u64)');
+    // An Option< is encoded differently: the label has to tell them apart.
+    expect(textOf(TOTAL)).toContain('total (Option<BigUint>)');
   });
 
   it('leaves a type that fits a number as a number input', () => {
@@ -256,7 +258,8 @@ describe('a shared link whose type disagrees with its raw type', () => {
     });
     expect(field(0).getAttribute('type')).toBe('string');
     expect(field(0).value).toBe(ZERO_ADDRESS);
-    expect(textOf(0)).toContain('(string)');
+    expect(textOf(0)).toContain('(Address)');
+    expect(textOf(2)).toContain('(String)');
     expect(field(2).getAttribute('type')).toBe('string');
     expect(field(2).value).toBe('hi');
     expect(field(3).getAttribute('type')).toBe('number');

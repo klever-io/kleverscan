@@ -1,6 +1,10 @@
 import { DefaultCardStyles } from '@/styles/common';
-import { lighten, transparentize } from 'polished';
 import styled, { css } from 'styled-components';
+import {
+  errorColor,
+  labelText,
+  placeholderColor,
+} from '../../TransactionForms/formKit';
 
 interface IContainer {
   zIndex?: number;
@@ -11,11 +15,11 @@ export const ReactSelectStyles = css`
   --select-border-color: ${props => props.theme.black20};
 
   .react-select {
-    margin: 0.25rem 0;
+    margin: 0;
     width: 100%;
   }
   .react-select-empty {
-    margin: 0.25rem 0;
+    margin: 0;
     width: 100%;
     .react-select__control {
       border: 1px dashed ${props => props.theme.card.border};
@@ -25,36 +29,33 @@ export const ReactSelectStyles = css`
       }
     }
   }
-  .react-select__control--is-focused {
-    border: none;
-    border-radius: 0.5rem;
-    height: 2.5rem;
-    width: 100%;
-    color: ${props => props.theme.darkText};
-  }
 
   .react-select__control {
     ${DefaultCardStyles}
-    border-radius: 0.5rem;
+    border-radius: 8px;
     border: 1px solid var(--select-border-color);
-    height: 2.5rem;
+    height: 48px;
     width: 100%;
-    padding: 0 0.625rem;
-    color: ${props => props.theme.darkText};
+    padding: 0 8px;
+    color: ${props => props.theme.black};
+    box-shadow: none;
 
-    min-height: 3rem;
+    min-height: 48px;
 
-    transition: 0.2s ease-in-out;
+    transition: border-color 0.1s ease-in-out;
     &:hover {
       border-color: var(--select-border-color);
-      box-shadow: 0 0 0.5rem -0.125rem ${props => (props.theme.dark ? lighten(0.2, props.theme.card.background) : lighten(0.6, props.theme.card.background))};
     }
   }
   .react-select__control--is-focused {
-    color: ${props => props.theme.darkText};
+    color: ${props => props.theme.black};
     border: 1px solid var(--select-border-color);
-
-    box-shadow: 0 0 0.5rem -0.125rem ${props => (props.theme.dark ? lighten(0.2, props.theme.card.background) : lighten(0.6, props.theme.card.background))};
+    box-shadow: none;
+    outline: 2px solid ${props => props.theme.violet} !important;
+    outline-offset: 2px !important;
+  }
+  .react-select__placeholder {
+    color: ${placeholderColor};
   }
   .react-select__indicator-separator {
     display: none;
@@ -66,16 +67,15 @@ export const ReactSelectStyles = css`
     }
   }
   .react-select__value-container {
-    padding: 0.125rem;
-    height: 2rem;
+    padding: 0 8px;
     width: 100%;
-    border-radius: 0.5rem;
+    border-radius: 8px;
     border: none;
-    color: ${props => props.theme.darkText};
-    caret-color: ${props => props.theme.darkText};
+    color: ${props => props.theme.black};
+    caret-color: ${props => props.theme.black};
   }
   .react-select__input {
-    color: ${props => props.theme.darkText} !important;
+    color: ${props => props.theme.black} !important;
   }
   .react-select__menu {
     ${DefaultCardStyles}
@@ -95,10 +95,10 @@ export const ReactSelectStyles = css`
     }
   }
   .react-select__single-value {
-    color: ${props => props.theme.darkText};
+    color: ${props => props.theme.black};
   }
   .react-select--is-disabled {
-    filter: opacity(0.5) grayscale(0.75) brightness(1.1);
+    opacity: 0.5;
   }
 `;
 
@@ -124,32 +124,18 @@ export const Container = styled.div<IContainer>`
     props.$error &&
     css`
       .react-select__control {
-        border-color: ${props => props.theme.error};
-        background-color: ${props => transparentize(0.9, props.theme.red)};
+        border-color: ${errorColor};
       }
     `}
 `;
 
 export const TitleLabel = styled.label`
+  ${labelText}
   user-select: none;
-  font-size: smaller;
-  font-weight: 600;
-  transform: translate(-1rem, -2.25rem);
-
-  position: absolute;
-  left: 1rem;
-  top: 0.9rem;
 
   display: flex;
-  align-items: flex-start;
+  align-items: center;
 
   gap: 0.5rem;
-
-  color: ${({ theme }) => theme.darkText};
-
-  transition: transform 0.2s ease;
-
-  @media screen and (max-width: ${props => props.theme.breakpoints.tablet}) {
-    top: 0.8rem;
-  }
+  margin-bottom: 6px;
 `;

@@ -24,6 +24,8 @@ const multi = {
   }),
 };
 
+const fees = { paramsList: [] as unknown[] | undefined };
+
 const extension = {
   extensionInstalled: true as boolean | undefined,
   connectExtension,
@@ -37,6 +39,10 @@ jest.mock('@/contexts/contract', () => ({
 
 jest.mock('@/contexts/contract/multicontract', () => ({
   useMulticontract: () => multi,
+}));
+
+jest.mock('@/contexts/contract/fees', () => ({
+  useFees: () => fees,
 }));
 
 jest.mock('@/contexts/extension', () => ({
@@ -80,6 +86,8 @@ describe('SubmitButton', () => {
   beforeEach(() => {
     submitForms.mockClear();
     connectExtension.mockClear();
+    multi.kdaFeePoolIsFetching = false;
+    fees.paramsList = [];
     extension.extensionInstalled = true;
     extension.walletAddress = '';
     extension.extensionLoading = false;
@@ -128,5 +136,29 @@ describe('SubmitButton', () => {
     extension.walletAddress = 'klv1later';
     renderButton();
     expect(submitForms).not.toHaveBeenCalled();
+  });
+
+  describe('estimated fees', () => {
+    const skeletons = () =>
+      container.querySelectorAll('[data-testid="skeleton"]');
+
+    it('shows the total instead of a skeleton once the fee data is there', () => {
+      expect(skeletons()).toHaveLength(0);
+      expect(container.textContent).toContain('1 KLV');
+    });
+
+    it('shows a skeleton, not the total or Calculating conversion..., while the fee pool loads', () => {
+      multi.kdaFeePoolIsFetching = true;
+      renderButton();
+      expect(skeletons()).toHaveLength(1);
+      expect(container.textContent).not.toContain('1 KLV');
+      expect(container.textContent).not.toContain('Calculating conversion...');
+    });
+
+    it('shows a skeleton while the network params are missing', () => {
+      fees.paramsList = undefined;
+      renderButton();
+      expect(skeletons()).toHaveLength(1);
+    });
   });
 });

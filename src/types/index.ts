@@ -409,6 +409,8 @@ export interface IRole {
   address: string;
   hasRoleMint: boolean;
   hasRoleSetITOPrices: boolean;
+  hasRoleDeposit?: boolean;
+  hasRoleTransfer?: boolean;
 }
 
 export interface IAPR {

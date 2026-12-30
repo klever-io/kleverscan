@@ -12,6 +12,7 @@ type ICreateAsset = Record<string, any>;
 import { useFormContext } from 'react-hook-form';
 import { ISectionProps } from '..';
 import { assetsTooltip as tooltip } from '../../utils/tooltips';
+import { showsInitialSupply, showsPrecision } from '../hiddenFields';
 import { GenericInfoContainer } from '../styles';
 
 export const BasicInfoSection: React.FC<PropsWithChildren<ISectionProps>> = ({
@@ -21,13 +22,18 @@ export const BasicInfoSection: React.FC<PropsWithChildren<ISectionProps>> = ({
   const [logoError, setLogoError] = useState<string | null>(null);
   const { watch, trigger } = useFormContext<ICreateAsset>();
   const { walletAddress } = useExtension();
-  const [isEqual, setIsEqual] = useState(false);
   const [iAgree, setIAgree] = useState(false);
 
   const precision = watch('precision');
   const logo = watch('logo');
   const initialSupply = watch('initialSupply');
   const maxSupply = watch('maxSupply');
+  const isSet = (value: unknown) =>
+    value !== undefined &&
+    value !== null &&
+    value !== '' &&
+    !(typeof value === 'number' && Number.isNaN(value));
+  const isEqual = isSet(initialSupply) && initialSupply === maxSupply;
   let logoTimeout: ReturnType<typeof setTimeout>;
 
   useEffect(() => {
@@ -66,14 +72,6 @@ export const BasicInfoSection: React.FC<PropsWithChildren<ISectionProps>> = ({
     trigger('initialSupply');
   }, [iAgree]);
 
-  useEffect(() => {
-    if (initialSupply === maxSupply) {
-      setIsEqual(true);
-    } else {
-      setIsEqual(false);
-    }
-  }, [initialSupply, maxSupply]);
-
   function handlerValidate() {
     if (isEqual && !iAgree) {
       return 'You must agree to continue!';
@@ -99,7 +97,7 @@ export const BasicInfoSection: React.FC<PropsWithChildren<ISectionProps>> = ({
         required
         dynamicInitialValue={walletAddress}
       />
-      {!isNFT && (
+      {showsPrecision({ isNFT }) && (
         <FormInput
           name="precision"
           title="Precision"
@@ -108,7 +106,7 @@ export const BasicInfoSection: React.FC<PropsWithChildren<ISectionProps>> = ({
           required
         />
       )}
-      {isFungible && (
+      {showsInitialSupply({ isFungible }) && (
         <FormInput
           name="initialSupply"
           title="Initial Supply"
@@ -124,7 +122,7 @@ export const BasicInfoSection: React.FC<PropsWithChildren<ISectionProps>> = ({
         title="Maximum Supply"
         type="number"
         tooltip={tooltip.maxSupply}
-        precision={precision}
+        precision={isNFT ? 0 : precision}
         warning={isEqual}
       />
       {isEqual && (

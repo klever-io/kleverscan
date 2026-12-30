@@ -34,6 +34,10 @@ export const Content = styled.div`
     padding: 2rem;
   }
 
+  @media (max-width: 767.98px) {
+    min-width: 95vw;
+  }
+
   h1 {
     color: ${props => props.theme.true.white};
   }

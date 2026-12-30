@@ -1,6 +1,6 @@
 // import { lighten } from 'polished';
-import { transparentize } from 'polished';
 import styled, { css } from 'styled-components';
+import { errorColor } from '../../formKit';
 
 export const Container = styled.div<{ $error?: boolean; isOpenMenu?: boolean }>`
   position: relative;
@@ -23,8 +23,7 @@ export const Container = styled.div<{ $error?: boolean; isOpenMenu?: boolean }>`
     $error &&
     css`
       .react-select__control {
-        border-color: ${props => props.theme.red};
-        background-color: ${props => transparentize(0.9, props.theme.red)};
+        border-color: ${errorColor};
       }
     `}
 `;

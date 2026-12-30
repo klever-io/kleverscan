@@ -32,6 +32,10 @@ export const SkeletonLoader = styled.span`
 
   animation: pulse 1.5s ease-in-out infinite;
 
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+
   @keyframes pulse {
     0% {
       background-position: 0% 0%;

@@ -5,7 +5,6 @@ import { useContract } from '@/contexts/contract';
 import { useModal } from '@/contexts/contract/modals';
 import { useEffect, useRef, useState } from 'react';
 import SyntaxHighlighter from 'react-syntax-highlighter';
-import { dracula } from 'react-syntax-highlighter/dist/cjs/styles/hljs';
 import {
   ButtonContainer,
   ButtonsRow,
@@ -13,7 +12,13 @@ import {
   Content,
   ContentHeader,
 } from '../styles';
-import { DetailsRow, ErrorMessage, HiddenTextArea } from './styles';
+import { useDialog } from '../useDialog';
+import {
+  DetailsRow,
+  ErrorMessage,
+  HiddenTextArea,
+  PayloadButtons,
+} from './styles';
 
 const ConfirmPayload: React.FC<PropsWithChildren> = () => {
   const { payload, formSend, resetFormsData } = useContract();
@@ -70,22 +75,14 @@ const ConfirmPayload: React.FC<PropsWithChildren> = () => {
     }
   };
 
-  const handleButton = () => {
-    if (!isValid) {
-      handleValidate();
-    }
-
-    if (isValid) {
-      handleConfirm();
-    }
-  };
-
   const closeModal = () => setShowPayloadOpen(false);
 
   const handleClose = () => {
     resetFormsData();
     closeModal();
   };
+
+  const dialogRef = useDialog(showPayloadOpen, handleClose);
 
   const isDisabled = () => {
     return payload?.txCount || payload?.txsHashes !== undefined;
@@ -121,31 +118,40 @@ const ConfirmPayload: React.FC<PropsWithChildren> = () => {
 
   return (
     <Container onMouseDown={handleClose} open={showPayloadOpen}>
-      <Content onMouseDown={e => e.stopPropagation()}>
+      <Content
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="payload-dialog-title"
+        tabIndex={-1}
+        onMouseDown={e => e.stopPropagation()}
+      >
         <ContentHeader>
-          <h1>Transaction Payload:</h1>
+          <h1 id="payload-dialog-title">Transaction payload</h1>
           <ToggleInput
             inputProps={{ onChange: handleEdit }}
             active={isEditable}
-            options={['View Payload', 'Edit Payload']}
+            options={['View payload', 'Edit payload']}
           />
         </ContentHeader>
+        {error && <ErrorMessage role="alert">{error}</ErrorMessage>}
         <DetailsRow
           role="button"
           tabIndex={0}
           onKeyDown={() => textAreaRef.current?.focus()}
           onClick={() => textAreaRef.current?.focus()}
         >
-          <ErrorMessage>{error}</ErrorMessage>
           <SyntaxHighlighter
             customStyle={{
               backgroundColor: 'transparent',
               maxWidth: '100%',
+              margin: 0,
+              padding: '12px',
               wordBreak: 'break-word',
               overflow: 'hidden',
               tabSize: '1ch',
             }}
-            style={dracula}
+            style={{}}
             language="json"
             PreTag={PreWithRef}
             wrapLongLines
@@ -172,18 +178,23 @@ const ConfirmPayload: React.FC<PropsWithChildren> = () => {
           )}
         </DetailsRow>
 
-        <ButtonsRow>
-          <ButtonContainer onClick={handleClose}> Close</ButtonContainer>
+        <PayloadButtons>
+          <ButtonContainer onClick={handleClose}>Close</ButtonContainer>
           {!isDisabled() && (
-            <ButtonContainer
-              onClick={() => handleButton()}
-              disabled={isDisabled()}
-            >
-              {' '}
-              {isValid ? 'Send' : 'Validate'}
-            </ButtonContainer>
+            <>
+              <ButtonContainer onClick={handleValidate}>
+                Validate
+              </ButtonContainer>
+              <ButtonContainer
+                $primary
+                onClick={handleConfirm}
+                disabled={!isValid}
+              >
+                Send
+              </ButtonContainer>
+            </>
           )}
-        </ButtonsRow>
+        </PayloadButtons>
       </Content>
     </Container>
   );

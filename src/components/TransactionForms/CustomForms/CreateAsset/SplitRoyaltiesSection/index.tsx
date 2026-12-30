@@ -6,7 +6,7 @@ import {
 import { useRouter } from 'next/router';
 import { PropsWithChildren } from 'react';
 import { useFieldArray, useFormContext } from 'react-hook-form';
-import { HiTrash } from 'react-icons/hi';
+import RemoveButton from '../../../RemoveButton';
 import { ISectionProps } from '..';
 import {
   InfoIcon,
@@ -15,7 +15,20 @@ import {
 } from '../../../FormInput/styles';
 import { ButtonContainer } from '../../../styles';
 import { percentageProps, removeWrapper } from '../../utils';
+import { ADDRESS_TAKEN, useUniqueRowKeys } from '../../utils/uniqueRows';
 import { assetsTooltip as tooltip } from '../../utils/tooltips';
+import { showsMarketRoyalties, showsTransferPercentage } from '../hiddenFields';
+
+// For the percentages that are text inputs: "4,5" is no number to the node,
+// and guessing 4.5 would send what was not typed.
+const plainNumber = (value: unknown): true | string => {
+  if (value === undefined || value === null || value === '') return true;
+  const text = String(value).trim();
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(text)) return 'Only numbers allowed';
+  if ((text.split('.')[1] || '').length > 2)
+    return 'Maximum 2 decimals allowed';
+  return Number(text) <= 100 ? true : 'Maximum value is 100';
+};
 
 export const SplitRoyaltiesSection: React.FC<
   PropsWithChildren<ISectionProps>
@@ -26,6 +39,12 @@ export const SplitRoyaltiesSection: React.FC<
     control,
     name: 'royalties.splitRoyalties',
   });
+  const addressRule = useUniqueRowKeys(
+    'royalties.splitRoyalties',
+    'address',
+    ADDRESS_TAKEN,
+  );
+  const numberRule = (name: string) => () => plainNumber(getValues(name));
   return (
     <FormSection inner>
       <SectionTitle>
@@ -40,7 +59,8 @@ export const SplitRoyaltiesSection: React.FC<
       {fields.map((field, index) => (
         <FormSection key={field.id} inner>
           <SectionTitle>
-            <HiTrash
+            <RemoveButton
+              label={`Remove split royalty ${index + 1}`}
               onClick={() => {
                 removeWrapper({ index, remove, getValues, router });
               }}
@@ -52,9 +72,10 @@ export const SplitRoyaltiesSection: React.FC<
             title={`Address`}
             span={2}
             tooltip={tooltip.royalties.splitRoyalties.address}
+            propsValidate={() => addressRule(index)}
             required
           />
-          {isFungible && (
+          {showsTransferPercentage({ isFungible }) && (
             <FormInput
               name={`royalties.splitRoyalties[${index}].percentTransferPercentage`}
               title={`Percentage over Transfer Percentage`}
@@ -65,7 +86,7 @@ export const SplitRoyaltiesSection: React.FC<
               {...percentageProps}
             />
           )}
-          {!isFungible && (
+          {showsMarketRoyalties({ isFungible }) && (
             <FormInput
               name={`royalties.splitRoyalties[${index}].percentTransferFixed`}
               title={`Percentage over Transfer Fixed`}
@@ -74,17 +95,23 @@ export const SplitRoyaltiesSection: React.FC<
               {...percentageProps}
             />
           )}
-          {!isFungible && (
+          {showsMarketRoyalties({ isFungible }) && (
             <FormInput
               name={`royalties.splitRoyalties[${index}].percentMarketPercentage`}
+              propsValidate={numberRule(
+                `royalties.splitRoyalties[${index}].percentMarketPercentage`,
+              )}
               title={`Percentage over Market Percentage`}
               tooltip={tooltip.royalties.splitRoyalties.percentMarketPercentage}
               {...percentageProps}
             />
           )}
-          {!isFungible && (
+          {showsMarketRoyalties({ isFungible }) && (
             <FormInput
               name={`royalties.splitRoyalties[${index}].percentMarketFixed`}
+              propsValidate={numberRule(
+                `royalties.splitRoyalties[${index}].percentMarketFixed`,
+              )}
               title={`Percentage over Market Fixed`}
               tooltip={tooltip.royalties.splitRoyalties.percentMarketFixed}
               {...percentageProps}
@@ -92,12 +119,18 @@ export const SplitRoyaltiesSection: React.FC<
           )}
           <FormInput
             name={`royalties.splitRoyalties[${index}].percentITOPercentage`}
+            propsValidate={numberRule(
+              `royalties.splitRoyalties[${index}].percentITOPercentage`,
+            )}
             title={`Percentage over ITO Percentage`}
             tooltip={tooltip.royalties.splitRoyalties.percentITOPercentage}
             {...percentageProps}
           />
           <FormInput
             name={`royalties.splitRoyalties[${index}].percentITOFixed`}
+            propsValidate={numberRule(
+              `royalties.splitRoyalties[${index}].percentITOFixed`,
+            )}
             title={`Percentage over ITO Fixed`}
             tooltip={tooltip.royalties.splitRoyalties.percentItoFixed}
             {...percentageProps}

@@ -14,13 +14,13 @@ import {
 } from '../../../FormInput/styles';
 import { percentageProps } from '../../utils';
 import { assetsTooltip as tooltip } from '../../utils/tooltips';
+import { showsMarketRoyalties, showsTransferPercentage } from '../hiddenFields';
 import { SplitRoyaltiesSection } from '../SplitRoyaltiesSection';
 import { TransferPercentageSection } from '../TransferPercentageSection';
 
 export const RoyaltiesSection: React.FC<
   PropsWithChildren<ISectionProps>
 > = props => {
-  const { isFungible } = props;
   const { walletAddress } = useExtension();
   let precision = 8;
   if (props?.precision !== undefined) {
@@ -39,7 +39,6 @@ export const RoyaltiesSection: React.FC<
         </TooltipContainer>
       </SectionTitle>
       <FormInput
-        paddingTop={2}
         name="royalties.address"
         title="Address"
         span={2}
@@ -54,7 +53,7 @@ export const RoyaltiesSection: React.FC<
         precision={KLV_PRECISION}
         tooltip={tooltip.royalties.transferFixed}
       />
-      {!isFungible && (
+      {showsMarketRoyalties(props) && (
         <FormInput
           name="royalties.marketPercentage"
           title="Market Percentage"
@@ -63,7 +62,7 @@ export const RoyaltiesSection: React.FC<
           tooltip={tooltip.royalties.marketPercentage}
         />
       )}
-      {!isFungible && (
+      {showsMarketRoyalties(props) && (
         <FormInput
           name="royalties.marketFixed"
           title="Market Fixed"
@@ -87,7 +86,9 @@ export const RoyaltiesSection: React.FC<
         tooltip={tooltip.royalties.itoFixed}
       />
 
-      {isFungible && <TransferPercentageSection precision={precision} />}
+      {showsTransferPercentage(props) && (
+        <TransferPercentageSection precision={precision} />
+      )}
       <SplitRoyaltiesSection {...props} />
     </FormSection>
   );

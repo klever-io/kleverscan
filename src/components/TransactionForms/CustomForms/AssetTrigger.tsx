@@ -4,7 +4,8 @@ import { useExtension } from '@/contexts/extension';
 import { ICollectionList } from '@/types';
 import { assetTriggerTypes } from '@/utils/contracts';
 import { deepCopyObject } from '@/utils/objectFunctions';
-import React, { PropsWithChildren, useEffect } from 'react';
+import React, { PropsWithChildren, useEffect, useRef } from 'react';
+import { toast } from 'react-toastify';
 
 type IAssetTrigger = Record<string, any>;
 import { useFormContext } from 'react-hook-form';
@@ -16,7 +17,7 @@ import {
   TooltipContent,
 } from '../FormInput/styles';
 import { KDASelect } from '../KDASelect';
-import { FormBody, FormSection, SectionTitle } from '../styles';
+import { FormBody, FormSection, SectionText, SectionTitle } from '../styles';
 import {
   showsApr,
   showsMarketRoyalties,
@@ -27,10 +28,15 @@ import { RoyaltiesSection } from './CreateAsset/RoyaltiesSection';
 import { StakingSection } from './CreateAsset/StakingSection';
 import { URIsSection } from './CreateAsset/URIsSection';
 import {
+  heldAsset,
+  IRoyaltiesForm,
+  ISplitRoyaltyForm,
   parseKDAFeePool,
   parseSplitRoyalties,
   parseStaking,
   parseURIs,
+  royaltiesFill,
+  royaltiesFormValues,
 } from './utils';
 import { getKDAFeePoolHelperText } from './utils/kdaFeePool';
 import { assetTriggerTooltips as tooltip } from './utils/tooltips';
@@ -86,10 +92,44 @@ const showsHolder = (collection?: ICollectionList): boolean =>
 const isFPRAsset = (collection?: ICollectionList): boolean =>
   (collection as any)?.staking?.interestType === 'FPRI';
 
+// No trigger type is a trigger type the form resets for as well.
+const NOT_RESET = Symbol('not reset');
+
+export const ROYALTIES_NOT_LOADED =
+  'The current royalties of this asset could not be loaded';
+
+// Update Royalties replaces every royalty of the asset: the form starts from
+// what the asset has, and is not sent without knowing it.
+const currentRoyalties = (
+  triggerType: number | undefined,
+  collection?: ICollectionList,
+): IRoyaltiesForm | undefined =>
+  triggerType === 14
+    ? royaltiesFormValues(collection?.royalties, collection?.precision)
+    : undefined;
+
+// A value without an input goes out as the asset has it on chain. A receiver
+// the asset does not have yet has none.
+const keepOnChain = (
+  split: Record<string, unknown> | undefined,
+  current: IRoyaltiesForm,
+  keys: (keyof Omit<ISplitRoyaltyForm, 'address'>)[],
+): void => {
+  if (!split) return;
+  const onChain = current.splitRoyalties.find(
+    item => item.address === split.address,
+  );
+  keys.forEach(key => {
+    if (onChain) split[key] = onChain[key];
+    else delete split[key];
+  });
+};
+
 // Without an asset no input of a trigger type is shown at all.
 const dropHiddenFields = (
   data: IAssetTrigger,
   collection?: ICollectionList,
+  current?: IRoyaltiesForm,
 ): void => {
   switch (data.triggerType) {
     case 0:
@@ -115,24 +155,34 @@ const dropHiddenFields = (
       }
       break;
     case 14: {
-      // The conditions of RoyaltiesSection and SplitRoyaltiesSection.
+      // The conditions of RoyaltiesSection and SplitRoyaltiesSection. Dropped,
+      // a value would be reset on chain: submit refuses without `current`.
       const royalties = data.royalties;
-      const splits: any[] = Array.isArray(royalties?.splitRoyalties)
+      if (!royalties || !collection || !current) break;
+      const splits: any[] = Array.isArray(royalties.splitRoyalties)
         ? royalties.splitRoyalties
         : [];
-      if (!collection || !showsTransferPercentage(collection)) {
+      if (!showsTransferPercentage(collection)) {
         delete data.transferPercentage;
-        delete royalties?.transferPercentage;
-        splits.forEach(split => delete split?.percentTransferPercentage);
+        if (current.transferPercentage.length > 0) {
+          royalties.transferPercentage = current.transferPercentage;
+        } else {
+          delete royalties.transferPercentage;
+        }
+        splits.forEach(split =>
+          keepOnChain(split, current, ['percentTransferPercentage']),
+        );
       }
-      if (!collection || !showsMarketRoyalties(collection)) {
-        delete royalties?.marketPercentage;
-        delete royalties?.marketFixed;
-        splits.forEach(split => {
-          delete split?.percentTransferFixed;
-          delete split?.percentMarketPercentage;
-          delete split?.percentMarketFixed;
-        });
+      if (!showsMarketRoyalties(collection)) {
+        royalties.marketPercentage = current.marketPercentage;
+        royalties.marketFixed = current.marketFixed;
+        splits.forEach(split =>
+          keepOnChain(split, current, [
+            'percentTransferFixed',
+            'percentMarketPercentage',
+            'percentMarketFixed',
+          ]),
+        );
       }
       break;
     }
@@ -151,7 +201,7 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
   formKey,
   handleFormSubmit,
 }) => {
-  const { handleSubmit, watch, reset, getValues } =
+  const { handleSubmit, watch, reset, getValues, setValue } =
     useFormContext<IAssetTrigger>();
   const { walletAddress } = useExtension();
   const triggerType = watch('triggerType');
@@ -162,6 +212,7 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
   const setMetadata = (value: string) => setItemMetadata(value, formKey);
 
   const collection = queue.find(item => item.elementId === formKey)?.collection;
+  const royaltiesKnown = !!currentRoyalties(triggerKind, collection);
 
   const metadataProps = {
     metadata,
@@ -180,6 +231,11 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
     const dataDeepCopy = deepCopyObject(data);
     // Everything below compares, and the node reads, the number.
     dataDeepCopy.triggerType = triggerTypeOf(data.triggerType);
+    const current = currentRoyalties(dataDeepCopy.triggerType, collection);
+    if (dataDeepCopy.triggerType === 14 && !current) {
+      toast.error(ROYALTIES_NOT_LOADED);
+      return;
+    }
     parseURIs(data);
     // A mode switch empties the item under a form that still shows its text.
     if (dataDeepCopy.triggerType === 8) {
@@ -187,16 +243,39 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
         metadataData(collection, data.name || '', data.metadata || ''),
       );
     }
-    dropHiddenFields(dataDeepCopy, collection);
+    dropHiddenFields(dataDeepCopy, collection, current);
     parseAssetTrigger(dataDeepCopy);
     await handleFormSubmit(dataDeepCopy);
   };
 
+  const resetFor = useRef<unknown>(NOT_RESET);
   useEffect(() => {
-    reset({
-      triggerType,
-    });
-  }, [triggerType]);
+    const current = currentRoyalties(triggerKind, collection);
+
+    if (resetFor.current !== triggerType) {
+      resetFor.current = triggerType;
+      reset({
+        triggerType,
+        ...heldAsset(getValues()),
+        // StakingSection sets this before the reset, and shows no input for it.
+        ...(triggerKind === 13 && collection
+          ? { staking: { interestType: Number(isFPRAsset(collection)) } }
+          : {}),
+        ...(current ? royaltiesFill(current) : {}),
+      });
+      return;
+    }
+
+    // Another asset under an open Update Royalties, or one that just loaded.
+    if (!current) return;
+    const { transferPercentage, splitRoyalties, ...fields } = current;
+    Object.entries(fields).forEach(([name, value]) =>
+      setValue(`royalties.${name}`, value),
+    );
+    setValue('royalties.transferPercentage', transferPercentage);
+    setValue('transferPercentage', royaltiesFill(current).transferPercentage);
+    setValue('royalties.splitRoyalties', splitRoyalties);
+  }, [triggerType, collection?.value, royaltiesKnown]);
 
   return (
     <FormBody onSubmit={handleSubmit(onSubmit)} key={formKey}>
@@ -216,14 +295,20 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
       </FormSection>
       <KDASelect required key={triggerType} assetTriggerType={triggerKind} />
 
-      {triggerKind !== undefined &&
+      {triggerKind === 14 && collection && !royaltiesKnown ? (
+        <FormSection>
+          <SectionText role="alert">{ROYALTIES_NOT_LOADED}</SectionText>
+        </FormSection>
+      ) : (
+        triggerKind !== undefined &&
         collection &&
         getAssetTriggerForm(
           triggerKind,
           collection,
           walletAddress,
           metadataProps,
-        )}
+        )
+      )}
     </FormBody>
   );
 };

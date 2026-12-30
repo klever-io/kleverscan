@@ -54,7 +54,7 @@ const Withdraw: React.FC<PropsWithChildren<IContractProps>> = ({
       </FormSection>
       {(withdrawType === 0 || withdrawType === 1) && (
         <>
-          <KDASelect withdrawType={withdrawType} />
+          <KDASelect withdrawType={withdrawType} required />
           {showsPoolFields(withdrawType) && (
             <FormSection>
               <FormInput

@@ -2,13 +2,14 @@ import { PropsWithChildren } from 'react';
 import { getParamsList } from '@/services/requests/proposals';
 import { IParamList } from '@/types';
 import { useRouter } from 'next/router';
-import React from 'react';
+import React, { useState } from 'react';
 import { useFieldArray, useFormContext } from 'react-hook-form';
 import RemoveButton from '../RemoveButton';
 import { useQuery } from '@tanstack/react-query';
 import { IContractProps } from '.';
 import FormInput from '../FormInput';
 import {
+  ErrorMessage,
   InfoIcon,
   TooltipContainer,
   TooltipContent,
@@ -20,6 +21,9 @@ import {
   SectionTitle,
 } from '../styles';
 import { removeWrapper } from './utils';
+import { PARAMETER_TAKEN, useUniqueRowKeys } from './utils/uniqueRows';
+
+export const PARAMETER_MISSING = 'Add at least one parameter';
 
 type FormData = {
   description: string;
@@ -61,7 +65,14 @@ const Proposal: React.FC<PropsWithChildren<IContractProps>> = ({
     queryFn: getParamsList,
   });
 
+  const [refused, setRefused] = useState(false);
+
   const onSubmit = async (data: FormData) => {
+    // Still the list of rows here. Without one the proposal changes nothing.
+    if (!Array.isArray(data.parameters) || data.parameters.length === 0) {
+      setRefused(true);
+      return;
+    }
     parseProposal(data);
     await handleFormSubmit(data);
   };
@@ -88,18 +99,19 @@ const Proposal: React.FC<PropsWithChildren<IContractProps>> = ({
           required
         />
       </FormSection>
-      <ParametersSection paramsList={paramsList} />
+      <ParametersSection paramsList={paramsList} missing={refused} />
     </FormBody>
   );
 };
 
 interface IParametersProps {
   paramsList?: IParamList[];
+  missing?: boolean;
 }
 
 export const ParametersSection: React.FC<
   PropsWithChildren<IParametersProps>
-> = ({ paramsList = [] }) => {
+> = ({ paramsList = [], missing }) => {
   const { control, getValues } = useFormContext<any>();
   const router = useRouter();
 
@@ -107,6 +119,11 @@ export const ParametersSection: React.FC<
     control,
     name: 'parameters',
   });
+  const parameterRule = useUniqueRowKeys(
+    'parameters',
+    'label',
+    PARAMETER_TAKEN,
+  );
   return (
     <FormSection>
       <SectionTitle>
@@ -136,6 +153,7 @@ export const ParametersSection: React.FC<
             title={`Parameter`}
             type="dropdown"
             options={paramsList}
+            propsValidate={() => parameterRule(index)}
             required
           />
           <FormInput
@@ -144,6 +162,9 @@ export const ParametersSection: React.FC<
           />
         </FormSection>
       ))}
+      {missing && fields.length === 0 && (
+        <ErrorMessage role="alert">{PARAMETER_MISSING}</ErrorMessage>
+      )}
       <ButtonContainer type="button" onClick={() => append({})}>
         Add Parameter
       </ButtonContainer>

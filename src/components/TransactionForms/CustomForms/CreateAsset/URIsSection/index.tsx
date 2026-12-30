@@ -14,6 +14,7 @@ import {
 } from '../../../FormInput/styles';
 import { ButtonContainer } from '../../../styles';
 import { removeWrapper } from '../../utils';
+import { URI_LABEL_TAKEN, useUniqueRowKeys } from '../../utils/uniqueRows';
 import { assetsTooltip as tooltip } from '../../utils/tooltips';
 
 interface URIProps {
@@ -29,6 +30,7 @@ export const URIsSection: React.FC<PropsWithChildren<URIProps>> = ({
     control,
     name: 'uris',
   });
+  const labelRule = useUniqueRowKeys('uris', 'label', URI_LABEL_TAKEN);
 
   return (
     <FormSection inner>
@@ -57,6 +59,7 @@ export const URIsSection: React.FC<PropsWithChildren<URIProps>> = ({
             title={`Label`}
             span={2}
             tooltip={tooltip.uris.label}
+            propsValidate={() => labelRule(index)}
             required
           />
           <FormInput

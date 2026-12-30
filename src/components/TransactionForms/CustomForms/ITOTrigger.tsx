@@ -16,6 +16,7 @@ import {
   statusOptions,
   WhitelistSection,
 } from './ConfigITO';
+import { heldAsset } from './utils';
 import { ITOTooltips as tooltip } from './utils/tooltips';
 import { toast } from 'react-toastify';
 
@@ -27,7 +28,8 @@ const ITOTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
   formKey,
   handleFormSubmit,
 }) => {
-  const { handleSubmit, watch, reset } = useFormContext<ITOTriggerData>();
+  const { handleSubmit, watch, reset, getValues } =
+    useFormContext<ITOTriggerData>();
   const { walletAddress } = useExtension();
 
   const { queue } = useMulticontract();
@@ -51,6 +53,7 @@ const ITOTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
   useEffect(() => {
     reset({
       triggerType,
+      ...heldAsset(getValues()),
     });
   }, [triggerType]);
 
@@ -81,7 +84,7 @@ const getITOTriggerForm = (
 ) => {
   switch (triggerType) {
     case 0:
-      return <PackInfoSection />;
+      return <PackInfoSection collection={collection} />;
     case 1:
       return (
         <FormSection>

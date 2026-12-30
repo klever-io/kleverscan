@@ -29,6 +29,7 @@ import {
   parseWhitelistInfo,
   removeWrapper,
 } from './utils';
+import { ADDRESS_TAKEN, useUniqueRowKeys } from './utils/uniqueRows';
 import { ITOTooltips as tooltip } from './utils/tooltips';
 import { Pack, PackInfo, WhitelistInfo } from './utils/types';
 
@@ -224,6 +225,11 @@ export const WhitelistSection: React.FC<
     control,
     name: 'whitelistInfo',
   });
+  const addressRule = useUniqueRowKeys(
+    'whitelistInfo',
+    'address',
+    ADDRESS_TAKEN,
+  );
   return (
     <FormSection>
       <SectionTitle>
@@ -245,6 +251,7 @@ export const WhitelistSection: React.FC<
             title={`Address`}
             span={2}
             tooltip={tooltip.whitelistInfo.address}
+            propsValidate={() => addressRule(index)}
           />
           <FormInput
             name={`whitelistInfo[${index}].limit`}
@@ -485,6 +492,17 @@ const PackSection = ({
   }, [currency?.assetId]);
 
   const { fields, replace, update, append: appendPack } = fieldArray;
+
+  // The NFT packs seed themselves from a pack that is drawn: with none drawn
+  // the list stayed empty and no amount was asked.
+  useEffect(() => {
+    if (asset?.isNFT && fields.length === 0) {
+      replace([
+        { amount: 1, price: 0 },
+        { amount: 10, price: 0 },
+      ]);
+    }
+  }, [asset?.isNFT]);
 
   const packType = watch(`packInfo[${packInfoIndex}].packType`);
   const isSinglePack = packType === 0;

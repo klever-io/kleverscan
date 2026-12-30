@@ -348,8 +348,25 @@ describe('Asset Trigger: a field the form does not show is not sent', () => {
     ],
   };
 
+  // Update Royalties is not sent without the royalties the asset has, and a
+  // value without an input goes out as the asset has it.
+  const OWNED_NFT = {
+    ...NFT,
+    precision: 0,
+    royalties: { address: 'klv1chain' },
+  };
+  const OWNED_FUNGIBLE = {
+    ...FUNGIBLE,
+    precision: 2,
+    royalties: {
+      address: 'klv1chain',
+      marketPercentage: 300,
+      marketFixed: 4000000,
+    },
+  };
+
   it('drops the royalties that only a fungible asset shows', async () => {
-    await open(14, NFT, { royalties, transferPercentage: [{}] });
+    await open(14, OWNED_NFT, { royalties, transferPercentage: [{}] });
 
     expect(await submit()).toStrictEqual({
       triggerType: 14,
@@ -373,14 +390,16 @@ describe('Asset Trigger: a field the form does not show is not sent', () => {
     );
   });
 
-  it('drops the royalties that a fungible asset does not show', async () => {
-    await open(14, FUNGIBLE, { royalties, transferPercentage: [{}] });
+  it('sends the royalties that a fungible asset does not show as the asset has them', async () => {
+    await open(14, OWNED_FUNGIBLE, { royalties, transferPercentage: [{}] });
 
     expect(await submit()).toStrictEqual({
       triggerType: 14,
       royalties: {
         address: 'klv1royalty',
         transferFixed: 1,
+        marketPercentage: 3,
+        marketFixed: 4,
         transferPercentage: [{ amount: 100, percentage: 50 }],
         splitRoyalties: {
           klv1split: { percentTransferPercentage: 10, percentITOFixed: 50 },
@@ -391,8 +410,20 @@ describe('Asset Trigger: a field the form does not show is not sent', () => {
   });
 
   it('drops a fungible-only list that sits outside the royalties', async () => {
-    await open(14, NFT, { transferPercentage: [{ amount: 1 }] });
+    await open(14, OWNED_NFT, { transferPercentage: [{ amount: 1 }] });
 
-    expect(await submit()).toStrictEqual({ triggerType: 14 });
+    // The form starts from the royalties of the asset, which has no list.
+    expect(await submit()).toStrictEqual({
+      triggerType: 14,
+      royalties: {
+        address: 'klv1chain',
+        transferFixed: 0,
+        marketPercentage: 0,
+        marketFixed: 0,
+        itoPercentage: 0,
+        itoFixed: 0,
+        splitRoyalties: {},
+      },
+    });
   });
 });

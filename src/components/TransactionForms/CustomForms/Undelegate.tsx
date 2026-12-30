@@ -1,6 +1,5 @@
 import { PropsWithChildren } from 'react';
 import { useContract } from '@/contexts/contract';
-import { useExtension } from '@/contexts/extension';
 import { parseAddress } from '@/utils/parseValues';
 import React, { useEffect, useState } from 'react';
 import { useFormContext } from 'react-hook-form';
@@ -21,7 +20,6 @@ const Undelegate: React.FC<PropsWithChildren<IContractProps>> = ({
 
   const { handleSubmit } = useFormContext<FormData>();
   const { getAssets, senderAccount } = useContract();
-  const { walletAddress } = useExtension();
 
   const onSubmit = async (data: FormData) => {
     await handleFormSubmit(data);
@@ -33,7 +31,8 @@ const Undelegate: React.FC<PropsWithChildren<IContractProps>> = ({
       const buckets: SelectOption[] = [];
       assetsList?.forEach((asset: any) => {
         asset?.buckets?.forEach((bucket: any) => {
-          if (bucket?.delegation !== walletAddress && bucket.delegation) {
+          // A bucket on the wallet's own validator is delegated too.
+          if (bucket?.delegation) {
             buckets.push({
               label: parseAddress(bucket.id, 20),
               value: bucket.id,

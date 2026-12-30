@@ -105,9 +105,29 @@ const submit = async () => {
 
 const shown = (name: string) => !!host.querySelector(`[name="${name}"]`);
 
-const NFT = { value: 'NFT-AAAA', label: 'NFT-AAAA', isNFT: true };
-const SFT = { value: 'SFT-AAAA', label: 'SFT-AAAA', isNFT: false };
-const FUNGIBLE = { value: 'FT-AAAA', label: 'FT-AAAA', isFungible: true };
+// Update Royalties is not sent without the royalties the asset has.
+const ROYALTIES = { address: 'klv1royalty', marketPercentage: 300 };
+const NFT = {
+  value: 'NFT-AAAA',
+  label: 'NFT-AAAA',
+  isNFT: true,
+  precision: 0,
+  royalties: ROYALTIES,
+};
+const SFT = {
+  value: 'SFT-AAAA',
+  label: 'SFT-AAAA',
+  isNFT: false,
+  precision: 0,
+  royalties: ROYALTIES,
+};
+const FUNGIBLE = {
+  value: 'FT-AAAA',
+  label: 'FT-AAAA',
+  isFungible: true,
+  precision: 2,
+  royalties: ROYALTIES,
+};
 
 describe('Asset Trigger: Update Royalties sends what the real section shows', () => {
   const SPLIT = 'royalties.splitRoyalties';
@@ -157,11 +177,17 @@ describe('Asset Trigger: Update Royalties sends what the real section shows', ()
     ['royalties.marketFixed', 2],
   ];
 
+  // Without an input a value is not the typed one: it goes out as the asset
+  // has it (the market royalties here), or not at all when it has none.
+  const TYPED = { marketPercentage: 5, marketFixed: 2 };
+  const ON_CHAIN = { marketPercentage: 3, marketFixed: 0 };
+  const MARKET = ['royalties.marketPercentage', 'royalties.marketFixed'];
+
   it.each([
-    ['an NFT', NFT, 5],
-    ['an SFT', SFT, 5],
-    ['a fungible asset', FUNGIBLE, 3],
-  ])('for %s', async (_label, collection, shownCount) => {
+    ['an NFT', NFT, 5, TYPED],
+    ['an SFT', SFT, 5, TYPED],
+    ['a fungible asset', FUNGIBLE, 3, ON_CHAIN],
+  ])('for %s', async (_label, collection, shownCount, market) => {
     await open(14, collection, values);
     const inputs = CONDITIONAL.map(([input]) => [input, shown(input)]);
     const sent = await submit();
@@ -169,13 +195,19 @@ describe('Asset Trigger: Update Royalties sends what the real section shows', ()
     expect(
       CONDITIONAL.map(([input, path]) => [
         input,
-        get(sent, path) !== undefined,
+        get(sent, path) !== undefined && !MARKET.includes(path),
       ]),
-    ).toEqual(inputs);
+    ).toEqual(
+      inputs.map(([input, isShown]) => [
+        input,
+        isShown && !MARKET.includes(input as string),
+      ]),
+    );
     expect(inputs.filter(([, isShown]) => isShown)).toHaveLength(shownCount);
     expect(sent.royalties).toMatchObject({
       address: 'klv1royalty',
       transferFixed: 1,
+      ...market,
     });
   });
 });
@@ -201,5 +233,43 @@ describe('Asset Trigger: Update Staking sends the APR the real section shows', (
     const sent = await submit();
     expect('apr' in sent.staking).toBe(isShown);
     expect(sent.staking).toMatchObject({ minEpochsToClaim: 1 });
+  });
+});
+
+describe('Asset Trigger: Update Staking sends the interest type of the asset', () => {
+  const staked = (interestType: string) => ({
+    ...FUNGIBLE,
+    staking: { interestType },
+  });
+
+  it.each([
+    ['an asset that pays FPR', 'FPRI', 1],
+    ['an asset that pays APR', 'APRI', 0],
+  ])(
+    'when the trigger type is picked after %s',
+    async (_label, interestType, sentType) => {
+      await open(14, staked(interestType), []);
+      await act(async () => methods.setValue('triggerType', 13));
+      await act(async () => methods.setValue('staking.minEpochsToClaim', 1));
+
+      const sent = await submit();
+      expect(sent.staking).toMatchObject({
+        interestType: sentType,
+        minEpochsToClaim: 1,
+      });
+    },
+  );
+
+  it('when the form opens on an asset that pays FPR', async () => {
+    await open(13, staked('FPRI'), [['staking.minEpochsToClaim', 1]]);
+
+    expect((await submit()).staking.interestType).toBe(1);
+  });
+
+  it('when the asset is picked after the trigger type', async () => {
+    await open(13, undefined, []);
+    await open(13, staked('FPRI'), [['staking.minEpochsToClaim', 1]]);
+
+    expect((await submit()).staking.interestType).toBe(1);
   });
 });

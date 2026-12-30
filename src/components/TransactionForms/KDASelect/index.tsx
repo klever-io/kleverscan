@@ -385,6 +385,7 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
           loading={loading}
           selectedValue={handleSelectedValue()}
           zIndex={3}
+          aria-label="Select an asset/collection"
           error={Boolean(collectionError)}
         />
         {selectedCollection?.isFungible && selectedCollection?.balance && (
@@ -505,7 +506,7 @@ const CollectionIDField: React.FC<
   let assetIdError: null | FieldError = null;
 
   try {
-    assetIdError = errors?.collectionAssetID;
+    assetIdError = errors?.collectionAssetId;
   } catch (e) {
     assetIdError = null;
   }
@@ -553,6 +554,8 @@ const CollectionIDField: React.FC<
         <AssetIDInput
           type="number"
           $error={Boolean(assetIdError)}
+          aria-label="Asset ID"
+          aria-invalid={assetIdError ? true : undefined}
           {...register('collectionAssetId', {
             required: {
               value: true,
@@ -571,6 +574,7 @@ const CollectionIDField: React.FC<
           loading={collectionIdListLoading}
           selectedValue={selectedCollectionId}
           zIndex={4}
+          aria-label="Asset ID"
           error={Boolean(assetIdError)}
         />
       )}

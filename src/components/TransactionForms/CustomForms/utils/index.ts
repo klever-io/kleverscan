@@ -1,4 +1,6 @@
+import { IRoyalties } from '@/types';
 import { setQueryAndRouter } from '@/utils';
+import { KLV_PRECISION } from '@/utils/globalVariables';
 import { NextParsedUrlQuery } from 'next/dist/server/request-meta';
 import { cleanEmptyValues } from '../../FormInput';
 import { Pack, PackInfo, WhitelistInfo } from './types';
@@ -293,6 +295,102 @@ export const parseStringToNumberSupply = (data: any): void => {
   }
 };
 
+const SPLIT_KEYS = [
+  'percentTransferPercentage',
+  'percentTransferFixed',
+  'percentMarketPercentage',
+  'percentMarketFixed',
+  'percentITOPercentage',
+  'percentITOFixed',
+] as const;
+
+export type ISplitRoyaltyForm = { address: string } & Record<
+  (typeof SPLIT_KEYS)[number],
+  number
+>;
+
+export interface IRoyaltiesForm {
+  address: string;
+  transferFixed: number;
+  marketPercentage: number;
+  marketFixed: number;
+  itoPercentage: number;
+  itoFixed: number;
+  transferPercentage: { amount: number; percentage: number }[];
+  splitRoyalties: ISplitRoyaltyForm[];
+}
+
+// The royalties an asset has on chain, in the units the inputs show: the
+// reverse of precisionParse. The API leaves out a value that is 0.
+export const royaltiesFormValues = (
+  royalties: IRoyalties | undefined,
+  precision: number | undefined,
+): IRoyaltiesForm | undefined => {
+  if (!royalties) return undefined;
+
+  const rows: { amount?: number; percentage?: number }[] =
+    royalties.transferPercentage ?? [];
+  // An amount cannot be shown without the precision of its asset.
+  if (precision === undefined && rows.some(row => row?.amount)) {
+    return undefined;
+  }
+
+  const klv = (value?: number) => (value || 0) / 10 ** KLV_PRECISION;
+  const percent = (value?: number) =>
+    (value || 0) / 10 ** percentageProps.precision;
+
+  return {
+    address: royalties.address ?? '',
+    transferFixed: klv(royalties.transferFixed),
+    marketPercentage: percent(royalties.marketPercentage),
+    marketFixed: klv(royalties.marketFixed),
+    itoPercentage: percent(royalties.itoPercentage),
+    itoFixed: klv(royalties.itoFixed),
+    transferPercentage: rows.map(row => ({
+      amount: (row?.amount || 0) / 10 ** (precision ?? 0),
+      percentage: percent(row?.percentage),
+    })),
+    splitRoyalties: (royalties.splitRoyalties ?? []).map(split => ({
+      address: split.address,
+      ...(Object.fromEntries(
+        SPLIT_KEYS.map(key => [key, percent(split[key])]),
+      ) as Record<(typeof SPLIT_KEYS)[number], number>),
+    })),
+  };
+};
+
+// What the royalties inputs and their two row lists read from the form.
+export const royaltiesFill = (current: IRoyaltiesForm) => ({
+  royalties: current,
+  transferPercentage: current.transferPercentage.map(() => ({})),
+});
+
+// A trigger type change empties the form, while the picker goes on showing
+// the asset: the form keeps the asset it holds, in the shape a pick writes.
+export const heldAsset = (
+  values: Record<string, any>,
+): Record<string, unknown> => {
+  if (!values.collection) return {};
+  const id = values.collectionAssetId;
+  return id === undefined || id === null || id === ''
+    ? { collection: values.collection }
+    : { collection: values.collection, collectionAssetId: id };
+};
+
+// RemoveButton sets this for the length of its click: a queue and a hidden
+// form write no link, and a plain function cannot ask which one it is in.
+let linkWrites = true;
+
+export const withLinkWrites = (allowed: boolean, run: () => void): void => {
+  const before = linkWrites;
+  linkWrites = allowed;
+  try {
+    run();
+  } finally {
+    linkWrites = before;
+  }
+};
+
 interface RemoveWrapperParams {
   index: number;
   remove: (index: number) => void;
@@ -307,6 +405,10 @@ export const removeWrapper = ({
   router,
 }: RemoveWrapperParams) => {
   remove(index);
+
+  // The link is read by the visible form: another form's values in it would
+  // become that form's asset.
+  if (!linkWrites) return;
 
   const nonEmptyValues = cleanEmptyValues(getValues());
 

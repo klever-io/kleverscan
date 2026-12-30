@@ -68,6 +68,28 @@ describe('RemoveButton', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  // jsdom reads the rule, not the layout: the pixels need a browser.
+  it('asks for a square of 40px at every width, without growing its row', () => {
+    render(
+      <ThemeProvider theme={theme}>
+        <RemoveButton label="Remove signer 1" onClick={jest.fn()} />
+      </ThemeProvider>,
+    );
+    const button = screen.getByRole('button', { name: 'Remove signer 1' });
+    const className = button.className.split(' ').pop();
+    const css = Array.from(document.querySelectorAll('style'))
+      .map(style => style.textContent)
+      .join('');
+    const rule = css.slice(css.indexOf(`.${className}{`));
+    const own = rule.slice(0, rule.indexOf('}'));
+
+    expect(own).toContain('min-width:40px');
+    expect(own).toContain('min-height:40px');
+    expect(own).toContain('margin:calc((1.25rem - 40px) / 2)');
+    expect(own).toContain('margin-left:auto');
+    expect(css.slice(0, css.indexOf(`.${className}{`))).not.toContain('@media');
+  });
+
   it('can be reached by tab and activated with the keyboard', async () => {
     const onClick = jest.fn();
     render(

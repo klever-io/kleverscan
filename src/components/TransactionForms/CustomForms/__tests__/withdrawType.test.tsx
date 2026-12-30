@@ -185,10 +185,14 @@ describe('Withdraw type', () => {
     expect(mockSubmit.mock.calls[0][0]).toMatchObject(preset);
   });
 
-  it('leaves the asset of a withdrawal optional', async () => {
-    await setup({ withdrawType: 0 });
+  // Without an asset the node reads the withdrawal as KLV.
+  it.each([0, 1])(
+    'requires the asset of a withdrawal of type %i',
+    async withdrawType => {
+      await setup({ withdrawType });
 
-    expect(mockKdaProps.length).toBeGreaterThan(0);
-    expect(mockKdaProps.every(props => !props.required)).toBe(true);
-  });
+      expect(mockKdaProps.length).toBeGreaterThan(0);
+      expect(mockKdaProps.every(props => props.required === true)).toBe(true);
+    },
+  );
 });

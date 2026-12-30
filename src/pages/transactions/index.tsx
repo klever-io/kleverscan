@@ -58,8 +58,8 @@ import { capitalizeString } from '@/utils/convertString';
 import { findReceipt } from '@/utils/findKey';
 import {
   formatAmount,
-  formatDate,
   formatDateWithSeconds,
+  formatElapsed,
 } from '@/utils/formatFunctions';
 import { KLV_PRECISION } from '@/utils/globalVariables';
 import { parseAddress } from '@/utils/parseValues';
@@ -269,8 +269,8 @@ export const getCustomFields = (
 
 export const transactionRowSections = (
   props: ITransaction,
-  routeState?: { pathname?: string; query?: ParsedUrlQuery },
-  t?: TFunction,
+  routeState: { pathname?: string; query?: ParsedUrlQuery } | undefined,
+  t: TFunction,
 ): IRowSection[] => {
   const {
     hash,
@@ -327,25 +327,20 @@ export const transactionRowSections = (
     amountLabelIndex >= 0 ? amountLabelIndex : customLabels.indexOf('Price');
 
   // Computed once per row render, not inside the tooltip: the tooltip body
-  // mounts on hover, and a fresh formatDate there made the visible elapsed
+  // mounts on hover, and a fresh formatElapsed there made the visible elapsed
   // time jump the moment the pointer touched it.
   const ageFullDate = formatDateWithSeconds(timestamp || Date.now());
-  // formatDate's elapsed form is "<n> <unit> ago (<date> UTC)"; the column
-  // shows the first half, the tooltip the full date.
-  const ageElapsed = formatDate(timestamp || Date.now(), {
-    showElapsedTime: true,
-    t,
-  }).split(' (')[0];
+  const ageElapsed = formatElapsed(timestamp || Date.now(), t);
 
   // The label follows the mobile card, which translates the same key with the
   // same defaultValue, so the desktop column and the phone card cannot drift
   // on it. A translator bound to another namespace still resolves an explicit
   // `transactions:` prefix, and every page that reaches this builder loads
-  // that namespace. The literal stays for the header-string probe, which runs
-  // the builder outside any i18n context and hands it no translator at all.
-  const notApplicableLabel = t
-    ? t('transactions:Table.NotApplicable', { defaultValue: 'Not applicable' })
-    : 'Not applicable';
+  // that namespace. The header-string probe runs through the same callback, so
+  // it is handed the translator too.
+  const notApplicableLabel = t('transactions:Table.NotApplicable', {
+    defaultValue: 'Not applicable',
+  });
 
   const emptyCell = (
     <>

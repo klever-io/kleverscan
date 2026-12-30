@@ -8,7 +8,7 @@ import {
 } from '@/components/DataList/styles';
 import { klvAmount, NUMBER_LOCALE } from '@/components/DataList/format';
 import { IBlock } from '@/types/blocks';
-import { formatDate, formatDateWithSeconds } from '@/utils/formatFunctions';
+import { formatDateWithSeconds, formatElapsed } from '@/utils/formatFunctions';
 import { bandwidthFeeReward } from '@/utils/fees';
 import { parseAddress } from '@/utils/parseValues';
 import { useTranslation } from 'next-i18next';
@@ -50,10 +50,7 @@ const BlocksMobileCard: React.FC<IBlocksMobileCardProps> = ({
     blockRewards,
   } = item;
 
-  const elapsed = formatDate(timestamp, {
-    showElapsedTime: true,
-    t: commonT,
-  }).split(' (')[0];
+  const elapsed = formatElapsed(timestamp, commonT);
 
   return (
     <MobileListCard data-testid={`table-row-${index}`}>

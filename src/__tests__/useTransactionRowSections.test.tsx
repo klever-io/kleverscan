@@ -53,11 +53,8 @@ jest.mock('@/utils/contracts', () => ({
  * the sibling list suites do, so a key nobody added fails here instead of
  * rendering "transactions:Table.NotApplicable" at a reader.
  *
- * `Date.Elapsed_Time` carries a sentinel because the real English value cannot
- * distinguish the bug: it is "ago", the same string formatDate falls back to
- * when no translator arrives, and getAge's unit fallback ("day", "hour") is
- * likewise identical to the en bundle. Without the sentinel this suite would
- * pass whether or not the translator is forwarded.
+ * `Date.Elapsed_Time` carries a sentinel, so a hardcoded English "ago" cannot
+ * pass for the translated one.
  */
 jest.mock('next-i18next', () => {
   const commonActual = jest.requireActual(
@@ -88,12 +85,21 @@ jest.mock('next-i18next', () => {
     serverSideTranslations: async () => ({ _nextI18Next: {} }),
     useTranslation: (ns: string | string[] = 'transactions') => {
       const first = Array.isArray(ns) ? ns[0] : ns;
-      const translate = jest.fn((key: string): string => {
-        const [space, path] = key.includes(':') ? key.split(':') : [first, key];
-        const value = resolve(bundles[space], path);
-        if (typeof value === 'string') return value;
-        throw new Error(`missing ${space} locale key: ${key}`);
-      });
+      const translate = jest.fn(
+        (key: string, options?: { count?: number }): string => {
+          const [space, path] = key.includes(':')
+            ? key.split(':')
+            : [first, key];
+          const value =
+            resolve(bundles[space], path) ??
+            resolve(
+              bundles[space],
+              `${path}_${options?.count === 1 ? 'one' : 'other'}`,
+            );
+          if (typeof value === 'string') return value;
+          throw new Error(`missing ${space} locale key: ${key}`);
+        },
+      );
       // The suite reads the last translator any namespace produced, which is
       // the one the assertion below names.
       mockTranslators[first] = translate;
@@ -138,10 +144,7 @@ jest.mock('react-dom', () => {
   };
 });
 
-import {
-  transactionRowSections,
-  useTransactionRowSections,
-} from '@/pages/transactions';
+import { useTransactionRowSections } from '@/pages/transactions';
 
 const SENDER = 'klv1sendersendersendersender';
 const RECEIVER = 'klv1receiverreceiverreceiver';
@@ -192,8 +195,8 @@ describe('useTransactionRowSections', () => {
 
   /**
    * The page-side half of the #709 fix, and the one line in the PR no test
-   * executed: drop the `commonT` argument and every row silently returns to
-   * the hardcoded English "ago", with nothing failing.
+   * executed: a builder handed any other translator asks the wrong bundle for
+   * its `Date.*` keys.
    *
    * Verified red before green — removing `commonT` from the
    * `transactionRowSections` call in `pages/transactions/index.tsx` fails this
@@ -208,11 +211,8 @@ describe('useTransactionRowSections', () => {
   });
 
   /**
-   * Reads the string the age column would actually show, both ways: through
-   * the hook's builder (translator forwarded) and straight from the builder
-   * (no translator). The English bundle is what makes the pair meaningful —
-   * `Date.Elapsed_Time` is "ago" and the fallback is "ago", so only the
-   * sentinel tells the two apart.
+   * Reads the string the age column would actually show, through the hook's
+   * builder.
    */
   const ageTextOf = (sections: IRowSection[]): string => {
     const ageIndex = getTransactionColumns({ showInOut: false }).findIndex(
@@ -230,12 +230,5 @@ describe('useTransactionRowSections', () => {
     const buildRowSections = renderRowSectionsHook();
 
     expect(ageTextOf(buildRowSections(transfer()))).toContain('mock-ago');
-  });
-
-  it('shows the hardcoded English age when no translator reaches the builder', () => {
-    const ageText = ageTextOf(transactionRowSections(transfer()));
-
-    expect(ageText).toContain('ago');
-    expect(ageText).not.toContain('mock-ago');
   });
 });

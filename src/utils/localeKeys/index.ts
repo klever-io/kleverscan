@@ -2,6 +2,7 @@
    turns into a client-bundle build failure. Nothing enforces that (eslint is a
    repo-wide no-op), which is why it says so here. */
 import fs from 'fs';
+import { createInstance, TFunction } from 'i18next';
 import path from 'path';
 
 export interface IScrapedKeys {
@@ -54,6 +55,35 @@ export const bundleFor = (locale: string, namespace: string): unknown =>
       'utf8',
     ),
   );
+
+export const translatorFor = (
+  locale: string,
+  defaultNamespace: string,
+): TFunction => {
+  const namespaces = fs
+    .readdirSync(path.join(process.cwd(), 'public', 'locales', locale))
+    .filter(name => name.endsWith('.json'))
+    .map(name => path.basename(name, '.json'));
+
+  const i18n = createInstance();
+  i18n.init({
+    lng: locale,
+    fallbackLng: false,
+    ns: namespaces,
+    defaultNS: defaultNamespace,
+    resources: {
+      [locale]: Object.fromEntries(
+        namespaces.map(name => [name, bundleFor(locale, name) as object]),
+      ),
+    },
+    initAsync: false,
+    interpolation: { escapeValue: false },
+    parseMissingKeyHandler: key => {
+      throw new Error(`missing ${locale} locale key: ${key}`);
+    },
+  });
+  return i18n.getFixedT(locale, defaultNamespace);
+};
 
 export const lookup = (bundle: unknown, key: string): unknown =>
   key

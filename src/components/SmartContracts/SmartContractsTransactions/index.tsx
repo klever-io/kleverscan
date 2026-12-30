@@ -14,7 +14,7 @@ import { fromUnixTime } from 'date-fns';
 import api from '@/services/api';
 import Table, { ITable } from '@/components/Table';
 import { smartContractInvokesTransactionsTableHeaders } from '@/utils/contracts';
-import { useTranslation } from 'next-i18next';
+import { TFunction, useTranslation } from 'next-i18next';
 import { InvokesList } from '@/types/smart-contract';
 import Link from 'next/link';
 import Copy from '@/components/Copy';
@@ -22,7 +22,10 @@ import { capitalizeString } from '@/utils/convertString';
 import { formatAmount } from '@/utils/formatFunctions';
 import { KLV_PRECISION } from '@/utils/globalVariables';
 
-const invokesListRowSections = (invokes: InvokesList): IRowSection[] => {
+const invokesListRowSections = (
+  invokes: InvokesList,
+  t: TFunction,
+): IRowSection[] => {
   const {
     hash,
     blockNumber,
@@ -59,7 +62,7 @@ const invokesListRowSections = (invokes: InvokesList): IRowSection[] => {
       // age
       element: props => (
         <DoubleRow>
-          <span>{getAge(fromUnixTime(timestamp), undefined)}</span>
+          <span>{getAge(fromUnixTime(timestamp), t)}</span>
         </DoubleRow>
       ),
       span: 1,
@@ -140,6 +143,7 @@ const SmartContractsTransactions: React.FC<SmartContractsTransactionsProps> = ({
   contractAddress,
 }) => {
   const router = useRouter();
+  const { t } = useTranslation('common');
 
   const requestInvokesList = async (page: number, limit: number) => {
     try {
@@ -168,7 +172,7 @@ const SmartContractsTransactions: React.FC<SmartContractsTransactionsProps> = ({
   const tableProps: ITable = {
     type: 'smartContractsInvokes',
     header: smartContractInvokesTransactionsTableHeaders,
-    rowSections: invokesListRowSections,
+    rowSections: (invokes: InvokesList) => invokesListRowSections(invokes, t),
     request: (page, limit) => requestInvokesList(page, limit),
     dataName: 'invokes',
   };

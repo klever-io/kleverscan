@@ -16,7 +16,11 @@ import { IPaginatedResponse, IRowSection, ITransaction } from '@/types';
 import { Contract, ContractsName, ITransferContract } from '@/types/contracts';
 import { contractTypes, getLabelForTableField } from '@/utils/contracts';
 import { capitalizeString } from '@/utils/convertString';
-import { formatAmount, formatDate } from '@/utils/formatFunctions';
+import {
+  formatAmount,
+  formatDate,
+  formatElapsed,
+} from '@/utils/formatFunctions';
 import { KLV_PRECISION } from '@/utils/globalVariables';
 import { parseAddress } from '@/utils/parseValues';
 import {
@@ -26,7 +30,7 @@ import {
   TransactionContainer,
 } from '@/views/home';
 import ExplorerLink from '@/components/ExplorerLink';
-import { useTranslation } from 'next-i18next';
+import { TFunction, useTranslation } from 'next-i18next';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import React, { useCallback, useState } from 'react';
@@ -165,6 +169,7 @@ export const homeTransactionsRowSections = (
 
 export const homeTransactionsTabletRowSections = (
   props: ITransaction,
+  t: TFunction,
 ): IRowSection[] => {
   const {
     hash,
@@ -197,9 +202,7 @@ export const homeTransactionsTabletRowSections = (
         <DoubleRow {...props} key={hash}>
           <CenteredRow>
             <TimestampInfo>
-              {formatDate(timestamp || Date.now(), {
-                showElapsedTime: true,
-              })}
+              {`${formatElapsed(timestamp || Date.now(), t)} (${formatDate(timestamp || Date.now())})`}
             </TimestampInfo>
             <Status status={status?.toLowerCase()}>
               {capitalizeString(status)}
@@ -282,6 +285,7 @@ export const homeTransactionsTabletRowSections = (
 
 const HomeTransactions: React.FC<PropsWithChildren> = () => {
   const { t } = useTranslation('transactions');
+  const { t: commonT } = useTranslation('common');
   const {
     transactions: homeTransactions,
     loadingTransactions: loadingTransactions,
@@ -315,7 +319,8 @@ const HomeTransactions: React.FC<PropsWithChildren> = () => {
       ? homeTransactionTabletTableHeaders
       : homeTransactionTableHeaders,
     rowSections: isTablet
-      ? homeTransactionsTabletRowSections
+      ? (transaction: ITransaction) =>
+          homeTransactionsTabletRowSections(transaction, commonT)
       : homeTransactionsRowSections,
     dataName: 'transactions',
     request: (page, limit) => homeTransactionsCall(page, limit),

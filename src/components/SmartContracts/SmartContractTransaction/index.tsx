@@ -22,6 +22,7 @@ import { fromUnixTime } from 'date-fns';
 import React from 'react';
 import { ExpandCenteredRow, DivDataJson } from '@/views/transactions/detail';
 import { getRawTxTheme } from '@/pages/transaction/[hash]';
+import { useTranslation } from 'next-i18next';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 
@@ -44,6 +45,7 @@ const SCTransactionDetails: React.FC<SCTransactionDetailsProps> = ({
     data = [],
   } = transactionData || {};
   const { isMobile } = useMobile();
+  const { t } = useTranslation('common');
   const ReactJson = dynamic(
     () => import('@microlink/react-json-view').then(mod => mod.default),
     { ssr: false },
@@ -102,8 +104,7 @@ const SCTransactionDetails: React.FC<SCTransactionDetailsProps> = ({
           <CenteredRow>
             {timestamp && (
               <span>
-                {getAge(fromUnixTime(timestamp), undefined)}(
-                {formatDate(timestamp)})
+                {getAge(fromUnixTime(timestamp), t)}({formatDate(timestamp)})
               </span>
             )}
           </CenteredRow>

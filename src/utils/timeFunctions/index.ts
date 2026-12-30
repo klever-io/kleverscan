@@ -11,12 +11,6 @@ export const toMilliseconds = (timestamp: number): number =>
   timestamp < MILLISECOND_FLOOR ? timestamp * 1000 : timestamp;
 
 /**
- * Receives a Date instance and calculate how many time has passed between now and this Date. Will return a string indicating how many time passed. Second arg is for translation option (optional).
- * @param date
- * @param t
- * @returns string
- */
-/**
  * A chain timestamp scaled until the year looks sane, in milliseconds.
  *
  * Both formatters below need this because timestamps arrive in seconds or in
@@ -40,7 +34,13 @@ export const normalizeTimestamp = (timestamp: number): number => {
   return value;
 };
 
-export const getAge = (dateInput: Date, t?: TFunction): string => {
+/**
+ * Receives a Date instance and calculate how many time has passed between now and this Date. Will return a string indicating how many time passed, in the locale of the given translator, which must be bound to `common`.
+ * @param date
+ * @param t
+ * @returns string
+ */
+export const getAge = (dateInput: Date, t: TFunction): string => {
   // The formatters' normalisation: the unguarded copy that sat here hung the
   // render on a zero and fell through to NaN on an out-of-range date.
   const date = new Date(normalizeTimestamp(dateInput?.getTime?.() ?? NaN));
@@ -56,18 +56,18 @@ export const getAge = (dateInput: Date, t?: TFunction): string => {
 
   if (sec <= 59) {
     val = sec;
-    suffix = t ? t('Date.Time.sec') : 'sec';
+    suffix = t('Date.Time.sec', { count: sec });
   } else if (sec > 59 && min <= 59) {
     val = min;
-    suffix = t ? t('Date.Time.min') : 'min';
+    suffix = t('Date.Time.min', { count: min });
   } else if (min > 59 && hour <= 23) {
     val = hour;
-    suffix = t ? t('Date.Time.hour') : 'hour';
+    suffix = t('Date.Time.hour', { count: hour });
   } else if (hour >= 24) {
     val = day;
-    suffix = t ? t('Date.Time.day') : 'day';
+    suffix = t('Date.Time.day', { count: day });
   }
-  return `${val} ${suffix}${val > 1 ? 's' : ''}`;
+  return `${val} ${suffix}`;
 };
 
 /**

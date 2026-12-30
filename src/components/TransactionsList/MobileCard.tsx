@@ -15,7 +15,11 @@ import {
   filteredSections,
   getLabelForTableField,
 } from '@/utils/contracts';
-import { formatAmount, formatDate } from '@/utils/formatFunctions';
+import {
+  formatAmount,
+  formatDate,
+  formatElapsed,
+} from '@/utils/formatFunctions';
 import { KLV_PRECISION } from '@/utils/globalVariables';
 import { parseAddress } from '@/utils/parseValues';
 import { useTranslation } from 'next-i18next';
@@ -62,7 +66,7 @@ const TransactionsMobileCard: React.FC<ITransactionsMobileCardProps> = ({
   index,
 }) => {
   const { t } = useTranslation(['transactions']);
-  // A separately bound t: getAge/formatDate ask for bare `Date.*` keys, which
+  // A separately bound t: getAge/formatElapsed ask for bare `Date.*` keys, which
   // resolve against the FIRST bound namespace only, so handing them the
   // transactions-bound t rendered raw keys (the #708 ledger fix, done right).
   const { t: commonT } = useTranslation('common');
@@ -150,15 +154,7 @@ const TransactionsMobileCard: React.FC<ITransactionsMobileCardProps> = ({
         </HeaderBadges>
         <HeaderMeta>
           <CardTime title={formatDate(timestamp || Date.now())}>
-            {/* The same expression the desktop column uses, rather than a
-              hand-built one: formatDate's elapsed form is
-              "<n> <unit> ago (<date> UTC)" and both halves come from it. */}
-            {
-              formatDate(timestamp || Date.now(), {
-                showElapsedTime: true,
-                t: commonT,
-              }).split(' (')[0]
-            }
+            {formatElapsed(timestamp || Date.now(), commonT)}
             <TimeExact>{` (${formatDate(timestamp || Date.now())})`}</TimeExact>
           </CardTime>
           <RowActions>

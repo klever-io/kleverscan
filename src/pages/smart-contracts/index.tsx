@@ -42,7 +42,7 @@ const SmartContracts: React.FC<PropsWithChildren> = () => {
     type: 'smartContracts',
     header,
     rowSections: (contract: SmartContractsList | string) =>
-      contractRowSections(contract, { deferred }),
+      contractRowSections(contract, { deferred, t }),
     dataName: 'sc',
     request: (page, limit) =>
       smartContractsTableRequest(page, limit, router.query),

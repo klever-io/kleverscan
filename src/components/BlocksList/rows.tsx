@@ -9,7 +9,7 @@ import { CustomFieldWrapper } from '@/components/Table/styles';
 import Tooltip from '@/components/Tooltip';
 import { IBlock } from '@/types/blocks';
 import { IRowSection } from '@/types/index';
-import { formatDate, formatDateWithSeconds } from '@/utils/formatFunctions';
+import { formatDateWithSeconds, formatElapsed } from '@/utils/formatFunctions';
 import { bandwidthFeeReward } from '@/utils/fees';
 import { parseAddress } from '@/utils/parseValues';
 import { TFunction } from 'next-i18next';
@@ -28,18 +28,15 @@ export const COLUMN_LAYOUT: IRowSection[] = BLOCK_COLUMNS.map(column => ({
 }));
 
 /**
- * `epochLabel` arrives translated from the page. The translator this builder
- * does receive is optional and bound to `common` (that is what `formatDate`
- * needs it for), so resolving the `blocks` key here would ask that bundle for
- * a key it does not carry. The builder is no component and also runs for the
- * Table's header-string probe, where there is no i18n context at all — and
- * hardcoding the label showed "Epoch" on desktop beside "Época" on the pt-BR
- * mobile card.
+ * `epochLabel` arrives translated from the page: hardcoding it showed "Epoch"
+ * on desktop beside "Época" on the pt-BR mobile card. `t` is bound to
+ * `common`, which is where `formatElapsed` looks its keys up. The Table's
+ * header-string probe goes through the same callback and gets both.
  */
 export const blockRowSections = (
   block: IBlock | string,
-  epochLabel = 'Epoch',
-  t?: TFunction,
+  epochLabel: string,
+  t: TFunction,
 ): IRowSection[] => {
   // The header-string probe above. Handled explicitly so a future dereference
   // of the argument cannot take the page down while rendering its own header.
@@ -60,14 +57,12 @@ export const blockRowSections = (
   } = block;
 
   // Computed per row, not inside the tooltip: the body mounts on hover, and a
-  // fresh formatDate there makes the visible elapsed time jump on pointer entry.
+  // fresh formatElapsed there makes the visible elapsed time jump on pointer entry.
   // The epoch rides along on the focusable age tooltip: the block cell's own
   // tooltip is hover-only, so without this a keyboard user on desktop had no
   // way to reach the epoch at all.
   const fullDate = `${formatDateWithSeconds(timestamp)} · ${epochLabel} ${epoch}`;
-  const elapsed = formatDate(timestamp, { showElapsedTime: true, t }).split(
-    ' (',
-  )[0];
+  const elapsed = formatElapsed(timestamp, t);
 
   // The key set pinned, not erased: a column added or renamed without a cell
   // is a compile error here, where an unchecked index made it a whole-page

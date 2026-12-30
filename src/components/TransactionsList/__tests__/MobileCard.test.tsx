@@ -87,9 +87,14 @@ jest.mock('next-i18next', () => {
   return {
     useTranslation: (ns: string | string[] = 'transactions') => {
       const first = Array.isArray(ns) ? ns[0] : ns;
-      const translate = (key: string): string => {
+      const translate = (key: string, options?: { count?: number }): string => {
         const [space, path] = key.includes(':') ? key.split(':') : [first, key];
-        const value = resolve(bundles[space], path);
+        const value =
+          resolve(bundles[space], path) ??
+          resolve(
+            bundles[space],
+            `${path}_${options?.count === 1 ? 'one' : 'other'}`,
+          );
         if (typeof value === 'string') return value;
         throw new Error(`missing ${space} locale key: ${key}`);
       };

@@ -11,30 +11,9 @@ import { ThemeProvider } from 'styled-components';
  *  rather than rendering "Cards.UpdatedAgo" on the page: this repo's dev server
  *  does not reload locale files, so that mistake survives a local check. */
 jest.mock('next-i18next', () => {
-  const bundle = jest.requireActual(
-    '../../../../public/locales/en/common.json',
-  );
-
-  const translate = (
-    key: string,
-    options?: { defaultValue?: string; age?: string },
-  ): string => {
-    const path = key.includes(':') ? key.split(':')[1] : key;
-    const value = path
-      .split('.')
-      .reduce<unknown>(
-        (node, part) =>
-          node && typeof node === 'object'
-            ? (node as Record<string, unknown>)[part]
-            : undefined,
-        bundle,
-      );
-    const template = typeof value === 'string' ? value : options?.defaultValue;
-    if (!template) throw new Error(`missing common locale key: ${key}`);
-    return template.replace('{{age}}', options?.age ?? '');
-  };
-
-  return { useTranslation: () => ({ t: translate }) };
+  const { translatorFor } = jest.requireActual('@/utils/localeKeys');
+  const t = translatorFor('en', 'common');
+  return { useTranslation: () => ({ t }) };
 });
 
 jest.mock('react-dom', () => {
@@ -128,7 +107,7 @@ describe('UpdatedAgo', () => {
     });
 
     expect(screen.getByTestId('blocks-updated-ago').textContent).toBe(
-      // getAge only pluralises above one, so zero is "0 sec".
+      // The English bundle carries a zero form, so zero is "0 sec".
       'Updated 0 sec ago',
     );
   });

@@ -60,7 +60,10 @@ jest.mock('react-dom', () => {
 });
 
 import { CONTRACT_COLUMNS } from '../columns';
+import { translatorFor } from '@/utils/localeKeys';
 import { COLUMN_LAYOUT, contractRowSections } from '../rows';
+
+const context = { deferred: false, t: translatorFor('en', 'common') };
 
 const contract = (
   overrides: Partial<SmartContractsList> = {},
@@ -77,7 +80,7 @@ const contract = (
 
 describe('contractRowSections', () => {
   it('builds one section per column, in order', () => {
-    const sections = contractRowSections(contract());
+    const sections = contractRowSections(contract(), context);
     expect(sections).toHaveLength(CONTRACT_COLUMNS.length);
     sections.forEach((section, index) => {
       expect(section.span).toBe(CONTRACT_COLUMNS[index].span ?? 1);
@@ -86,7 +89,7 @@ describe('contractRowSections', () => {
   });
 
   it('gives every section an element', () => {
-    contractRowSections(contract()).forEach(section => {
+    contractRowSections(contract(), context).forEach(section => {
       expect(typeof section.element).toBe('function');
     });
   });
@@ -96,7 +99,7 @@ describe('contractRowSections', () => {
   // its argument crashes the page while rendering its own header, which is how
   // the Pools tab went down once.
   it('answers the header-string probe with the layout only', () => {
-    expect(contractRowSections('Contract')).toBe(COLUMN_LAYOUT);
+    expect(contractRowSections('Contract', context)).toBe(COLUMN_LAYOUT);
   });
 
   it.each([
@@ -107,14 +110,14 @@ describe('contractRowSections', () => {
     ['a number', 7],
   ])('survives %s without throwing', (_label, value) => {
     expect(() =>
-      contractRowSections(value as unknown as SmartContractsList),
+      contractRowSections(value as unknown as SmartContractsList, context),
     ).not.toThrow();
   });
 
   it('keeps the probe layout aligned with the real one', () => {
     // The two are built from the same source, so a column added without a cell
     // is a compile error rather than a header sitting above the wrong values.
-    const real = contractRowSections(contract());
+    const real = contractRowSections(contract(), context);
     expect(COLUMN_LAYOUT.map(s => [s.span, s.width])).toEqual(
       real.map(s => [s.span, s.width]),
     );
@@ -127,6 +130,7 @@ describe('contractRowSections', () => {
     expect(() =>
       contractRowSections(
         contract({ upgrades: upgrades as SmartContractsList['upgrades'] }),
+        context,
       ),
     ).not.toThrow();
   });
@@ -139,6 +143,7 @@ describe('contractRowSections', () => {
   const renderUpgradesCell = (upgrades: unknown) => {
     const sections = contractRowSections(
       contract({ upgrades: upgrades as SmartContractsList['upgrades'] }),
+      context,
     );
     const index = CONTRACT_COLUMNS.findIndex(
       column => column.key === 'upgrades',
@@ -171,7 +176,7 @@ describe('contractRowSections', () => {
   it('builds a row for a contract with no name', () => {
     // Roughly nine in ten contracts arrive unnamed at larger page sizes.
     expect(() =>
-      contractRowSections(contract({ name: undefined })),
+      contractRowSections(contract({ name: undefined }), context),
     ).not.toThrow();
   });
 
@@ -181,11 +186,8 @@ describe('contractRowSections', () => {
         contract({
           totalTransactions: undefined as unknown as number,
         }),
+        context,
       ),
     ).not.toThrow();
-  });
-
-  it('defaults the deferred flag, so a caller that forgets it still builds', () => {
-    expect(() => contractRowSections(contract())).not.toThrow();
   });
 });

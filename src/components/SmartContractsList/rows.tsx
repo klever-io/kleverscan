@@ -9,8 +9,9 @@ import Tooltip from '@/components/Tooltip';
 import { Mono } from '@/styles/common';
 import { IRowSection } from '@/types/index';
 import { SmartContractsList } from '@/types/smart-contract';
-import { formatDate, formatDateWithSeconds } from '@/utils/formatFunctions';
+import { formatDateWithSeconds, formatElapsed } from '@/utils/formatFunctions';
 import { parseAddress } from '@/utils/parseValues';
+import { TFunction } from 'next-i18next';
 import Link from 'next/link';
 import React from 'react';
 import { ContractCell, DeployerCell } from './cells';
@@ -34,11 +35,12 @@ export interface IContractRowContext {
   /** False while the table's own request is still in flight, so the per-row
    *  name and deployer-count lookups stay off that path. */
   deferred: boolean;
+  t: TFunction;
 }
 
 export const contractRowSections = (
   contract: SmartContractsList | string,
-  { deferred, scopedTo }: IContractRowContext = { deferred: false },
+  { deferred, scopedTo, t }: IContractRowContext,
 ): IRowSection[] => {
   // The header-string probe above. Handled explicitly so a future dereference
   // of the argument cannot take the page down while rendering its own header.
@@ -55,10 +57,8 @@ export const contractRowSections = (
   } = contract;
 
   // Computed per row, not inside the tooltip: the body mounts on hover, and a
-  // fresh formatDate there makes the visible elapsed time jump on pointer entry.
-  const elapsed = formatDate(timestamp, { showElapsedTime: true }).split(
-    ' (',
-  )[0];
+  // fresh formatElapsed there makes the visible elapsed time jump on pointer entry.
+  const elapsed = formatElapsed(timestamp, t);
 
   // Defensive despite the type: this is the API boundary, `upgrades` is the
   // field three declarations here got wrong until now, and a row that throws

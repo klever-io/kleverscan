@@ -1,0 +1,20 @@
+{
+  "data": {
+    "parameters": {
+      "FeePerDataByte": {
+        "value": "1000000"
+      },
+      "KAppFeeCreateValidator": {
+        "value": "500000000"
+      },
+      "MaxEpochsUnclaimed": {
+        "value": "5"
+      },
+      "BlockRewards": {
+        "value": "2000000"
+      }
+    }
+  },
+  "error": "",
+  "code": "successful"
+}

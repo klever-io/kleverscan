@@ -21,6 +21,7 @@ import {
   ViewMoreButton,
 } from './styles';
 import { mapTransactionError } from '@/utils/transactionError';
+import { toastIfMultisigPending } from '@/utils/multisign/toast';
 import { getPrecision } from '@/utils/precisionFunctions';
 
 interface IFungibleITO {
@@ -118,7 +119,13 @@ const FungibleITO: React.FC<PropsWithChildren<IFungibleITO>> = ({
       return;
     }
 
-    if (!packInfo?.precision) {
+    // 0 is a valid precision: only a missing or broken one stops the purchase.
+    const currencyPrecision = packInfo?.precision;
+    if (
+      currencyPrecision === undefined ||
+      !Number.isInteger(currencyPrecision) ||
+      currencyPrecision < 0
+    ) {
       toast.error('Error calculating pack price, please reload page.');
       return;
     }
@@ -130,7 +137,7 @@ const FungibleITO: React.FC<PropsWithChildren<IFungibleITO>> = ({
       amount: amount * 10 ** ITO.precision,
       currencyAmount:
         calculateCost(packInfoIndex, packInfo.packs.length) *
-        10 ** packInfo.precision,
+        10 ** currencyPrecision,
     };
 
     const parsedPayload = {
@@ -157,6 +164,7 @@ const FungibleITO: React.FC<PropsWithChildren<IFungibleITO>> = ({
       if (setTxHash && txHashes?.[0]) setTxHash(txHashes[0]);
       toast.success(t('itos:successBroadcastTxToast'));
     } catch (e: any) {
+      if (toastIfMultisigPending(e)) return;
       console.warn(`%c ${e}`, 'color: red');
       toast.error(mapTransactionError(e));
     } finally {

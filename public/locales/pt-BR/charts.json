@@ -1,5 +1,36 @@
 {
-  "toalKlvBurnedMinted": "Total KLV Queimado vs Mintado",
-  "blocksRewardsVsTransactions": "Recompensas de Blocos vs Recompensas de Transações",
-  "klvRewardsPoolVsKFIRewardsPool": "Reserva de Recompensas KLV vs Reserva de Recompensas KFI"
+  "Period": {
+    "Label": "Período",
+    "Days": "{{days}}D",
+    "DaysAria": "Últimos {{days}} dias"
+  },
+  "Summary": {
+    "Aria": "Estatísticas dos gráficos",
+    "Transactions": "Transações ({{period}})",
+    "Minted": "KLV mintado ({{period}})",
+    "Burned": "KLV queimado ({{period}})",
+    "Net": "Emissão líquida ({{period}})",
+    "PerDay": "{{average}} por dia",
+    "ShareOfMinted": "{{share}} do mintado",
+    "NetSub": "Mintado menos queimado"
+  },
+  "Charts": {
+    "DailyTransactions": "Transações diárias",
+    "MintedVsBurned": "KLV mintado vs queimado",
+    "BlockVsTransactionRewards": "Recompensas de blocos vs recompensas de transações",
+    "RewardPools": "Reserva de recompensas KLV vs reserva de recompensas KFI"
+  },
+  "Series": {
+    "Transactions": "Transações",
+    "Minted": "Mintado",
+    "Burned": "Queimado",
+    "BlockRewards": "Recompensas de blocos",
+    "TransactionRewards": "Recompensas de transações",
+    "KlvPool": "Reserva KLV (recompensas de staking)",
+    "KfiPool": "Reserva KFI (taxas de kApps)"
+  },
+  "Range": "{{from}} a {{to}} · dias UTC",
+  "Error": "Não foi possível carregar este gráfico.",
+  "Retry": "Tentar novamente",
+  "Empty": "Sem dados para este período."
 }

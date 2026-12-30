@@ -52,7 +52,7 @@ jest.mock('@/services/api', () => ({
 
 const mockedPost = api.post as jest.Mock;
 
-const DOWNLOAD = 'Download JSON instead of using multisign service';
+const DOWNLOAD = 'Download JSON instead of using the multisign service';
 const SIGN = 'Sign the transaction now';
 
 const renderToggles = (download = false, sign = false) => {

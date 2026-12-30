@@ -1,0 +1,13 @@
+{
+  "data": {
+    "parameters": {
+      "FeePerDataByte": { "value": "1000" },
+      "KAppFeeTransfer": { "value": "500000" },
+      "KAppFeeFreeze": { "value": "400000" },
+      "KAppFeeSetAccountName": { "value": "300000" }
+    }
+  },
+  "pagination": null,
+  "error": "",
+  "code": "successful"
+}

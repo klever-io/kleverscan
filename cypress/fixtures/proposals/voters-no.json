@@ -1,0 +1,31 @@
+{
+  "data": {
+    "proposal": {
+      "totalStakedString": "10000000000",
+      "voters": [
+        {
+          "address": "klv1voternooneqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+          "type": 1,
+          "amount": "2500000000",
+          "timestamp": 1700000000000
+        },
+        {
+          "address": "klv1voternotwoqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+          "type": 1,
+          "amount": "1000000000",
+          "timestamp": 1700003600000
+        }
+      ],
+      "votersPage": {
+        "self": 1,
+        "next": 1,
+        "previous": 1,
+        "perPage": 10,
+        "totalPages": 1,
+        "totalRecords": 2
+      }
+    }
+  },
+  "error": "",
+  "code": "successful"
+}

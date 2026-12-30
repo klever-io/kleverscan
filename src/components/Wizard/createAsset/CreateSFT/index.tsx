@@ -268,7 +268,7 @@ export const WizCreateSFT: React.FC<PropsWithChildren<any>> = ({
   const onSubmit = async (data: any) => {
     data.type = 2;
     const rowData = parseCreateAsset(data);
-    await handleContractSubmit(rowData, '', 'CreateAssetContract', 1);
+    await handleContractSubmit(rowData, '', 'CreateAssetContract');
     window.scrollTo(0, 0);
   };
 

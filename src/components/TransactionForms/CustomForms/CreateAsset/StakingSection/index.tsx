@@ -12,6 +12,7 @@ import {
 } from '../../../FormInput/styles';
 import { percentageProps } from '../../utils';
 import { assetsTooltip as tooltip } from '../../utils/tooltips';
+import { showsApr } from '../hiddenFields';
 
 interface IStakingSectionProps {
   assetTrigger?: boolean;
@@ -49,7 +50,7 @@ export const StakingSection: React.FC<
           toggleOptions={['APR', 'FPR']}
         />
       )}
-      {!isFPR && !isFPRProp && (
+      {showsApr(isFPR, isFPRProp) && (
         <FormInput
           name="staking.apr"
           title="APR"

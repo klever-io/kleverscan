@@ -17,6 +17,7 @@ import {
   parseURIs,
 } from '../utils';
 import { BasicInfoSection } from './BasicInfoSection';
+import { assetKind, dropHiddenFields, showsStaking } from './hiddenFields';
 import { PropertiesSection } from './PropertiesSection';
 import { RolesSection } from './RolesSection';
 import { RoyaltiesSection } from './RoyaltiesSection';
@@ -71,14 +72,15 @@ export const CreateAsset: React.FC<PropsWithChildren<IContractProps>> = ({
       : []),
   ];
 
-  const isFungible = type === 0;
-  const isNFT = type === 1;
-  const isSFT = type === 2;
+  const { isFungible, isNFT, isSFT } = assetKind(type);
 
   const precision = watch('precision');
 
   const onSubmit = async (data: ICreateAsset) => {
-    const dataCopy = parseCreateAsset(data);
+    // parseCreateAsset serves the wizards too, so the drop stays in this form.
+    const shown = JSON.parse(JSON.stringify(data));
+    dropHiddenFields(shown);
+    const dataCopy = parseCreateAsset(shown);
     await handleFormSubmit(dataCopy);
   };
 
@@ -99,7 +101,7 @@ export const CreateAsset: React.FC<PropsWithChildren<IContractProps>> = ({
       <BasicInfoSection {...sectionProps} />
       <URIsSection />
       <RoyaltiesSection {...sectionProps} />
-      {isFungible && <StakingSection />}
+      {showsStaking(sectionProps) && <StakingSection />}
       <RolesSection />
       <PropertiesSection {...sectionProps} />
     </FormBody>

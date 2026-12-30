@@ -104,7 +104,28 @@ export const MULTISIGN_STALE_NONCE_ERROR =
 export const MULTISIGN_STALE_NONCE_PENDING_ERROR =
   'The account already used this transaction nonce, so it can no longer be broadcast. You can delete this pending transaction and create it again with the current nonce.';
 
+export const MULTISIGN_PENDING_MESSAGE =
+  'Transaction sent to the Multisign service, where it waits for the other signers.';
+
+export const MULTISIGN_PENDING_JSON_MESSAGE =
+  'Your wallet sent the transaction to the Multisign service instead of returning a signed JSON. You can find it in the Multisign list.';
+
+export const MULTISIGN_PENDING_PAYMENT_MESSAGE =
+  'This request was not submitted. Your wallet sent its payment to the Multisign service, where it waits for the other signers. Delete that pending transaction, or the payment may go through without the request, and try again with an account that can sign alone.';
+
 const NONCE_TOO_LOW = /transaction nonce is lower than account nonce/i;
+
+const ALREADY_SIGNED = /address has already signed this transaction/i;
+
+const MULTISIG_PENDING = /(?:^|:\s*)MULTISIG_PENDING$/;
+
+export const isMultisigPendingError = (error: unknown): boolean => {
+  const message = error instanceof Error ? error.message : error;
+  return typeof message === 'string' && MULTISIG_PENDING.test(message.trim());
+};
+
+export const isAlreadySignedError = (error: unknown): boolean =>
+  typeof error === 'string' && ALREADY_SIGNED.test(error);
 
 export const multisignPostErrorMessage = (
   error: unknown,

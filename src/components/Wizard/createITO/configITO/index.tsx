@@ -11,8 +11,13 @@ import {
   parseUndefinedValues,
   parseWhitelistInfo,
 } from '@/components/TransactionForms/CustomForms/utils';
+import {
+  broadcastOnce,
+  MAY_HAVE_BEEN_SENT,
+} from '@/contexts/contract/broadcastError';
 import { useExtension } from '@/contexts/extension';
 import { mapTransactionError } from '@/utils/transactionError';
+import { toastIfMultisigPending } from '@/utils/multisign/toast';
 import { gtagEvent } from '@/utils/gtag';
 import { parseAddress } from '@/utils/parseValues';
 import { Transaction } from '@klever/connect';
@@ -230,22 +235,22 @@ export const WizCreateITO: React.FC<PropsWithChildren<any>> = ({
     }
 
     const contractType = 'ConfigITOContract';
-    parseDates(data);
-    parseUndefinedValues(data);
-    parseWhitelistInfo(data);
-    parsePackInfo(data);
-    const payload = JSON.parse(JSON.stringify(parseKda(data, contractType)));
-    await precisionParse(payload, contractType);
-    const parseTransaction = {
-      ...payload,
-    };
     try {
+      parseDates(data);
+      parseUndefinedValues(data);
+      parseWhitelistInfo(data);
+      parsePackInfo(data);
+      const payload = JSON.parse(JSON.stringify(parseKda(data, contractType)));
+      await precisionParse(payload, contractType);
+      const parseTransaction = {
+        ...payload,
+      };
       if (!wallet) {
         toast.error('Wallet not connected. Please connect your wallet.');
         return;
       }
 
-      const { result: unsignedTx } = await buildTransaction([
+      const { result: unsignedTx, txHash } = await buildTransaction([
         {
           type: getType(contractType),
           payload: parseTransaction,
@@ -254,7 +259,14 @@ export const WizCreateITO: React.FC<PropsWithChildren<any>> = ({
       const signedTx = await wallet.signTransaction(
         Transaction.fromTransaction(unsignedTx as any),
       );
-      const txHashes = await wallet.broadcastTransactions([signedTx]);
+      const txHashes = await broadcastOnce(
+        () => wallet.broadcastTransactions([signedTx]),
+        txHash,
+      );
+      if (!txHashes) {
+        toast.error(MAY_HAVE_BEEN_SENT);
+        return;
+      }
       setTxHash(txHashes[0]);
       window.scrollTo(0, 0);
       toast.success('Transaction broadcast successfully');
@@ -267,6 +279,7 @@ export const WizCreateITO: React.FC<PropsWithChildren<any>> = ({
         transaction_type: 'ConfigITOContract',
       });
     } catch (error: any) {
+      if (toastIfMultisigPending(error)) return;
       console.error(error);
       toast.error(mapTransactionError(error));
     }

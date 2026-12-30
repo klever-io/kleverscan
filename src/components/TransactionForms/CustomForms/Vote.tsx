@@ -11,7 +11,7 @@ import { useFormContext } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
 import { IContractProps } from '.';
 import FormInput from '../FormInput';
-import { FormBody, FormSection, SpanMessage } from '../styles';
+import { FormBody, FormSection } from '../styles';
 
 type FormData = {
   proposalId: number;
@@ -97,7 +97,6 @@ const Vote: React.FC<PropsWithChildren<IContractProps>> = ({
           defaultValue={ProposalID}
           required
         />
-        <br />
       </FormSection>
       <FormSection>
         <FormInput
@@ -106,6 +105,13 @@ const Vote: React.FC<PropsWithChildren<IContractProps>> = ({
           type="number"
           tooltip="Vote weight depends on the amount of KFI held, the KFI is not spent."
           precision={KLV_PRECISION}
+          helperText={`Your KFI amount: ${formatAmount(
+            (account?.assets['KFI']?.buckets?.reduce(
+              (acc, current) => acc + current.balance,
+              0,
+            ) || 0) /
+              10 ** KLV_PRECISION,
+          )}`}
           required
         />
         <FormInput
@@ -114,16 +120,6 @@ const Vote: React.FC<PropsWithChildren<IContractProps>> = ({
           type="checkbox"
           toggleOptions={['In Favor', 'Against']}
         />
-        <SpanMessage>
-          Your KFI amount:{' '}
-          {formatAmount(
-            (account?.assets['KFI']?.buckets?.reduce(
-              (acc, current) => acc + current.balance,
-              0,
-            ) || 0) /
-              10 ** KLV_PRECISION,
-          )}
-        </SpanMessage>
       </FormSection>
     </FormBody>
   );

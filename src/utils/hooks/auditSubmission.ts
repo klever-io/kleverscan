@@ -4,6 +4,8 @@ import { useExtension } from '@/contexts/extension';
 import { Transaction } from '@klever/connect';
 import { capitalizeError } from '@/utils/errorMessage';
 import { mapTransactionError } from '@/utils/transactionError';
+import { MULTISIGN_PENDING_PAYMENT_MESSAGE } from '@/utils/multisign';
+import { toastIfMultisigPaymentPending } from '@/utils/multisign/toast';
 import { KLV_PRECISION } from '@/utils/globalVariables';
 import React, { useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
@@ -99,6 +101,11 @@ export function useAuditSubmission({
         Transaction.fromTransaction(unsignedTx),
       );
     } catch (err) {
+      if (toastIfMultisigPaymentPending(err)) {
+        setSubmitError(MULTISIGN_PENDING_PAYMENT_MESSAGE);
+        setSubmitting(false);
+        return;
+      }
       toast.error(
         mapTransactionError(
           err,

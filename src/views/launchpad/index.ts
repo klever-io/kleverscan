@@ -4,27 +4,6 @@ interface IAsset {
   selected?: boolean;
 }
 
-export const MainContainer = styled.div`
-  display: flex;
-  align-items: flex-start;
-  flex-direction: row;
-`;
-
-export const ITOContainer = styled.div`
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  user-select: none;
-  gap: 80px;
-
-  padding-top: 40px;
-
-  @media screen and (min-width: ${({ theme }) => theme.breakpoints.tablet}) {
-    padding-top: 80px;
-    gap: 160px;
-  }
-`;
-
 export const TableHeader = styled.div`
   display: flex;
   align-items: center;

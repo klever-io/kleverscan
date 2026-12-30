@@ -1,8 +1,7 @@
-import { PropsWithChildren, useEffect, useRef } from 'react';
+import { PropsWithChildren } from 'react';
+import FeeValue, { useFeesPending } from '@/components/Contract/FeeValue';
 import Tooltip from '@/components/Tooltip';
-import { useContract } from '@/contexts/contract';
 import { useMulticontract } from '@/contexts/contract/multicontract';
-import { useExtension } from '@/contexts/extension';
 import { FlexSpan } from '@/styles/common';
 import {
   ButtonContainer,
@@ -10,48 +9,24 @@ import {
   HiddenSubmitButton,
   SubmitContainer,
 } from '../styles';
+import { useSubmitTransaction } from './useSubmitTransaction';
 
-const SubmitButton: React.FC<PropsWithChildren> = () => {
-  const { txLoading, submitForms } = useContract();
-  const { isMultiContract, processFeesMsgs, kdaFeePoolIsFetching } =
-    useMulticontract();
+interface ISubmitButton {
+  hidden?: boolean;
+}
 
-  const {
-    extensionInstalled,
-    connectExtension,
-    walletAddress,
-    extensionLoading,
-  } = useExtension();
+const SubmitButton: React.FC<PropsWithChildren<ISubmitButton>> = ({
+  hidden = false,
+}) => {
+  const { isMultiContract, processFeesMsgs } = useMulticontract();
+
+  const { handleSubmit, txLoading } = useSubmitTransaction();
 
   const { totalFeesMsg, totalKappFeesMsg, totalBandwidthFeesMsg } =
     processFeesMsgs();
+  const feesPending = useFeesPending();
 
-  // The click handler's submitForms still sees the address from before
-  // connect() resolves. Hold the submit until a later render has the address.
-  const awaitingConnect = useRef(false);
-
-  useEffect(() => {
-    if (!awaitingConnect.current || extensionLoading) return;
-    awaitingConnect.current = false;
-    if (walletAddress !== '') {
-      submitForms();
-    }
-  }, [extensionLoading, walletAddress, submitForms]);
-
-  const handleSubmit = async (e: any) => {
-    e.preventDefault();
-    if (extensionInstalled && walletAddress === '') {
-      awaitingConnect.current = true;
-      await connectExtension();
-      return;
-    }
-    if (extensionInstalled) {
-      await connectExtension();
-    }
-    submitForms();
-  };
-
-  return !isMultiContract ? (
+  return !isMultiContract && !hidden ? (
     <SubmitContainer>
       <ButtonContainer
         submit={!txLoading}
@@ -64,8 +39,8 @@ const SubmitButton: React.FC<PropsWithChildren> = () => {
       <FeeContainer>
         <FlexSpan>
           <span>Estimated Fees: </span>
-          {kdaFeePoolIsFetching ? (
-            'Calculating conversion...'
+          {feesPending || totalFeesMsg.includes('NaN') ? (
+            <FeeValue text={totalFeesMsg} width="12ch" />
           ) : (
             <>
               <span>{totalFeesMsg}</span>

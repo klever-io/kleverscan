@@ -6,7 +6,7 @@ import {
 import { useRouter } from 'next/router';
 import { PropsWithChildren, useEffect } from 'react';
 import { useFieldArray, useFormContext } from 'react-hook-form';
-import { HiTrash } from 'react-icons/hi';
+import RemoveButton from '../../../RemoveButton';
 import {
   InfoIcon,
   TooltipContainer,
@@ -23,7 +23,7 @@ interface IPrecisionProps {
 export const TransferPercentageSection: React.FC<
   PropsWithChildren<IPrecisionProps>
 > = ({ precision }) => {
-  const { control, trigger, getValues } = useFormContext<any>();
+  const { control, trigger, getValues, setValue } = useFormContext<any>();
   const router = useRouter();
   const { fields, append, remove } = useFieldArray({
     control,
@@ -48,10 +48,20 @@ export const TransferPercentageSection: React.FC<
       {fields.map((field, index) => (
         <FormSection key={field.id} inner>
           <SectionTitle>
-            <HiTrash
-              onClick={() =>
-                removeWrapper({ index, remove, getValues, router })
-              }
+            <RemoveButton
+              label={`Remove Transfer percentage ${index + 1}`}
+              onClick={() => {
+                // The values live under royalties, apart from the rows: left
+                // alone they stay in place and the last row goes instead.
+                const rows = getValues('royalties.transferPercentage');
+                if (Array.isArray(rows)) {
+                  setValue(
+                    'royalties.transferPercentage',
+                    rows.filter((_, row) => row !== index),
+                  );
+                }
+                removeWrapper({ index, remove, getValues, router });
+              }}
             />
             Transfer Percentage {index + 1}
           </SectionTitle>

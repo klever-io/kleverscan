@@ -1,5 +1,6 @@
 import { NextRouter } from 'next/router';
 import { setQueryAndRouter } from '..';
+import { parseContractDetails } from '../contractDetails';
 
 export const setQuery = async (
   key: string,
@@ -17,13 +18,13 @@ export const setQuery = async (
     if (!newQuery?.contractDetails) newQuery.contractDetails = '{}';
 
     newQuery.contractDetails = JSON.stringify({
-      ...JSON.parse(newQuery.contractDetails as string),
+      ...parseContractDetails(newQuery.contractDetails),
       [key]: value,
     });
   } else {
     if (!newQuery?.contractDetails) return;
 
-    const contractDetails = JSON.parse(newQuery.contractDetails as string);
+    const contractDetails = parseContractDetails(newQuery.contractDetails);
     if (!contractDetails[key]) return;
 
     delete contractDetails[key];

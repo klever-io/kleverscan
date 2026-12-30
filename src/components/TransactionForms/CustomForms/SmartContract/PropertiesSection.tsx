@@ -1,5 +1,4 @@
 import { PropsWithChildren } from 'react';
-import { useMulticontract } from '@/contexts/contract/multicontract';
 import FormInput from '../../FormInput';
 import {
   InfoIcon,
@@ -30,8 +29,6 @@ export const PropertiesSection: React.FC<PropsWithChildren<IProperties>> = ({
   propertiesString,
   setPropertiesString,
 }) => {
-  const { metadata, setMetadata } = useMulticontract();
-
   const bitsOfByte0_1 = propertiesString
     .split('')
     .reverse()
@@ -72,15 +69,6 @@ export const PropertiesSection: React.FC<PropsWithChildren<IProperties>> = ({
     }
 
     newProperties.reverse();
-
-    const newPropertiesHex = parseInt(newProperties.join(''), 2)
-      .toString(16)
-      .padStart(4, '0');
-
-    const newMetadataProperties =
-      metadata.split('@').slice(0, 2).join('@') + '@' + newPropertiesHex;
-
-    setMetadata(newMetadataProperties);
 
     setPropertiesString(newProperties.join(''));
   };

@@ -1,5 +1,10 @@
 import styled from 'styled-components';
-import { ButtonContainer, Container } from '../styles';
+import { Container } from '../styles';
+import {
+  primaryButton,
+  secondaryButton,
+  successText,
+} from '../../TransactionForms/formKit';
 
 // Above the header menus (12) and the contract and wizard modals (6 to 8).
 export const Backdrop = styled(Container)`
@@ -9,14 +14,21 @@ export const Backdrop = styled(Container)`
 export const Dialog = styled.div`
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-  width: min(32rem, calc(100vw - 1.5rem));
-  max-height: calc(100vh - 2rem);
+  gap: 12px;
+  width: 100%;
+  max-width: 32rem;
+  max-height: calc(100vh - 32px);
   overflow-y: auto;
-  padding: 1.25rem;
-  border-radius: 1rem;
-  background-color: ${props => props.theme.card.background};
-  color: white;
+  padding: 20px;
+  border-radius: 16px;
+  border: 1px solid
+    ${props => (props.theme.dark ? props.theme.black20 : props.theme.black10)};
+  background-color: ${props => props.theme.white};
+  color: ${props => props.theme.black};
+
+  @media (max-width: ${props => props.theme.breakpoints.mobile}) {
+    padding: 16px;
+  }
 `;
 
 export const Header = styled.div`
@@ -25,7 +37,8 @@ export const Header = styled.div`
   align-items: center;
 
   strong {
-    font-size: 1.125rem;
+    font-size: 1rem;
+    font-weight: 600;
   }
 `;
 
@@ -43,8 +56,7 @@ export const Status = styled.div<{ $signed: boolean }>`
   align-items: center;
   gap: 0.5rem;
   font-size: 0.875rem;
-  color: ${props =>
-    props.$signed ? props.theme.table.success : props.theme.lightGray};
+  color: ${props => (props.$signed ? successText(props) : props.theme.black)};
 
   &::before {
     content: '';
@@ -57,50 +69,58 @@ export const Status = styled.div<{ $signed: boolean }>`
 
 export const Hint = styled.p`
   margin: 0;
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   line-height: 1.4;
-  color: ${props => props.theme.lightGray};
+  color: ${props => props.theme.black};
 `;
 
 export const JSONBox = styled.pre`
   margin: 0;
-  padding: 0.75rem;
+  padding: 12px;
   min-height: 6rem;
   max-height: 14rem;
   overflow: auto;
-  font-size: 0.75rem;
-  line-height: 1.45;
-  color: rgba(255, 255, 255, 0.8);
-  background-color: rgba(0, 0, 0, 0.35);
-  border-top: 1px solid ${props => props.theme.card.border};
-  border-bottom: 1px solid ${props => props.theme.card.border};
+  border-radius: 8px;
+  font-family: 'Fira Mono', monospace;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: ${props => props.theme.black};
+  background-color: ${props => props.theme.background};
   user-select: text;
   -webkit-user-select: text;
 `;
 
 export const FileName = styled.span`
   font-size: 0.75rem;
-  color: ${props => props.theme.lightGray};
+  color: ${props => props.theme.black};
   overflow-wrap: anywhere;
 `;
 
 export const Buttons = styled.div`
   display: flex;
-  gap: 0.75rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+
+  @media (max-width: 480px) {
+    flex-direction: column-reverse;
+
+    > button {
+      width: 100%;
+    }
+  }
 `;
 
-export const ActionButton = styled(ButtonContainer)<{
+export const ActionButton = styled.button<{
   $primary?: boolean;
   $done?: boolean;
 }>`
-  flex: 1;
-  width: auto;
-  font: inherit;
-  font-size: 0.875rem;
-  ${props => props.$primary && `background-color: ${props.theme.purple};`}
-  ${props => props.$done && `background-color: ${props.theme.table.success};`}
+  ${secondaryButton}
 
-  @media (max-width: ${props => props.theme.breakpoints.mobile}) {
-    width: auto;
+  /* One primary per dialog: the last button (Download) */
+  &:last-child {
+    ${primaryButton}
   }
+
+  ${props => props.$done && `color: ${successText(props)};`}
 `;

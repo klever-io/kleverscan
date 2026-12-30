@@ -53,6 +53,12 @@ jest.mock('react-toastify', () => ({
   toast: { info: jest.fn(), error: jest.fn(), success: jest.fn() },
 }));
 jest.mock('../../KDASelect', () => ({ KDASelect: () => null }));
+// The owned asset list of the picker, as react-query counts its fetches.
+const mockFetching = { count: 0 };
+jest.mock('@tanstack/react-query', () => ({
+  useIsFetching: (filters?: { queryKey?: unknown[] }) =>
+    filters?.queryKey?.[0] === 'kAssetsList' ? mockFetching.count : 0,
+}));
 jest.mock('@/components/Select', () => ({
   __esModule: true,
   default: () => null,
@@ -81,6 +87,7 @@ let host: HTMLDivElement;
 beforeEach(() => {
   mockSubmit.mockClear();
   (toast.error as jest.Mock).mockClear();
+  mockFetching.count = 0;
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -123,6 +130,19 @@ const sentToNode = async (assetId: string) => {
 
 const field = (name: string) =>
   (host.querySelector(`[name="${name}"]`) as HTMLInputElement | null)?.value;
+
+// A keystroke in the input itself, as the form's own change handler gets it.
+const type = async (name: string, value: string) => {
+  const target = host.querySelector(`[name="${name}"]`) as HTMLInputElement;
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    'value',
+  )!.set!;
+  await act(async () => {
+    setter.call(target, value);
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+};
 
 // As the API hands them out: smallest units, and a 0 left out.
 const ON_CHAIN = {
@@ -329,5 +349,80 @@ describe('Asset Trigger: Update Royalties without the royalties of the asset', (
     await submit();
     expect(mockSubmit).toHaveBeenCalledTimes(1);
     expect(toast.error).not.toHaveBeenCalled();
+  });
+});
+
+describe('Asset Trigger: Update Royalties while the owned asset list is loading', () => {
+  const LOADING =
+    'The royalties of this asset are still loading. Try again in a moment.';
+
+  it('says so and sends nothing', async () => {
+    mockFetching.count = 1;
+    await render(14, FUNGIBLE);
+
+    await submit();
+
+    expect(mockSubmit).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(LOADING);
+  });
+
+  it('sends what the list brought once it has loaded', async () => {
+    mockFetching.count = 1;
+    await render(14, FUNGIBLE);
+    await submit();
+    expect(mockSubmit).not.toHaveBeenCalled();
+
+    mockFetching.count = 0;
+    await render(14, {
+      ...FUNGIBLE,
+      royalties: { ...ON_CHAIN, itoPercentage: 2000 },
+    });
+
+    expect(await sentToNode('TST-AAAA')).toEqual({
+      ...TO_NODE,
+      itoPercentage: 2000,
+    });
+  });
+
+  it('still sends another trigger type', async () => {
+    mockFetching.count = 1;
+    await render(13, { ...FUNGIBLE, staking: { interestType: 'APRI' } });
+    await set('staking.minEpochsToClaim', 1);
+
+    await submit();
+
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+});
+
+describe('Asset Trigger: Update Royalties forgets what was typed for another form', () => {
+  const reloaded = {
+    ...FUNGIBLE,
+    royalties: { ...ON_CHAIN, itoPercentage: 2000 },
+  };
+
+  it('lets an input typed in for another asset follow a reload of this one', async () => {
+    await render(14, OTHER);
+    await type('royalties.itoPercentage', '3');
+
+    await render(14, FUNGIBLE);
+    expect(field('royalties.itoPercentage')).toBe('10');
+    await render(14, reloaded);
+
+    expect(field('royalties.itoPercentage')).toBe('20');
+  });
+
+  it('lets an input typed in before the trigger type changed follow a reload', async () => {
+    await render(14, FUNGIBLE);
+    await type('royalties.itoPercentage', '10');
+
+    await set('triggerType', 13);
+    await set('triggerType', 14);
+    expect(field('royalties.itoPercentage')).toBe('10');
+    await render(14, reloaded);
+
+    expect(field('royalties.itoPercentage')).toBe('20');
   });
 });

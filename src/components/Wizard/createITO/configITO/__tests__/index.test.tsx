@@ -14,6 +14,9 @@ const mockWallet = {
   broadcastTransactions: jest.fn(),
 };
 
+jest.mock('@/contexts/contract/multicontract', () => ({
+  useMulticontract: () => ({ queue: [{ elementId: 0 }], parsedIndex: 0 }),
+}));
 jest.mock('@/contexts/extension', () => ({
   useExtension: () => ({ wallet: mockWallet, walletAddress: 'klv1wallet' }),
 }));

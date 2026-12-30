@@ -222,8 +222,21 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
         (asset: ICollectionList) =>
           asset.value === watchCollection || asset.assetId === watchCollection,
       );
-      if (matchedAsset && matchedAsset.value !== selectedCollection?.value) {
+      if (!matchedAsset) return;
+      if (matchedAsset.value !== selectedCollection?.value) {
         setCollection(matchedAsset, formElementId);
+        return;
+      }
+      // A reload with other royalties: the held asset takes those, and
+      // nothing else of it changes under the form.
+      if (
+        JSON.stringify(matchedAsset.royalties) !==
+        JSON.stringify(selectedCollection.royalties)
+      ) {
+        setCollection(
+          { ...selectedCollection, royalties: matchedAsset.royalties },
+          formElementId,
+        );
       }
     }
   }, [assetsList, watchCollection, selectedCollection?.value]);

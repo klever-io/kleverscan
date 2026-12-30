@@ -12,6 +12,7 @@ const mockRefs = {
   isMultisig: { current: false },
   downloadJSON: { current: false },
   resetSendOptions: jest.fn(),
+  resetFormsData: jest.fn(),
 };
 
 jest.mock('@/contexts/contract', () => ({ useContract: () => mockRefs }));
@@ -57,6 +58,23 @@ describe('Wizard', () => {
     act(() => root.render(view()));
     expect(mockRefs.resetSendOptions).toHaveBeenCalledTimes(1);
     act(() => root.unmount());
+  });
+
+  it('drops what it collected to send when it is closed, not on a step', () => {
+    mockRefs.resetFormsData.mockClear();
+    const root = createRoot(document.createElement('div'));
+    const view = () => (
+      <ThemeProvider theme={theme}>
+        <Wizard isOpen closeModal={jest.fn()} />
+      </ThemeProvider>
+    );
+
+    act(() => root.render(view()));
+    act(() => root.render(view()));
+    expect(mockRefs.resetFormsData).not.toHaveBeenCalled();
+
+    act(() => root.unmount());
+    expect(mockRefs.resetFormsData).toHaveBeenCalledTimes(1);
   });
 
   it('leaves multisign mode off when it was off', () => {

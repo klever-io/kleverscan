@@ -365,6 +365,82 @@ export const royaltiesFill = (current: IRoyaltiesForm) => ({
   transferPercentage: current.transferPercentage.map(() => ({})),
 });
 
+// An input holds a number or its text; an emptied one equals nothing.
+const sameInput = (a: unknown, b: unknown): boolean => {
+  if (a === b) return true;
+  const blank = (value: unknown) =>
+    value === '' || value === null || value === undefined;
+  if (blank(a) || blank(b)) return false;
+  return Number(a) === Number(b);
+};
+
+type RoyaltyRow = Record<string, unknown>;
+
+// The royalties of the asset changed under an open form: an input the user
+// left alone takes the new value. `typed` names the inputs changed by hand.
+export const royaltiesRefill = (
+  filled: IRoyaltiesForm,
+  form: Partial<Record<keyof IRoyaltiesForm, unknown>> | undefined,
+  next: IRoyaltiesForm,
+  typed: ReadonlySet<string>,
+): [string, unknown][] => {
+  const writes: [string, unknown][] = [];
+  // A value typed back to what was filled in is still the user's.
+  const touched = (name: string, was: unknown, shown: unknown) =>
+    typed.has(name) || !sameInput(was, shown);
+  const cell = (name: string, was: unknown, shown: unknown, now: unknown) => {
+    if (!touched(name, was, shown) && !sameInput(shown, now)) {
+      writes.push([name, now]);
+    }
+  };
+
+  const { transferPercentage, splitRoyalties, ...fields } = next;
+  (Object.keys(fields) as (keyof typeof fields)[]).forEach(key =>
+    cell(`royalties.${key}`, filled[key], form?.[key], fields[key]),
+  );
+
+  const lists = { transferPercentage, splitRoyalties };
+  (Object.keys(lists) as (keyof typeof lists)[]).forEach(list => {
+    const was: RoyaltyRow[] = filled[list];
+    const now: RoyaltyRow[] = lists[list];
+    const rows = form?.[list];
+    const shown: RoyaltyRow[] = Array.isArray(rows) ? rows : [];
+    const rowsMatch = (other: RoyaltyRow[]) =>
+      other.length === was.length &&
+      other.every((row, index) => row?.address === was[index].address);
+
+    // The same rows before, after and on screen: cell by cell.
+    if (rowsMatch(shown) && rowsMatch(now)) {
+      now.forEach((row, index) =>
+        Object.keys(row).forEach(key =>
+          cell(
+            `royalties.${list}[${index}].${key}`,
+            was[index][key],
+            shown[index]?.[key],
+            row[key],
+          ),
+        ),
+      );
+      return;
+    }
+
+    // Other rows: taken whole, unless a row was edited, added or removed.
+    const untouched =
+      rowsMatch(shown) &&
+      !Array.from(typed).some(name => name.startsWith(`royalties.${list}[`)) &&
+      was.every((row, index) =>
+        Object.keys(row).every(key => sameInput(row[key], shown[index]?.[key])),
+      );
+    if (!untouched) return;
+    writes.push([`royalties.${list}`, now]);
+    if (list === 'transferPercentage') {
+      writes.push(['transferPercentage', now.map(() => ({}))]);
+    }
+  });
+
+  return writes;
+};
+
 // A trigger type change empties the form, while the picker goes on showing
 // the asset: the form keeps the asset it holds, in the shape a pick writes.
 export const heldAsset = (

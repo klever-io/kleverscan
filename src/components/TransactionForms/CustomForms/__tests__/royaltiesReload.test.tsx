@@ -1,0 +1,438 @@
+import { precisionParse } from '@/components/Contract/utils';
+import theme from '@/styles/theme';
+import { act, useState } from 'react';
+import { createRoot, Root } from 'react-dom/client';
+import { FormProvider, useForm, UseFormReturn } from 'react-hook-form';
+import { ThemeProvider } from 'styled-components';
+import AssetTrigger from '../AssetTrigger';
+
+// The real picker and the real form: the asset list reloads under an open
+// Update Royalties, and what the node gets is compared with the newest list.
+type Item = {
+  elementId: number;
+  contractType: string;
+  collection?: Record<string, unknown>;
+};
+const mockQueue: Item[] = [
+  { elementId: 0, contractType: 'AssetTriggerContract' },
+];
+const mockLists: { owned: unknown[] } = { owned: [] };
+const mockRender = { force: () => undefined as void };
+const mockSetAssetId = jest.fn();
+const mockSubmit = jest.fn();
+const mockPrecisions: Record<string, number> = { KLV: 6, 'TST-AAAA': 3 };
+
+jest.mock('@/contexts/contract/multicontract', () => ({
+  useMulticontract: () => ({
+    isMultiContract: false,
+    queue: mockQueue,
+    parsedIndex: 0,
+    selectedId: 0,
+    selectedContractType: 'AssetTriggerContract',
+    metadata: '',
+    setMetadata: jest.fn(),
+    setCollection: (collection?: Record<string, unknown>) => {
+      mockQueue[0] = { ...mockQueue[0], collection };
+      mockRender.force();
+    },
+    setCollectionAssetId: mockSetAssetId,
+  }),
+}));
+jest.mock('@/contexts/contract', () => ({
+  useContract: () => ({
+    getAssets: jest.fn(),
+    getKAssets: jest.fn(),
+    senderAccount: 'klv1wallet',
+  }),
+}));
+jest.mock('@/contexts/contract/networkParams', () => ({
+  useNetworkParams: () => ({ paramsList: [] }),
+}));
+jest.mock('@/contexts/extension', () => ({
+  useExtension: () => ({ walletAddress: 'klv1wallet' }),
+}));
+jest.mock('@tanstack/react-query', () => ({
+  useIsFetching: () => 0,
+  useQuery: () => ({
+    data: mockLists.owned,
+    refetch: jest.fn(),
+    isFetching: false,
+  }),
+}));
+jest.mock('@/components/Contract/utils', () => ({
+  ...jest.requireActual('@/components/Contract/utils'),
+  getAssetsList: (list: unknown[]) => list,
+}));
+jest.mock('@/components/Contract/Select', () => ({
+  __esModule: true,
+  default: () => null,
+}));
+jest.mock('@/components/Contract/styles', () => {
+  const plain = ({ children }: { children?: unknown }) => children ?? null;
+  return {
+    AssetIDInput: plain,
+    BalanceLabel: plain,
+    FieldLabel: plain,
+    SelectContainer: plain,
+    SelectContent: plain,
+  };
+});
+jest.mock('@/contexts/contract/styles', () => ({ ReloadWrapper: () => null }));
+jest.mock('@/components/Select', () => ({
+  __esModule: true,
+  default: () => null,
+}));
+jest.mock('@/services/requests/collection', () => ({
+  collectionListCall: jest.fn(),
+}));
+jest.mock('next/router', () => ({
+  useRouter: () => ({
+    query: {},
+    pathname: '/create-transaction',
+    isReady: true,
+    push: jest.fn(),
+    replace: jest.fn(),
+  }),
+}));
+jest.mock('@/utils', () => ({ setQueryAndRouter: jest.fn() }));
+jest.mock('@/utils/hooks/contract', () => ({ setQuery: jest.fn() }));
+jest.mock('@/utils/precisionFunctions', () => ({
+  getPrecision: jest.fn(async (id: string) => mockPrecisions[id]),
+}));
+jest.mock('@/utils/contracts', () => ({
+  assetTriggerTypes: [{ label: 'Update Royalties (14)', value: 14 }],
+}));
+jest.mock('@/utils/kvm', () => ({ isKVMAvailable: () => false }));
+jest.mock('@/utils/networkFunctions', () => ({ getNetwork: () => 'Testnet' }));
+jest.mock('react-toastify', () => ({
+  toast: { info: jest.fn(), error: jest.fn(), success: jest.fn() },
+}));
+
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+let methods: UseFormReturn<Record<string, unknown>>;
+
+const Harness = () => {
+  const [, force] = useState(0);
+  mockRender.force = () => force(count => count + 1);
+  methods = useForm({
+    mode: 'all',
+    defaultValues: { triggerType: 14, collection: 'TST-AAAA' },
+  });
+  return (
+    <ThemeProvider theme={theme}>
+      <FormProvider {...methods}>
+        <AssetTrigger formKey={0} handleFormSubmit={mockSubmit} />
+      </FormProvider>
+    </ThemeProvider>
+  );
+};
+
+// As the API hands them out: smallest units, and a 0 left out.
+const CACHED = {
+  address:
+    'klv1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqpgm89z',
+  transferFixed: 1500000,
+  marketPercentage: 250,
+  marketFixed: 2000000,
+  itoPercentage: 1000,
+  itoFixed: 7000000,
+  transferPercentage: [{ amount: 250000, percentage: 700 }],
+  splitRoyalties: [
+    {
+      address: 'klv1split',
+      percentTransferPercentage: 5000,
+      percentITOPercentage: 10000,
+    },
+  ],
+};
+
+const listed = (royalties: unknown, balance = 10) => ({
+  label: 'TST-AAAA',
+  value: 'TST-AAAA',
+  assetId: 'TST-AAAA',
+  assetType: 'Fungible',
+  isFungible: true,
+  isNFT: false,
+  precision: 3,
+  balance,
+  royalties,
+});
+
+let root: Root;
+let host: HTMLDivElement;
+
+beforeEach(() => {
+  mockSubmit.mockClear();
+  mockSetAssetId.mockClear();
+  mockQueue[0] = { elementId: 0, contractType: 'AssetTriggerContract' };
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+const open = async (royalties: unknown = CACHED) => {
+  mockLists.owned = [listed(royalties)];
+  await act(async () => {
+    root.render(<Harness />);
+  });
+};
+
+// The list as a refetch hands it over: new objects, whatever they hold.
+const reload = async (royalties: unknown, balance?: number) => {
+  mockLists.owned = [listed(JSON.parse(JSON.stringify(royalties)), balance)];
+  await act(async () => mockRender.force());
+};
+
+const input = (name: string) =>
+  host.querySelector(`[name="${name}"]`) as HTMLInputElement | null;
+
+const field = (name: string) => input(name)?.value;
+
+// A keystroke in the input itself, as the form's own change handler gets it.
+const type = async (name: string, value: string) => {
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    'value',
+  )!.set!;
+  await act(async () => {
+    setter.call(input(name), value);
+    input(name)!.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+};
+
+const sentToNode = async () => {
+  await act(async () => {
+    host
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  expect(mockSubmit).toHaveBeenCalledTimes(1);
+  const payload = await precisionParse(
+    { ...mockSubmit.mock.calls[0][0], assetId: 'TST-AAAA' },
+    'AssetTriggerContract',
+  );
+  return payload.royalties;
+};
+
+describe('Update Royalties: the asset list reloads with other royalties', () => {
+  it('sends the reloaded ITO percentage when only another input was changed', async () => {
+    await open();
+    expect(field('royalties.itoPercentage')).toBe('10');
+
+    await reload({ ...CACHED, itoPercentage: 2000 });
+    expect(field('royalties.itoPercentage')).toBe('20');
+    await type('royalties.transferFixed', '3');
+
+    expect(await sentToNode()).toMatchObject({
+      transferFixed: 3000000,
+      itoPercentage: 2000,
+      itoFixed: 7000000,
+    });
+  });
+
+  it('keeps what was typed in an input the reload has another value for', async () => {
+    await open();
+    await type('royalties.itoFixed', '3');
+
+    await reload({ ...CACHED, itoPercentage: 2000, itoFixed: 9000000 });
+
+    expect(field('royalties.itoFixed')).toBe('3');
+    expect(field('royalties.itoPercentage')).toBe('20');
+    expect(await sentToNode()).toMatchObject({
+      itoFixed: 3000000,
+      itoPercentage: 2000,
+    });
+  });
+
+  it('changes nothing when the reload brings the same royalties', async () => {
+    await open();
+    await type('royalties.transferFixed', '2.5');
+    const held = mockQueue[0].collection;
+
+    await reload(CACHED);
+
+    expect(mockQueue[0].collection).toBe(held);
+    expect(field('royalties.transferFixed')).toBe('2.5');
+    expect(field('royalties.itoPercentage')).toBe('10');
+    expect(await sentToNode()).toMatchObject({
+      transferFixed: 2500000,
+      itoPercentage: 1000,
+    });
+  });
+
+  it('sends a royalty without an input as the reload brought it', async () => {
+    await open();
+    // A token shows no market royalties.
+    expect(input('royalties.marketPercentage')).toBeNull();
+
+    await reload({ ...CACHED, marketPercentage: 400 });
+
+    expect(await sentToNode()).toMatchObject({
+      marketPercentage: 400,
+      marketFixed: 2000000,
+    });
+  });
+
+  it('takes the royalties only: the rest of the held asset stays', async () => {
+    await open();
+    const held = mockQueue[0].collection;
+    mockSetAssetId.mockClear();
+
+    const newer = { ...CACHED, itoPercentage: 2000 };
+    await reload(newer, 99);
+
+    expect(mockQueue[0].collection).toEqual({ ...held, royalties: newer });
+    expect(mockQueue[0].collection?.balance).toBe(10);
+    expect(mockSetAssetId).not.toHaveBeenCalled();
+    expect(methods.getValues('collection')).toBe('TST-AAAA');
+  });
+});
+
+describe('Update Royalties: the row lists under a reload', () => {
+  const SPLIT = 'royalties.splitRoyalties[0]';
+
+  it('gives an untouched cell of a row its new value and keeps an edited one', async () => {
+    await open();
+    await type(`${SPLIT}.percentTransferPercentage`, '40');
+    await type('royalties.transferPercentage[0].amount', '300');
+
+    await reload({
+      ...CACHED,
+      transferPercentage: [{ amount: 100000, percentage: 900 }],
+      splitRoyalties: [
+        {
+          address: 'klv1split',
+          percentTransferPercentage: 6000,
+          percentITOPercentage: 2500,
+        },
+      ],
+    });
+
+    expect(field(`${SPLIT}.percentTransferPercentage`)).toBe('40');
+    expect(field(`${SPLIT}.percentITOPercentage`)).toBe('25');
+    expect(field('royalties.transferPercentage[0].amount')).toBe('300');
+    expect(field('royalties.transferPercentage[0].percentage')).toBe('9');
+    const royalties = await sentToNode();
+    expect(royalties.transferPercentage).toEqual([
+      { amount: 300000, percentage: 900 },
+    ]);
+    expect(royalties.splitRoyalties.klv1split).toMatchObject({
+      percentTransferPercentage: 4000,
+      percentITOPercentage: 2500,
+    });
+  });
+
+  it('takes a list with other rows when none of its rows was touched', async () => {
+    await open();
+    await type('royalties.transferFixed', '3');
+
+    await reload({
+      ...CACHED,
+      transferPercentage: [
+        { amount: 250000, percentage: 700 },
+        { amount: 900000, percentage: 100 },
+      ],
+      splitRoyalties: [],
+    });
+
+    expect(field('royalties.transferPercentage[1].amount')).toBe('900');
+    expect(field(`${SPLIT}.address`)).toBeUndefined();
+    const royalties = await sentToNode();
+    expect(royalties.transferFixed).toBe(3000000);
+    expect(royalties.transferPercentage).toEqual([
+      { amount: 250000, percentage: 700 },
+      { amount: 900000, percentage: 100 },
+    ]);
+    expect(royalties.splitRoyalties).toEqual({});
+  });
+
+  it('keeps a list as typed when the reload has other rows than the edited ones', async () => {
+    await open();
+    await type(`${SPLIT}.percentITOPercentage`, '40');
+
+    await reload({ ...CACHED, itoPercentage: 2000, splitRoyalties: [] });
+
+    expect(field(`${SPLIT}.address`)).toBe('klv1split');
+    expect(field(`${SPLIT}.percentITOPercentage`)).toBe('40');
+    expect(field('royalties.itoPercentage')).toBe('20');
+  });
+});
+
+describe('Update Royalties: an input changed by hand under a reload', () => {
+  const SPLIT = 'royalties.splitRoyalties[0]';
+
+  it('keeps a typed value that equals what the input was filled with', async () => {
+    await open();
+    await type('royalties.itoPercentage', '10');
+
+    await reload({ ...CACHED, itoPercentage: 2000 });
+
+    expect(field('royalties.itoPercentage')).toBe('10');
+    expect(await sentToNode()).toMatchObject({ itoPercentage: 1000 });
+  });
+
+  it('keeps a typed value a reload happened to equal through the next reload', async () => {
+    await open();
+    await type('royalties.itoFixed', '9');
+
+    await reload({ ...CACHED, itoFixed: 9000000 });
+    await reload({ ...CACHED, itoFixed: 11000000 });
+
+    expect(field('royalties.itoFixed')).toBe('9');
+    expect(await sentToNode()).toMatchObject({ itoFixed: 9000000 });
+  });
+
+  it('lets an input that was never changed follow two reloads in a row', async () => {
+    await open();
+    await type('royalties.transferFixed', '3');
+
+    await reload({ ...CACHED, itoPercentage: 2000, itoFixed: 9000000 });
+    expect(field('royalties.itoPercentage')).toBe('20');
+    await reload({ ...CACHED, itoPercentage: 3000, itoFixed: 11000000 });
+
+    expect(field('royalties.itoPercentage')).toBe('30');
+    expect(field('royalties.itoFixed')).toBe('11');
+    expect(await sentToNode()).toMatchObject({
+      transferFixed: 3000000,
+      itoPercentage: 3000,
+      itoFixed: 11000000,
+    });
+  });
+
+  it('keeps a cell of a row typed to the value it was filled with', async () => {
+    await open();
+    await type(`${SPLIT}.percentITOPercentage`, '100');
+
+    await reload({
+      ...CACHED,
+      splitRoyalties: [
+        {
+          address: 'klv1split',
+          percentTransferPercentage: 6000,
+          percentITOPercentage: 2500,
+        },
+      ],
+    });
+
+    expect(field(`${SPLIT}.percentITOPercentage`)).toBe('100');
+    expect(field(`${SPLIT}.percentTransferPercentage`)).toBe('60');
+  });
+
+  it('keeps a list with such a cell when the reload has other rows', async () => {
+    await open();
+    await type(`${SPLIT}.percentITOPercentage`, '100');
+
+    await reload({ ...CACHED, splitRoyalties: [] });
+
+    expect(field(`${SPLIT}.address`)).toBe('klv1split');
+    expect(field(`${SPLIT}.percentITOPercentage`)).toBe('100');
+  });
+});

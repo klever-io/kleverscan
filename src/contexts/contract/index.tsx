@@ -447,18 +447,19 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     // The balances may be older than the wallet: look once more, then decide.
     setTxLoading(true);
     const refetched = await refetchAssetsList().catch(() => null);
+    // The form that asked is gone (its popup closed during the refetch):
+    // nothing is sent for it, whatever the balance turned out to be.
+    if (formsData.current !== formPayloads) {
+      setTxLoading(false);
+      return false;
+    }
+
     const fresh = fetchedBalances.current.get(sender);
     const reloaded = !!fresh && fresh !== known;
     // A refetch that did not load the account leaves it to what was fetched
     // before; a list alone may be another account's and proves nothing.
     if (!reloaded && !known) return true;
     if (reloaded && !exceeds(refetched?.data, fresh)) return true;
-
-    // The form that asked is gone (its popup closed during the refetch).
-    if (formsData.current !== formPayloads) {
-      setTxLoading(false);
-      return false;
-    }
 
     // A wizard has no warning dialog on its page: say it, keep nothing armed.
     if (sentType !== null) {

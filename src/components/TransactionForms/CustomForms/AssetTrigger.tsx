@@ -4,6 +4,7 @@ import { useExtension } from '@/contexts/extension';
 import { ICollectionList } from '@/types';
 import { assetTriggerTypes } from '@/utils/contracts';
 import { deepCopyObject } from '@/utils/objectFunctions';
+import { useIsFetching } from '@tanstack/react-query';
 import React, { PropsWithChildren, useEffect, useRef } from 'react';
 import { toast } from 'react-toastify';
 
@@ -37,6 +38,7 @@ import {
   parseURIs,
   royaltiesFill,
   royaltiesFormValues,
+  royaltiesRefill,
 } from './utils';
 import { getKDAFeePoolHelperText } from './utils/kdaFeePool';
 import { assetTriggerTooltips as tooltip } from './utils/tooltips';
@@ -97,6 +99,9 @@ const NOT_RESET = Symbol('not reset');
 
 export const ROYALTIES_NOT_LOADED =
   'The current royalties of this asset could not be loaded';
+
+export const ROYALTIES_LOADING =
+  'The royalties of this asset are still loading. Try again in a moment.';
 
 // Update Royalties replaces every royalty of the asset: the form starts from
 // what the asset has, and is not sent without knowing it.
@@ -212,7 +217,11 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
   const setMetadata = (value: string) => setItemMetadata(value, formKey);
 
   const collection = queue.find(item => item.elementId === formKey)?.collection;
-  const royaltiesKnown = !!currentRoyalties(triggerKind, collection);
+  const royaltiesNow = currentRoyalties(triggerKind, collection);
+  const royaltiesKnown = !!royaltiesNow;
+  const royaltiesKey = JSON.stringify(royaltiesNow);
+  // The list KDASelect takes the royalties of the picked asset from.
+  const ownedAssetsLoading = useIsFetching({ queryKey: ['kAssetsList'] }) > 0;
 
   const metadataProps = {
     metadata,
@@ -236,6 +245,11 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
       toast.error(ROYALTIES_NOT_LOADED);
       return;
     }
+    // Until the list arrives the form holds the royalties of the cached one.
+    if (dataDeepCopy.triggerType === 14 && ownedAssetsLoading) {
+      toast.error(ROYALTIES_LOADING);
+      return;
+    }
     parseURIs(data);
     // A mode switch empties the item under a form that still shows its text.
     if (dataDeepCopy.triggerType === 8) {
@@ -249,11 +263,22 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
   };
 
   const resetFor = useRef<unknown>(NOT_RESET);
+  // The royalties the inputs were last filled with, and the asset they are of.
+  const filled = useRef<{ asset?: string; royalties?: IRoyaltiesForm }>({});
+  // The royalties inputs the user changed by hand since they were filled.
+  const typed = useRef(new Set<string>());
+  const noteTyped = (event: React.FormEvent<HTMLFormElement>) => {
+    const { name } = event.target as HTMLInputElement;
+    if (name?.startsWith('royalties.')) typed.current.add(name);
+  };
   useEffect(() => {
     const current = currentRoyalties(triggerKind, collection);
+    const before = filled.current;
+    filled.current = { asset: collection?.value, royalties: current };
 
     if (resetFor.current !== triggerType) {
       resetFor.current = triggerType;
+      typed.current.clear();
       reset({
         triggerType,
         ...heldAsset(getValues()),
@@ -266,8 +291,20 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
       return;
     }
 
-    // Another asset under an open Update Royalties, or one that just loaded.
     if (!current) return;
+    // The same asset, reloaded with other royalties: what was typed stays.
+    if (before.royalties && before.asset === collection?.value) {
+      royaltiesRefill(
+        before.royalties,
+        getValues('royalties'),
+        current,
+        typed.current,
+      ).forEach(([name, value]) => setValue(name, value));
+      return;
+    }
+
+    // Another asset under an open Update Royalties, or one that just loaded.
+    typed.current.clear();
     const { transferPercentage, splitRoyalties, ...fields } = current;
     Object.entries(fields).forEach(([name, value]) =>
       setValue(`royalties.${name}`, value),
@@ -275,10 +312,14 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
     setValue('royalties.transferPercentage', transferPercentage);
     setValue('transferPercentage', royaltiesFill(current).transferPercentage);
     setValue('royalties.splitRoyalties', splitRoyalties);
-  }, [triggerType, collection?.value, royaltiesKnown]);
+  }, [triggerType, collection?.value, royaltiesKey]);
 
   return (
-    <FormBody onSubmit={handleSubmit(onSubmit)} key={formKey}>
+    <FormBody
+      onSubmit={handleSubmit(onSubmit)}
+      onInput={noteTyped}
+      key={formKey}
+    >
       <FormSection>
         <FormInput
           name="triggerType"

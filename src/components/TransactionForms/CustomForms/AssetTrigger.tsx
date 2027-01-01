@@ -39,6 +39,7 @@ import {
   royaltiesFill,
   royaltiesFormValues,
   royaltiesRefill,
+  rowsChanged,
 } from './utils';
 import { getKDAFeePoolHelperText } from './utils/kdaFeePool';
 import { assetTriggerTooltips as tooltip } from './utils/tooltips';
@@ -313,6 +314,20 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
     setValue('transferPercentage', royaltiesFill(current).transferPercentage);
     setValue('royalties.splitRoyalties', splitRoyalties);
   }, [triggerType, collection?.value, royaltiesKey]);
+
+  // Transfer rows have no address to know them by. Their number after a fill
+  // is kept, so a row added or removed by hand is seen and noted as typed.
+  const filledRows = useRef(0);
+  const transferRows = watch('transferPercentage')?.length ?? 0;
+  const rowsNow = () => getValues('transferPercentage')?.length ?? 0;
+  useEffect(() => {
+    filledRows.current = rowsNow();
+  }, [triggerType, collection?.value, royaltiesKey]);
+  useEffect(() => {
+    if (rowsNow() !== filledRows.current) {
+      typed.current.add(rowsChanged('transferPercentage'));
+    }
+  }, [transferRows]);
 
   return (
     <FormBody

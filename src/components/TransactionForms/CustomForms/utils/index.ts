@@ -365,16 +365,19 @@ export const royaltiesFill = (current: IRoyaltiesForm) => ({
   transferPercentage: current.transferPercentage.map(() => ({})),
 });
 
-// An input holds a number or its text; an emptied one equals nothing.
+// An input holds a number or its text; an emptied one equals no number.
 const sameInput = (a: unknown, b: unknown): boolean => {
   if (a === b) return true;
   const blank = (value: unknown) =>
     value === '' || value === null || value === undefined;
-  if (blank(a) || blank(b)) return false;
+  if (blank(a) || blank(b)) return blank(a) && blank(b);
   return Number(a) === Number(b);
 };
 
 type RoyaltyRow = Record<string, unknown>;
+
+// What `typed` holds for a list the user added a row to or removed one from.
+export const rowsChanged = (list: string) => `royalties.${list}[]`;
 
 // The royalties of the asset changed under an open form: an input the user
 // left alone takes the new value. `typed` names the inputs changed by hand.
@@ -403,6 +406,8 @@ export const royaltiesRefill = (
   (Object.keys(lists) as (keyof typeof lists)[]).forEach(list => {
     const was: RoyaltyRow[] = filled[list];
     const now: RoyaltyRow[] = lists[list];
+    // Rows were added or removed by hand: which row is which is not known.
+    if (typed.has(rowsChanged(list))) return;
     const rows = form?.[list];
     const shown: RoyaltyRow[] = Array.isArray(rows) ? rows : [];
     const rowsMatch = (other: RoyaltyRow[]) =>

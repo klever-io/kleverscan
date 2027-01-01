@@ -208,6 +208,26 @@ const type = async (name: string, value: string) => {
   });
 };
 
+const press = async (button: Element | null | undefined) => {
+  expect(button).toBeTruthy();
+  await act(async () => {
+    (button as HTMLButtonElement).click();
+  });
+};
+
+// The Add button of the list a row input belongs to.
+const addRowButton = (rowInput: string) => {
+  let section = input(rowInput)?.parentElement;
+  while (section) {
+    const add = Array.from(section.querySelectorAll('button')).find(
+      button => button.textContent?.trim() === 'Add',
+    );
+    if (add) return add;
+    section = section.parentElement;
+  }
+  return undefined;
+};
+
 const sentToNode = async () => {
   await act(async () => {
     host
@@ -328,6 +348,42 @@ describe('Update Royalties: the row lists under a reload', () => {
       percentTransferPercentage: 4000,
       percentITOPercentage: 2500,
     });
+  });
+
+  // Transfer rows have no address: after a removal the row at the top is
+  // another one than the reload means by its first.
+  it('writes no reloaded value into transfer rows once one was removed and one added', async () => {
+    const twoRows = {
+      ...CACHED,
+      transferPercentage: [
+        { amount: 100000, percentage: 500 },
+        { amount: 200000, percentage: 500 },
+      ],
+    };
+    await open(twoRows);
+    await press(
+      host.querySelector('[aria-label="Remove Transfer percentage 1"]'),
+    );
+    await press(addRowButton('royalties.transferPercentage[0].amount'));
+    await type('royalties.transferPercentage[1].amount', '300');
+    await type('royalties.transferPercentage[1].percentage', '7');
+    expect(field('royalties.transferPercentage[0].amount')).toBe('200');
+    expect(field('royalties.transferPercentage[0].percentage')).toBe('5');
+
+    await reload({
+      ...twoRows,
+      transferPercentage: [
+        { amount: 100000, percentage: 800 },
+        { amount: 200000, percentage: 500 },
+      ],
+    });
+
+    expect(field('royalties.transferPercentage[0].percentage')).toBe('5');
+    const royalties = await sentToNode();
+    expect(royalties.transferPercentage).toEqual([
+      { amount: 200000, percentage: 500 },
+      { amount: 300000, percentage: 700 },
+    ]);
   });
 
   it('takes a list with other rows when none of its rows was touched', async () => {

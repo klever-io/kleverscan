@@ -424,6 +424,33 @@ describe('Update Royalties: the row lists under a reload', () => {
     ]);
   });
 
+  it('keeps the transfer rows it shows when one is added after the form was reset by its host', async () => {
+    await open(TWO_ROWS);
+    await hostReset();
+
+    await press(addRowButton('royalties.transferPercentage[0].amount'));
+
+    expect(field('royalties.transferPercentage[0].amount')).toBe('100');
+    expect(field('royalties.transferPercentage[1].amount')).toBe('200');
+    expect(input('royalties.transferPercentage[2].amount')).toBeTruthy();
+  });
+
+  it('removes only the row asked for after the form was reset by its host', async () => {
+    await open(TWO_ROWS);
+    await hostReset();
+
+    await press(
+      host.querySelector('[aria-label="Remove Transfer percentage 1"]'),
+    );
+
+    expect(field('royalties.transferPercentage[0].amount')).toBe('200');
+    expect(input('royalties.transferPercentage[1].amount')).toBeNull();
+    const royalties = await sentToNode();
+    expect(royalties.transferPercentage).toEqual([
+      { amount: 200000, percentage: 500 },
+    ]);
+  });
+
   it('follows a second reload after a first one changed the number of rows', async () => {
     await open(TWO_ROWS);
     await reload({

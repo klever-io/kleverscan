@@ -23,12 +23,25 @@ interface IPrecisionProps {
 export const TransferPercentageSection: React.FC<
   PropsWithChildren<IPrecisionProps>
 > = ({ precision }) => {
-  const { control, trigger, getValues, setValue } = useFormContext<any>();
+  const { control, trigger, getValues, setValue, watch } =
+    useFormContext<any>();
   const router = useRouter();
   const { fields, append, remove } = useFieldArray({
     control,
     name: 'transferPercentage',
   });
+
+  // A reset of the host form drops the list under these rows and leaves the
+  // rows on screen: put back, Add and Remove start from what is shown.
+  const list = watch('transferPercentage');
+  useEffect(() => {
+    if (!Array.isArray(list) && fields.length > 0) {
+      setValue(
+        'transferPercentage',
+        fields.map(() => ({})),
+      );
+    }
+  }, [list, fields.length]);
 
   useEffect(() => {
     trigger('royalties.transferPercentage');

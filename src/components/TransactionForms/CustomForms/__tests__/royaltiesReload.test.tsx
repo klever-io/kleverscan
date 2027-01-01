@@ -440,6 +440,59 @@ describe('Update Royalties: the row lists under a reload', () => {
     expect(field('royalties.transferPercentage[0].percentage')).toBe('8');
   });
 
+  it('keeps a typed percentage with its receiver when the reload has another receiver in its place', async () => {
+    await open();
+    await type(`${SPLIT}.percentITOPercentage`, '40');
+
+    await reload({
+      ...CACHED,
+      splitRoyalties: [
+        {
+          address: 'klv1other',
+          percentTransferPercentage: 5000,
+          percentITOPercentage: 10000,
+        },
+      ],
+    });
+
+    expect(field(`${SPLIT}.address`)).toBe('klv1split');
+    expect(field(`${SPLIT}.percentITOPercentage`)).toBe('40');
+    const royalties = await sentToNode();
+    expect(Object.keys(royalties.splitRoyalties)).toEqual(['klv1split']);
+    expect(royalties.splitRoyalties.klv1split.percentITOPercentage).toBe(4000);
+  });
+
+  it('keeps the cells of a row whose address was typed over', async () => {
+    await open();
+    await type(`${SPLIT}.address`, 'klv1other');
+
+    await reload({
+      ...CACHED,
+      splitRoyalties: [
+        {
+          address: 'klv1split',
+          percentTransferPercentage: 5000,
+          percentITOPercentage: 2500,
+        },
+      ],
+    });
+
+    expect(field(`${SPLIT}.address`)).toBe('klv1other');
+    expect(field(`${SPLIT}.percentITOPercentage`)).toBe('100');
+  });
+
+  it('keeps a row the user just added when the list reloads', async () => {
+    await open();
+    await press(addRowButton(`${SPLIT}.address`));
+    expect(input('royalties.splitRoyalties[1].address')).toBeTruthy();
+
+    await reload({ ...CACHED, itoPercentage: 2000 });
+
+    expect(field('royalties.itoPercentage')).toBe('20');
+    expect(input('royalties.splitRoyalties[1].address')).toBeTruthy();
+    expect(field(`${SPLIT}.address`)).toBe('klv1split');
+  });
+
   it('takes a list with other rows when none of its rows was touched', async () => {
     await open();
     await type('royalties.transferFixed', '3');

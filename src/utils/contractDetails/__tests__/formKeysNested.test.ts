@@ -143,12 +143,6 @@ const cases: [string, Record<string, unknown>, string, unknown][] = [
   ['AssetTriggerContract', { triggerType: 6 }, 'role', role],
   ['AssetTriggerContract', { triggerType: 11 }, 'uris', uris],
   ['AssetTriggerContract', { triggerType: 13 }, 'staking', staking],
-  [
-    'AssetTriggerContract',
-    { triggerType: 14, ...twoRows },
-    'royalties',
-    royalties,
-  ],
   ['AssetTriggerContract', { triggerType: 15 }, 'kdaPool', kdaPool],
   ['ProposalContract', {}, 'parameters', parameters],
   ['ConfigITOContract', {}, 'whitelistInfo', whitelistInfo],
@@ -309,14 +303,22 @@ describe('pickFormKeys on the rows of the transfer percentage', () => {
       royalties: { transferPercentage: royalties.transferPercentage },
     };
 
-    for (const [type, rest] of [
-      ['CreateAssetContract', {}],
-      ['AssetTriggerContract', { triggerType: 14 }],
-    ] as const) {
-      expect(pickFormKeys(type, { ...rest, ...link }).royalties).toEqual({
-        transferPercentage: kept,
-      });
-    }
+    expect(pickFormKeys('CreateAssetContract', link).royalties).toEqual({
+      transferPercentage: kept,
+    });
+  });
+
+  // Update Royalties replaces every royalty of the asset and starts from
+  // what the asset has: what a link holds was typed for another state of it.
+  it('gives Update Royalties none of the royalties of a link', () => {
+    expect(
+      pickFormKeys('AssetTriggerContract', {
+        triggerType: 14,
+        collection: 'TST-AAAA',
+        ...twoRows,
+        royalties,
+      }),
+    ).toEqual({ triggerType: 14, collection: 'TST-AAAA' });
   });
 });
 

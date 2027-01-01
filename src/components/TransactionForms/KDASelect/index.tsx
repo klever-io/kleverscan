@@ -30,6 +30,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { FieldError, useFormContext } from 'react-hook-form';
@@ -245,6 +246,19 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
     refetchAssetsList();
     refetchKAssetsList();
   };
+
+  // Update Royalties fills its form from the owned list and replaces every
+  // royalty of the asset: a pick asks for that list again. Mounting already did.
+  const royaltiesAsset =
+    contractType === 'AssetTriggerContract' && assetTriggerType === 14
+      ? selectedCollection?.value
+      : undefined;
+  const royaltiesAssetBefore = useRef(royaltiesAsset);
+  useEffect(() => {
+    if (royaltiesAssetBefore.current === royaltiesAsset) return;
+    royaltiesAssetBefore.current = royaltiesAsset;
+    if (royaltiesAsset) refetchKAssetsList();
+  }, [royaltiesAsset]);
 
   useEffect(() => {
     collectionAssetId &&

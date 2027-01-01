@@ -52,6 +52,8 @@ describe('placeTooltip', () => {
 
 describe('a field tooltip', () => {
   const onClick = jest.fn();
+  const onEnter = jest.fn();
+  const onLeave = jest.fn();
 
   let root: Root;
   let host: HTMLDivElement;
@@ -66,7 +68,11 @@ describe('a field tooltip', () => {
           <form data-testid="form">
             <label>
               Amount
-              <TooltipContainer onClick={onClick}>
+              <TooltipContainer
+                onClick={onClick}
+                onMouseEnter={onEnter}
+                onMouseLeave={onLeave}
+              >
                 <svg data-testid="icon" />
                 <TooltipContent>
                   <span>How much to send</span>
@@ -83,7 +89,39 @@ describe('a field tooltip', () => {
   afterEach(() => {
     act(() => root.unmount());
     host.remove();
+    jest.restoreAllMocks();
+    jest.clearAllMocks();
+    Reflect.deleteProperty(document.documentElement, 'clientWidth');
   });
+
+  // jsdom measures nothing: the icon and the tip get a box here.
+  let box = icon(200, 300);
+  const measure = () => {
+    box = icon(200, 300);
+    jest
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: Element) {
+        return (
+          this.hasAttribute('data-field-tooltip')
+            ? box
+            : { left: 0, top: 0, bottom: 30, width: 120, height: 30 }
+        ) as DOMRect;
+      });
+    Object.defineProperty(document.documentElement, 'clientWidth', {
+      configurable: true,
+      value: 1000,
+    });
+  };
+  const place = () => {
+    const { left, top } = screen.getByRole('tooltip').style;
+    return { left, top };
+  };
+  const listeners = (target: Window | Document, types: string[]) => {
+    const added = jest.spyOn(target, 'addEventListener');
+    const removed = jest.spyOn(target, 'removeEventListener');
+    const own = () => added.mock.calls.filter(([type]) => types.includes(type));
+    return { own, removed };
+  };
 
   // React reads a hover from the pair of mouseover and mouseout.
   const enter = () => act(() => void fireEvent.mouseOver(anchor()));
@@ -134,5 +172,88 @@ describe('a field tooltip', () => {
     show();
     act(() => void fireEvent.click(screen.getByTestId('icon')));
     expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands the hover to the handlers of its caller as well', () => {
+    show();
+
+    enter();
+    expect(onEnter).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+    leave();
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('stands above its icon, centred on it', () => {
+    measure();
+    show();
+    enter();
+
+    expect(place()).toEqual({ left: '148px', top: '264px' });
+  });
+
+  // A scroll does not bubble: one inside a popup reaches the window only
+  // while it is captured.
+  it('moves along when something scrolls under it', () => {
+    measure();
+    show();
+    enter();
+
+    box = icon(200, 100);
+    act(() => void host.dispatchEvent(new Event('scroll')));
+
+    expect(place()).toEqual({ left: '148px', top: '64px' });
+  });
+
+  it('moves along when the window is resized', () => {
+    measure();
+    show();
+    enter();
+
+    box = icon(400, 300);
+    act(() => void window.dispatchEvent(new Event('resize')));
+
+    expect(place()).toEqual({ left: '348px', top: '264px' });
+  });
+
+  it.each([
+    ['the icon is left', () => leave()],
+    ['it is taken away while it shows', () => act(() => root.render(null))],
+  ])('stops listening to the window once %s', (_when, close) => {
+    show();
+    const { own, removed } = listeners(window, ['scroll', 'resize']);
+    enter();
+    expect(own()).toHaveLength(2);
+
+    close();
+
+    own().forEach(call => expect(removed.mock.calls).toContainEqual(call));
+  });
+
+  it('closes on Escape and on no other key, and opens again on the next hover', () => {
+    show();
+    enter();
+
+    act(() => void fireEvent.keyDown(document, { key: 'Enter' }));
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+    act(() => void fireEvent.keyDown(document, { key: 'Escape' }));
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    leave();
+    enter();
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+  });
+
+  it('stops listening for keys once it is closed', () => {
+    show();
+    const { own, removed } = listeners(document, ['keydown']);
+    enter();
+    expect(own()).toHaveLength(1);
+
+    leave();
+
+    own().forEach(call => expect(removed.mock.calls).toContainEqual(call));
   });
 });

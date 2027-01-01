@@ -2,6 +2,7 @@ import React, {
   createContext,
   PropsWithChildren,
   useContext,
+  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -89,6 +90,16 @@ export const TooltipContainer: React.FC<
   const id = useId();
   const state = useMemo(() => ({ open, id, anchor }), [open, id]);
 
+  // Shown on hover it holds no focus: Escape is heard on the document.
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('keydown', dismiss);
+    return () => document.removeEventListener('keydown', dismiss);
+  }, [open]);
+
   return (
     <TooltipState.Provider value={state}>
       <Anchor
@@ -118,10 +129,7 @@ export const TooltipContent: React.FC<PropsWithChildren> = ({ children }) => {
   const open = Boolean(state?.open);
 
   useLayoutEffect(() => {
-    if (!open) {
-      setPlace(undefined);
-      return;
-    }
+    if (!open) return;
     const put = () => {
       const icon = state?.anchor.current?.getBoundingClientRect();
       const own = bubble.current?.getBoundingClientRect();

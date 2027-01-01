@@ -14,6 +14,8 @@ import {
   switchTrackColor,
 } from '../formKit';
 
+export { TooltipContainer, TooltipContent } from './FieldTooltip';
+
 interface IProps {
   error?: boolean;
   disabled?: boolean;
@@ -187,27 +189,6 @@ export const StyledTextArea = styled.textarea<IProps>`
       : null}
 `;
 
-export const TooltipContent = styled.div`
-  &:hover {
-    visibility: visible;
-  }
-  color: ${props => props.theme.form.tooltip};
-  position: absolute;
-  display: inline-block;
-  background-color: ${props => props.theme.form.tooltipContainer};
-  padding: 0.4rem 0.5rem 0.4rem 0.5rem;
-  margin-left: 1.25rem;
-  border-radius: 0.2rem;
-  font-size: smaller;
-  visibility: hidden;
-  width: 100%;
-  max-width: fit-content;
-  transform: translateY(-25%);
-  span {
-    font-weight: 300;
-  }
-`;
-
 export const Container = styled.div<IProps>`
   width: 100%;
   position: relative;
@@ -359,27 +340,6 @@ export const InfoIcon = styled(BsQuestionCircleFill)`
   width: 16px;
   height: 16px;
   color: ${({ theme }) => theme.darkText};
-`;
-
-export const TooltipContainer = styled.div<{
-  tooltip?: string;
-}>`
-  display: flex;
-  user-select: none;
-  position: relative;
-  width: fit-content;
-  > svg {
-    align-self: center;
-  }
-  &:hover {
-    width: calc(100% - 1rem);
-    div {
-      visibility: visible;
-    }
-  }
-  @media screen and (max-width: ${props => props.theme.breakpoints.tablet}) {
-    font-size: 1rem;
-  }
 `;
 
 export const RequiredSpan = styled.span`

@@ -9,6 +9,7 @@ import {
   Slider,
   StyledInput,
   TooltipContainer,
+  TooltipContent,
 } from '@/components/TransactionForms/FormInput/styles';
 import { useContract } from '@/contexts/contract';
 import { useMulticontract } from '@/contexts/contract/multicontract';
@@ -90,9 +91,10 @@ const PermID: React.FC<PropsWithChildren> = () => {
       <RowLabel>
         <span>Permission ID ({parseAddress(senderAccount, 12)})</span>
         <TooltipContainer>
-          <Tooltip msg={tooltipPermissionID}>
-            <InfoIcon />
-          </Tooltip>
+          <InfoIcon />
+          <TooltipContent>
+            <span>{tooltipPermissionID}</span>
+          </TooltipContent>
         </TooltipContainer>
       </RowLabel>
       <SelectSlot>
@@ -154,9 +156,10 @@ const AccountSelect: React.FC<PropsWithChildren> = () => {
           <RowLabel>
             <span>Sender Account Address</span>
             <TooltipContainer>
-              <Tooltip msg={tooltipAccount}>
-                <InfoIcon />
-              </Tooltip>
+              <InfoIcon />
+              <TooltipContent>
+                <span>{tooltipAccount}</span>
+              </TooltipContent>
             </TooltipContainer>
           </RowLabel>
 
@@ -487,9 +490,10 @@ const AdvancedOptionsContent: React.FC<PropsWithChildren> = () => {
           <RowLabel>
             <span>Show and edit the payload before sending</span>
             <TooltipContainer>
-              <Tooltip msg={showPayloadTooltip}>
-                <InfoIcon />
-              </Tooltip>
+              <InfoIcon />
+              <TooltipContent>
+                <span>{showPayloadTooltip}</span>
+              </TooltipContent>
             </TooltipContainer>
           </RowLabel>
           <RowSwitch>

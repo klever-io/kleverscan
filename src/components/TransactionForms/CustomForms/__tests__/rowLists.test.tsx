@@ -4,6 +4,7 @@ import { createRoot, Root } from 'react-dom/client';
 import { FormProvider, useForm, UseFormReturn } from 'react-hook-form';
 import { ThemeProvider } from 'styled-components';
 import { WhitelistSection } from '../ConfigITO';
+import { RoyaltiesSection } from '../CreateAsset/RoyaltiesSection';
 import { SplitRoyaltiesSection } from '../CreateAsset/SplitRoyaltiesSection';
 import { TransferPercentageSection } from '../CreateAsset/TransferPercentageSection';
 import { URIsSection } from '../CreateAsset/URIsSection';
@@ -19,8 +20,9 @@ const mockParams = [
 jest.mock('@/contexts/contract/multicontract', () => ({
   useMulticontract: () => ({ isMultiContract: false, queue: [] }),
 }));
+const mockWallet = { address: '' };
 jest.mock('@/contexts/extension', () => ({
-  useExtension: () => ({ walletAddress: '' }),
+  useExtension: () => ({ walletAddress: mockWallet.address }),
 }));
 jest.mock('next/router', () => ({
   useRouter: () => ({ query: {}, push: jest.fn(), replace: jest.fn() }),
@@ -99,6 +101,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  mockWallet.address = '';
 });
 
 // The dropdowns load through next/dynamic, one level inside another.
@@ -273,6 +276,26 @@ describe('Transfer Percentage rows after a reset of the form around them', () =>
 
     expect(held.form!.getValues('name')).toBe('from the link');
     expect(written).not.toContain('transferPercentage');
+  });
+});
+
+describe('the receiver of the royalties', () => {
+  it('starts as the connected wallet for a new asset', async () => {
+    mockWallet.address = ADDRESS_A;
+
+    await render(<RoyaltiesSection isFungible />, {});
+
+    expect(field('royalties.address')?.value).toBe(ADDRESS_A);
+  });
+
+  it('is left as it is for royalties that are those of an asset', async () => {
+    mockWallet.address = ADDRESS_A;
+
+    await render(<RoyaltiesSection isFungible fromAsset />, {
+      royalties: { address: ADDRESS_B },
+    });
+
+    expect(field('royalties.address')?.value).toBe(ADDRESS_B);
   });
 });
 

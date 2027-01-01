@@ -43,7 +43,8 @@ export const RoyaltiesSection: React.FC<
         title="Address"
         span={2}
         tooltip={tooltip.royalties.address}
-        dynamicInitialValue={walletAddress}
+        // The receiver of an asset is not the wallet that happens to connect.
+        dynamicInitialValue={props.fromAsset ? undefined : walletAddress}
         required
       />
       <FormInput

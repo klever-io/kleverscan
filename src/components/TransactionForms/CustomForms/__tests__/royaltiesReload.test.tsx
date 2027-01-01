@@ -5,6 +5,7 @@ import { createRoot, Root } from 'react-dom/client';
 import { FormProvider, useForm, UseFormReturn } from 'react-hook-form';
 import { ThemeProvider } from 'styled-components';
 import { toast } from 'react-toastify';
+import { OWNED_ASSETS_NOT_LOADED } from '../../KDASelect';
 import AssetTrigger, { ROYALTIES_ROWS_CHANGED } from '../AssetTrigger';
 
 // The real picker and the real form: the asset list reloads under an open
@@ -17,7 +18,8 @@ type Item = {
 const mockQueue: Item[] = [
   { elementId: 0, contractType: 'AssetTriggerContract' },
 ];
-const mockLists: { owned: unknown[] } = { owned: [] };
+const mockLists: { owned: unknown[]; failed?: boolean } = { owned: [] };
+const mockWallet = { address: 'klv1wallet' };
 const mockRender = { force: () => undefined as void };
 const mockSetAssetId = jest.fn();
 const mockSubmit = jest.fn();
@@ -50,7 +52,7 @@ jest.mock('@/contexts/contract/networkParams', () => ({
   useNetworkParams: () => ({ paramsList: [] }),
 }));
 jest.mock('@/contexts/extension', () => ({
-  useExtension: () => ({ walletAddress: 'klv1wallet' }),
+  useExtension: () => ({ walletAddress: mockWallet.address }),
 }));
 jest.mock('@tanstack/react-query', () => ({
   useIsFetching: () => 0,
@@ -58,6 +60,7 @@ jest.mock('@tanstack/react-query', () => ({
     data: mockLists.owned,
     refetch: jest.fn(),
     isFetching: false,
+    isError: !!mockLists.failed,
   }),
 }));
 jest.mock('@/components/Contract/utils', () => ({
@@ -178,6 +181,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  mockLists.failed = false;
+  mockWallet.address = 'klv1wallet';
 });
 
 const open = async (royalties: unknown = CACHED) => {
@@ -327,6 +332,49 @@ describe('Update Royalties: the asset list reloads with other royalties', () => 
     expect(mockQueue[0].collection?.balance).toBe(10);
     expect(mockSetAssetId).not.toHaveBeenCalled();
     expect(methods.getValues('collection')).toBe('TST-AAAA');
+  });
+});
+
+describe('Update Royalties: what does not come from the asset', () => {
+  it('keeps the receiver of the asset when the wallet connects again or changes', async () => {
+    await open();
+    expect(field('royalties.address')).toBe(CACHED.address);
+
+    mockWallet.address = 'klv1another';
+    await act(async () => mockRender.force());
+
+    expect(field('royalties.address')).toBe(CACHED.address);
+    const royalties = await sentToNode();
+    expect(royalties.address).toBe(CACHED.address);
+  });
+
+  it('says it aloud when the owned assets could not be loaded again', async () => {
+    await open();
+    mockLists.failed = true;
+    await act(async () => mockRender.force());
+
+    await submitForm();
+
+    expect(mockSubmit).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(OWNED_ASSETS_NOT_LOADED, {
+      toastId: OWNED_ASSETS_NOT_LOADED,
+    });
+  });
+
+  it('says nothing aloud when the asset field refuses for another reason', async () => {
+    await open();
+    await act(async () => {
+      methods.setValue('collection', '');
+    });
+
+    await submitForm();
+
+    expect(mockSubmit).not.toHaveBeenCalled();
+    expect(methods.getFieldState('collection').error?.message).toBe(
+      'This field is required',
+    );
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });
 
@@ -582,16 +630,19 @@ describe('Update Royalties: the row lists under a reload', () => {
   it('sends rows the asset has taken over from the form without asking again', async () => {
     const second =
       'klv1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqfyhkm';
-    await open();
+    // The transfer percentage of the new row stays empty: a number input
+    // holds NaN then, which goes out as nothing.
+    const half = [{ ...CACHED.splitRoyalties[0], percentITOPercentage: 5000 }];
+    await open({ ...CACHED, splitRoyalties: half });
     await press(addRowButton(`${SPLIT}.address`));
     await type('royalties.splitRoyalties[1].address', second);
-    await type('royalties.splitRoyalties[1].percentTransferPercentage', '50');
+    await type('royalties.splitRoyalties[1].percentITOPercentage', '50');
 
     await reload({
       ...CACHED,
       splitRoyalties: [
-        ...CACHED.splitRoyalties,
-        { address: second, percentTransferPercentage: 5000 },
+        ...half,
+        { address: second, percentITOPercentage: 5000 },
       ],
     });
 
@@ -620,6 +671,73 @@ describe('Update Royalties: the row lists under a reload', () => {
     const royalties = await sentToNode();
     expect(toast.error).not.toHaveBeenCalled();
     expect(royalties.splitRoyalties.klv1split.percentITOPercentage).toBe(4000);
+  });
+
+  // Marks name a cell by its place: after a removal the place is another row.
+  it('starts over with what was typed in a list once the asset has its rows', async () => {
+    const first = { address: 'klv1first', percentITOPercentage: 6000 };
+    const second = { address: 'klv1second', percentITOPercentage: 4000 };
+    await open({ ...CACHED, splitRoyalties: [first, second] });
+    await type(`${SPLIT}.percentITOPercentage`, '55');
+    await press(host.querySelector('[aria-label="Remove split royalty 1"]'));
+    expect(field(`${SPLIT}.address`)).toBe('klv1second');
+
+    await reload({ ...CACHED, splitRoyalties: [second] });
+    await reload({
+      ...CACHED,
+      splitRoyalties: [{ ...second, percentITOPercentage: 10000 }],
+    });
+
+    expect(field(`${SPLIT}.percentITOPercentage`)).toBe('100');
+    const royalties = await sentToNode();
+    expect(royalties.splitRoyalties.klv1second.percentITOPercentage).toBe(
+      10000,
+    );
+  });
+
+  it('lets an empty cell of rows the asset took over follow the next reload', async () => {
+    const second =
+      'klv1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqfyhkm';
+    const half = [{ ...CACHED.splitRoyalties[0], percentITOPercentage: 5000 }];
+    const added = { address: second, percentITOPercentage: 5000 };
+    await open({ ...CACHED, splitRoyalties: half });
+    await press(addRowButton(`${SPLIT}.address`));
+    await type('royalties.splitRoyalties[1].address', second);
+    await type('royalties.splitRoyalties[1].percentITOPercentage', '50');
+    await reload({ ...CACHED, splitRoyalties: [...half, added] });
+
+    await reload({
+      ...CACHED,
+      splitRoyalties: [...half, { ...added, percentITOFixed: 200 }],
+    });
+
+    expect(field('royalties.splitRoyalties[1].percentITOFixed')).toBe('2');
+    const royalties = await sentToNode();
+    expect(royalties.splitRoyalties[second].percentITOFixed).toBe(200);
+  });
+
+  it('keeps what was typed elsewhere when one list settles on the rows of the asset', async () => {
+    // Typed to the values they were filled with: only their marks say so.
+    await open(TWO_ROWS);
+    await type('royalties.itoFixed', '7');
+    await type(`${SPLIT}.percentITOPercentage`, '100');
+    await press(
+      host.querySelector('[aria-label="Remove Transfer percentage 1"]'),
+    );
+    const one = [TWO_ROWS.transferPercentage[1]];
+    await reload({ ...TWO_ROWS, transferPercentage: one });
+
+    await reload({
+      ...TWO_ROWS,
+      transferPercentage: one,
+      itoFixed: 1000000,
+      splitRoyalties: [
+        { ...CACHED.splitRoyalties[0], percentITOPercentage: 2500 },
+      ],
+    });
+
+    expect(field('royalties.itoFixed')).toBe('7');
+    expect(field(`${SPLIT}.percentITOPercentage`)).toBe('100');
   });
 
   describe('after the rows were loaded again', () => {

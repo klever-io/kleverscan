@@ -371,6 +371,27 @@ describe('Update Royalties when several transactions are switched on', () => {
     expect(Object.keys(royalties.splitRoyalties)).toEqual(['klv1splitNEW']);
   });
 
+  it('sends the lists empty after every row was removed, as it does without the switch', async () => {
+    const remove = async (label: string) => {
+      await act(async () =>
+        (
+          host.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement
+        ).click(),
+      );
+      await settle();
+    };
+    await open(LINK);
+    await remove('Remove split royalty 1');
+    await remove('Remove Transfer percentage 2');
+    await remove('Remove Transfer percentage 1');
+
+    await switchOnSeveral();
+
+    const royalties = await sent();
+    expect(royalties.splitRoyalties).toEqual({});
+    expect(royalties.transferPercentage).toEqual([]);
+  });
+
   it('lets a list nobody touched follow a reload after the switch', async () => {
     await open(LINK);
     await switchOnSeveral();

@@ -19,6 +19,8 @@ const writes = (...args: Parameters<typeof royaltiesRefill>) =>
   royaltiesRefill(...args).writes;
 const kept = (...args: Parameters<typeof royaltiesRefill>) =>
   royaltiesRefill(...args).kept;
+const settled = (...args: Parameters<typeof royaltiesRefill>) =>
+  royaltiesRefill(...args).settled;
 
 describe('royaltiesRefill', () => {
   it('gives an input the user left alone the reloaded value', () => {
@@ -248,6 +250,7 @@ describe('royaltiesRefill: the lists it leaves to the user', () => {
         {
           address: 'klv1second',
           percentTransferPercentage: 50,
+          percentTransferFixed: NaN,
           percentITOPercentage: '',
           percentITOFixed: '',
         },
@@ -260,7 +263,22 @@ describe('royaltiesRefill: the lists it leaves to the user', () => {
     const next = { ...FILLED, splitRoyalties: rows };
 
     expect(kept(before, form, next, typed)).toEqual([]);
+    expect(settled(before, form, next, typed)).toEqual(['splitRoyalties']);
     expect(writes(before, form, next, typed)).toEqual([]);
+  });
+
+  it('calls no list settled that it merged or left to the user', () => {
+    const before = { ...FILLED, splitRoyalties: [split('klv1first', 50)] };
+    const typed = new Set([
+      'royalties.splitRoyalties[0].percentTransferPercentage',
+    ]);
+    const form = { ...before, splitRoyalties: [split('klv1first', 60)] };
+    const merged = { ...FILLED, splitRoyalties: [split('klv1first', 70)] };
+    const other = { ...FILLED, splitRoyalties: [split('klv1second', 70)] };
+
+    expect(settled(before, form, merged, typed)).toEqual([]);
+    expect(settled(before, form, other, typed)).toEqual([]);
+    expect(kept(before, form, other, typed)).toEqual(['splitRoyalties']);
   });
 
   it('does not take a cell without an input for one that was typed over', () => {

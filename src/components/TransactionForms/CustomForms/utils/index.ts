@@ -384,6 +384,9 @@ export interface IRoyaltiesRefill {
   writes: [string, unknown][];
   // Lists left as the user has them while the asset now has other rows.
   kept: RoyaltyList[];
+  // Lists the asset now has as they stand on screen, on other rows than they
+  // were filled with: what was typed in them is the asset's own from here.
+  settled: RoyaltyList[];
 }
 
 // The royalties of the asset changed under an open form: an input the user
@@ -396,6 +399,7 @@ export const royaltiesRefill = (
 ): IRoyaltiesRefill => {
   const writes: [string, unknown][] = [];
   const kept: RoyaltyList[] = [];
+  const settled: RoyaltyList[] = [];
   // A value typed back to what was filled in is still the user's. A cell the
   // form holds nothing for has no input on screen: nobody typed it away.
   const touched = (name: string, was: unknown, shown: unknown) =>
@@ -418,8 +422,9 @@ export const royaltiesRefill = (
     const rows = form?.[list];
     const shown: RoyaltyRow[] = Array.isArray(rows) ? rows : [];
     // What is on screen is what the asset has now, cell by cell. An empty
-    // number input goes out as nothing, which the asset holds as 0.
-    const asSent = (value: unknown) => (value === '' ? 0 : value);
+    // number input ('' or NaN) goes out as nothing, which the asset holds as 0.
+    const asSent = (value: unknown) =>
+      value === '' || Number.isNaN(value) ? 0 : value;
     const inStep =
       shown.length === now.length &&
       now.every((row, index) =>
@@ -431,9 +436,8 @@ export const royaltiesRefill = (
       );
     // The user's rows stay as they are; noted when the asset has other ones.
     const keep = () => {
-      if (!inStep && JSON.stringify(now) !== JSON.stringify(was)) {
-        kept.push(list);
-      }
+      if (JSON.stringify(now) === JSON.stringify(was)) return;
+      (inStep ? settled : kept).push(list);
     };
     // Rows were added or removed by hand: which row is which is not known.
     if (typed.has(rowsChanged(list))) return keep();
@@ -487,7 +491,7 @@ export const royaltiesRefill = (
     }
   });
 
-  return { writes, kept };
+  return { writes, kept, settled };
 };
 
 // A trigger type change empties the form, while the picker goes on showing

@@ -9,7 +9,7 @@ import React, { PropsWithChildren, useEffect, useRef } from 'react';
 import { toast } from 'react-toastify';
 
 type IAssetTrigger = Record<string, any>;
-import { useFormContext } from 'react-hook-form';
+import { FieldErrors, useFormContext } from 'react-hook-form';
 import { IContractProps } from '.';
 import FormInput from '../FormInput';
 import {
@@ -17,7 +17,7 @@ import {
   TooltipContainer,
   TooltipContent,
 } from '../FormInput/styles';
-import { KDASelect } from '../KDASelect';
+import { KDASelect, OWNED_ASSETS_NOT_LOADED } from '../KDASelect';
 import { FormBody, FormSection, SectionText, SectionTitle } from '../styles';
 import {
   showsApr,
@@ -236,6 +236,18 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
   const staleRows = useRef(new Set<RoyaltyList>());
   // The number of transfer rows after a fill: see the effects further down.
   const filledRows = useRef(0);
+  // The rows the asset has in a list, on screen and as what the form is on:
+  // the marks of that list name cells by place and go with its old rows.
+  const showRows = (list: RoyaltyList, rows: IRoyaltiesForm) => {
+    Array.from(typed.current)
+      .filter(name => name.startsWith(`royalties.${list}[`))
+      .forEach(name => typed.current.delete(name));
+    setValue(`royalties.${list}`, rows[list]);
+    if (list === 'transferPercentage') {
+      filledRows.current = rows.transferPercentage.length;
+      setValue('transferPercentage', royaltiesFill(rows).transferPercentage);
+    }
+  };
 
   const metadataProps = {
     metadata,
@@ -267,23 +279,21 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
     // Rows kept as typed while the asset got other ones are not sent: the
     // rows of the asset are shown again, for the owner to look at first.
     if (dataDeepCopy.triggerType === 14 && current && staleRows.current.size) {
-      staleRows.current.forEach(list => {
-        Array.from(typed.current)
-          .filter(name => name.startsWith(`royalties.${list}[`))
-          .forEach(name => typed.current.delete(name));
-        setValue(`royalties.${list}`, current[list]);
-      });
-      if (staleRows.current.has('transferPercentage')) {
-        filledRows.current = current.transferPercentage.length;
-        setValue(
-          'transferPercentage',
-          royaltiesFill(current).transferPercentage,
-        );
-      }
+      staleRows.current.forEach(list => showRows(list, current));
       staleRows.current.clear();
       filled.current = { asset: collection?.value, royalties: current };
       toast.error(ROYALTIES_ROWS_CHANGED);
       return;
+    }
+    // With every row of a list removed the form may hold no list at all
+    // after a reset by its host: it is sent empty, as it is without one.
+    const sentRoyalties = dataDeepCopy.royalties;
+    if (dataDeepCopy.triggerType === 14 && current && sentRoyalties) {
+      (['splitRoyalties', 'transferPercentage'] as const).forEach(list => {
+        if (sentRoyalties[list] === undefined && current[list].length > 0) {
+          sentRoyalties[list] = [];
+        }
+      });
     }
     parseURIs(data);
     // A mode switch empties the item under a form that still shows its text.
@@ -295,6 +305,16 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
     dropHiddenFields(dataDeepCopy, collection, current);
     parseAssetTrigger(dataDeepCopy);
     await handleFormSubmit(dataDeepCopy);
+  };
+
+  // The asset field refuses under the picker: in a queue this form may not
+  // be the one on screen, so that refusal is said aloud as well.
+  const sayRefusal = (errors: FieldErrors<IAssetTrigger>) => {
+    const message = errors.collection?.message;
+    // One id: every such form of a queue would show the same message.
+    if (message && message === OWNED_ASSETS_NOT_LOADED) {
+      toast.error(message, { toastId: OWNED_ASSETS_NOT_LOADED });
+    }
   };
 
   const resetFor = useRef<unknown>(NOT_RESET);
@@ -326,13 +346,16 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
     if (!current) return;
     // The same asset, reloaded with other royalties: what was typed stays.
     if (before.royalties && before.asset === collection?.value) {
-      const { writes, kept } = royaltiesRefill(
+      const { writes, kept, settled } = royaltiesRefill(
         before.royalties,
         getValues('royalties'),
         current,
         typed.current,
       );
       writes.forEach(([name, value]) => setValue(name, value));
+      // A settled list is shown as the asset has it: an empty cell of it
+      // would read as typed against the 0 of the asset at the next reload.
+      settled.forEach(list => showRows(list, current));
       // A list left to the user stays on the rows it was filled with, so the
       // next reload is read against what is on screen.
       const basis = { ...current };
@@ -375,7 +398,7 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
 
   return (
     <FormBody
-      onSubmit={handleSubmit(onSubmit)}
+      onSubmit={handleSubmit(onSubmit, sayRefusal)}
       onInput={noteTyped}
       key={formKey}
     >
@@ -651,6 +674,7 @@ const getAssetTriggerForm = (
           isNFT={collection.isNFT}
           precision={collection.precision}
           isFungible={collection.isFungible}
+          fromAsset
         />
       );
     case 15:

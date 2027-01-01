@@ -78,6 +78,7 @@ const mockHandleSubmit = jest.fn();
 const mockBroadcasting = { current: false };
 
 jest.mock('@tanstack/react-query', () => ({
+  useIsFetching: () => 0,
   useQuery: ({ queryKey }: any) => ({
     data: ['assetsList', 'kAssetsList'].includes(queryKey[0])
       ? mockData.loaded
@@ -291,7 +292,7 @@ const Page: React.FC = () => {
 const settle = async () => {
   for (let i = 0; i < 6; i++) {
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 0));
+      jest.advanceTimersByTime(0);
     });
   }
 };
@@ -430,6 +431,7 @@ const TRANSFER = {
 };
 
 beforeEach(() => {
+  jest.useFakeTimers();
   mockStore.listeners.clear();
   mockHandleSubmit.mockClear();
   mockData.assets = mockMakeAssets();
@@ -444,6 +446,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  jest.useRealTimers();
 });
 
 describe('a hidden Smart Contract form, the queue sent', () => {

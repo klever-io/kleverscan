@@ -103,10 +103,34 @@ const TYPES: Record<string, ABIType> = {
 };
 const ABI = { types: TYPES };
 
-const sent = (value: unknown, type: string, jsType?: string) => ({
-  data: parseArgument(value, type, ABI, jsType),
-  failed: argumentFails(value, type, ABI, jsType),
-});
+// As a generated ABI declares it. The numbers are those of this fixture.
+const ENUM_TYPES: Record<string, ABIType> = {
+  ...TYPES,
+  KdaTokenType: {
+    type: 'enum',
+    variants: [
+      { name: 'Fungible', discriminant: 0 },
+      { name: 'NonFungible', discriminant: 1 },
+      { name: 'SemiFungible', discriminant: 2 },
+    ],
+  },
+};
+
+const sentWith = (
+  types: Record<string, ABIType> | null,
+  value: unknown,
+  type: string,
+  jsType?: string,
+) => {
+  const abi = types && { types };
+  return {
+    data: parseArgument(value, type, abi, jsType),
+    failed: argumentFails(value, type, abi, jsType),
+  };
+};
+
+const sent = (value: unknown, type: string, jsType?: string) =>
+  sentWith(TYPES, value, type, jsType);
 
 describe('a list at top level goes out as its items, without a count', () => {
   // Written out by hand: every item in its nested form, nothing in front.
@@ -217,13 +241,13 @@ describe('a bare number in JSON is refused by its size, not by its digits', () =
 describe('a KdaTokenType below the top level', () => {
   const TOKEN_TYPE_ERROR =
     'A KdaTokenType inside a struct, a list or an Option cannot be sent from this form yet';
-  const validate = (value: unknown, type: string) =>
+  const validate = (value: unknown, type: string, types: unknown = TYPES) =>
     (
       rules as unknown as Record<
         string,
         (value: unknown, type: string, types: unknown) => true | string
       >
-    ).validateTokenTypeArgument?.(value, type, TYPES);
+    ).validateTokenTypeArgument?.(value, type, types);
 
   it.each<[string, string, string | undefined]>([
     ['Token', '{"n":1,"kind":"Fungible"}', 'object'],
@@ -262,17 +286,135 @@ describe('a KdaTokenType below the top level', () => {
     expect(validate('', 'Option<Token>')).toBe(true);
   });
 
-  it('leaves a struct without one, and the type at top level, as they were', () => {
+  it('leaves a struct without one as it was', () => {
     expect(sent('{"n":1,"s":"x"}', 'Pair', 'object')).toEqual({
       data: '01' + '00000001' + '78',
       failed: false,
     });
     expect(validate('{"n":1,"s":"x"}', 'Pair')).toBe(true);
-    expect(sent('Fungible', 'KdaTokenType')).toEqual({
-      data: '46756e6769626c65',
-      failed: false,
+  });
+
+  describe('at top level, without its enum in the ABI', () => {
+    const ENUM_ERROR =
+      'A KdaTokenType can only be sent with an ABI that describes it as an enum';
+
+    // The encoder would write the name as text: 46756e6769626c65.
+    it.each<[unknown, string | undefined]>([
+      ['Fungible', undefined],
+      ['Fungible', 'string'],
+      ['1', undefined],
+      [1, undefined],
+    ])('refuses %p (drawn as %s) and sends nothing of it', (value, jsType) => {
+      expect(sent(value, 'KdaTokenType', jsType)).toEqual({
+        data: '',
+        failed: true,
+      });
+      expect(validate(value, 'KdaTokenType')).toBe(ENUM_ERROR);
     });
-    expect(validate('Fungible', 'KdaTokenType')).toBe(true);
+
+    it('refuses it without an ABI as well, bare and under an Option', () => {
+      expect(sentWith(null, 'Fungible', 'KdaTokenType', 'string')).toEqual({
+        data: '',
+        failed: true,
+      });
+      expect(validate('Fungible', 'KdaTokenType', undefined)).toBe(ENUM_ERROR);
+      expect(sentWith(null, 'Fungible', 'Option<KdaTokenType>')).toEqual({
+        data: '',
+        failed: true,
+      });
+      expect(validate('Fungible', 'Option<KdaTokenType>', undefined)).toBe(
+        TOKEN_TYPE_ERROR,
+      );
+    });
+
+    it('lets a blank one through as it was', () => {
+      expect(sent('', 'KdaTokenType')).toEqual({ data: '', failed: false });
+      expect(validate('', 'KdaTokenType')).toBe(true);
+    });
+  });
+
+  describe('with its enum in the ABI', () => {
+    const sentEnum = (value: unknown, type: string, jsType?: string) =>
+      sentWith(ENUM_TYPES, value, type, jsType);
+
+    // One byte per value: at top level, and behind the 01 of an Option.
+    it.each<[string, unknown, string | undefined, string]>([
+      ['KdaTokenType', 0, 'enum', '00'],
+      ['KdaTokenType', 1, 'enum', '01'],
+      ['KdaTokenType', '2', undefined, '02'],
+      ['KdaTokenType', 'NonFungible', undefined, '01'],
+      ['Option<KdaTokenType>', 0, 'enum', '01' + '00'],
+      ['Option<KdaTokenType>', 1, 'enum', '01' + '01'],
+      ['Option<KdaTokenType>', '2', undefined, '01' + '02'],
+      ['Option<KdaTokenType>', 'NonFungible', undefined, '01' + '01'],
+    ])(
+      'sends %s holding %p (drawn as %s) as %s',
+      (type, value, jsType, data) => {
+        expect(validate(value, type, ENUM_TYPES)).toBe(true);
+        expect(sentEnum(value, type, jsType)).toEqual({ data, failed: false });
+      },
+    );
+
+    it('sends a blank Option of one as no value', () => {
+      expect(validate('', 'Option<KdaTokenType>', ENUM_TYPES)).toBe(true);
+      expect(sentEnum('', 'Option<KdaTokenType>', 'enum')).toEqual({
+        data: '',
+        failed: false,
+      });
+    });
+
+    it('sends nothing of a number that is no variant', () => {
+      expect(sentEnum(9, 'Option<KdaTokenType>', 'enum')).toEqual({
+        data: '',
+        failed: true,
+      });
+      expect(sentEnum(9, 'KdaTokenType', 'enum')).toEqual({
+        data: '',
+        failed: true,
+      });
+    });
+
+    it.each(['KdaTokenType', 'Option<KdaTokenType>'])(
+      'never sends %s as text: not a name that is no variant, not a row read as text',
+      type => {
+        expect(sentEnum('Fungibel', type)).toEqual({ data: '', failed: true });
+        expect(sentEnum('NonFungible', type, 'string')).toEqual({
+          data: '',
+          failed: true,
+        });
+      },
+    );
+
+    it('keeps refusing an Option of an Option of one', () => {
+      const type = 'Option<Option<KdaTokenType>>';
+      expect(validate('NonFungible', type, ENUM_TYPES)).toBe(TOKEN_TYPE_ERROR);
+      expect(sentEnum('NonFungible', type)).toEqual({ data: '', failed: true });
+    });
+
+    // There the encoder reads the name before the ABI: text with a length.
+    it.each<[string, string, string | undefined]>([
+      ['Token', '{"n":1,"kind":"NonFungible"}', 'object'],
+      ['Token', '{"n":1,"kind":1}', 'object'],
+      ['Option<Token>', '{"n":1,"kind":"NonFungible"}', 'object'],
+      ['Deep', '{"token":{"n":1,"kind":"NonFungible"}}', 'object'],
+      ['Maybe', '{"n":1,"kind":"NonFungible"}', 'object'],
+      ['Maybe', '{"n":1,"kind":1}', 'object'],
+      ['List<KdaTokenType>', '["NonFungible"]', 'array'],
+      ['List<KdaTokenType>', '[1]', 'array'],
+      ['Option<List<KdaTokenType>>', '[1]', 'array'],
+      ['List<Token>', '[{"n":1,"kind":"NonFungible"}]', 'array'],
+    ])('still refuses %s holding %s', (type, value, jsType) => {
+      expect(sentEnum(value, type, jsType)).toEqual({ data: '', failed: true });
+      expect(validate(value, type, ENUM_TYPES)).toBe(TOKEN_TYPE_ERROR);
+    });
+
+    it('still sends a struct whose optional token type is left out', () => {
+      expect(validate('{"n":1}', 'Maybe', ENUM_TYPES)).toBe(true);
+      expect(sentEnum('{"n":1}', 'Maybe', 'object')).toEqual({
+        data: '01' + '00',
+        failed: false,
+      });
+    });
   });
 });
 

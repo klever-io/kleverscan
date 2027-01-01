@@ -136,7 +136,8 @@ const triggerCases: [string, number, string[]][] = [
   ['AssetTriggerContract', 11, ['uris']],
   ['AssetTriggerContract', 12, ['receiver']],
   ['AssetTriggerContract', 13, ['staking']],
-  ['AssetTriggerContract', 14, ['royalties', 'transferPercentage']],
+  // Update Royalties starts from the royalties of its asset: a link fills none.
+  ['AssetTriggerContract', 14, []],
   ['AssetTriggerContract', 15, ['kdaPool']],
   ['AssetTriggerContract', 16, []],
   ['AssetTriggerContract', 17, []],

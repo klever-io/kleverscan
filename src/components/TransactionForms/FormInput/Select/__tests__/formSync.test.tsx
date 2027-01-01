@@ -269,10 +269,19 @@ const CLEAN = { isDirty: false, dirty: [], touched: [], errors: [] };
 let root: Root;
 let host: HTMLDivElement;
 
+beforeEach(() => {
+  jest.useFakeTimers();
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
 const settle = async () => {
   for (let i = 0; i < 6; i++) {
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 0));
+      jest.advanceTimersByTime(0);
+      await Promise.resolve();
     });
   }
 };

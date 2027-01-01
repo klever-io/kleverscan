@@ -22,6 +22,9 @@ jest.mock('@/components/TransactionForms/CustomForms/utils', () => ({
   parseUndefinedValues: jest.fn(),
   parseWhitelistInfo: jest.fn(),
 }));
+jest.mock('@/contexts/contract/multicontract', () => ({
+  useMulticontract: () => ({ queue: [{ elementId: 0 }], parsedIndex: 0 }),
+}));
 jest.mock('@/contexts/extension', () => ({
   useExtension: () => ({
     walletAddress: 'klv1wallet',
@@ -97,6 +100,7 @@ let root: Root;
 let host: HTMLDivElement;
 
 beforeEach(() => {
+  jest.useFakeTimers();
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -107,6 +111,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   jest.restoreAllMocks();
+  jest.useRealTimers();
 });
 
 describe('ITO wizard: a payload precisionParse refuses', () => {
@@ -133,7 +138,7 @@ describe('ITO wizard: a payload precisionParse refuses', () => {
         .dispatchEvent(
           new Event('submit', { bubbles: true, cancelable: true }),
         );
-      await new Promise(resolve => setTimeout(resolve, 0));
+      jest.advanceTimersByTime(0);
     });
     process.off('unhandledRejection', unhandled);
 

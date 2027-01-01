@@ -117,10 +117,19 @@ const Harness = ({ defaults }: { defaults: Record<string, unknown> }) => {
 let root: Root;
 let host: HTMLDivElement;
 
+beforeEach(() => {
+  jest.useFakeTimers();
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
 const settle = async () => {
   for (let i = 0; i < 6; i++) {
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 0));
+      jest.advanceTimersByTime(0);
+      await Promise.resolve();
     });
   }
 };
@@ -299,6 +308,14 @@ describe('an enum under an Option and a KdaTokenType in the form', () => {
       { name: 'On', discriminant: 1 },
     ],
   };
+  // As a generated ABI declares it. The numbers are those of this fixture.
+  const TOKEN_TYPE = {
+    type: 'enum',
+    variants: [
+      { name: 'Fungible', discriminant: 0 },
+      { name: 'NonFungible', discriminant: 1 },
+    ],
+  };
   const ABI = abiOf(
     [
       endpoint('set', [
@@ -306,28 +323,40 @@ describe('an enum under an Option and a KdaTokenType in the form', () => {
         { name: 'kind', type: 'KdaTokenType' },
       ]),
     ],
-    { Mode: MODE },
+    { Mode: MODE, KdaTokenType: TOKEN_TYPE },
   );
 
-  it('sends the chosen variant and the typed token type', async () => {
+  it('sends the chosen variant and the chosen token type', async () => {
     await mount(INVOKE);
     await pick(ABI);
     await type('function', 'set');
     await type('arguments[0].value', '1');
-    await type('arguments[1].value', 'Fungible');
+    await type('arguments[1].value', '1');
     await submit();
 
-    expect(handedOver()).toEqual(['set@0101@46756e6769626c65']);
+    expect(handedOver()).toEqual(['set@0101@01']);
   });
 
   it('sends an untouched optional enum as no value', async () => {
     await mount(INVOKE);
     await pick(ABI);
     await type('function', 'set');
+    await type('arguments[1].value', '1');
+    await submit();
+
+    expect(handedOver()).toEqual(['set@@01']);
+  });
+
+  it('sends nothing for a token type typed without its enum in the ABI', async () => {
+    await mount(INVOKE);
+    await pick(abiOf(ABI.endpoints, { Mode: MODE }));
+    await type('function', 'set');
+    await type('arguments[0].value', '1');
     await type('arguments[1].value', 'Fungible');
     await submit();
 
-    expect(handedOver()).toEqual(['set@@46756e6769626c65']);
+    expect(handedOver()).toEqual([]);
+    expect(live()).not.toContain('46756e6769626c65');
   });
 });
 

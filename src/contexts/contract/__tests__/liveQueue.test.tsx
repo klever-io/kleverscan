@@ -79,6 +79,7 @@ const mockHandleSubmit = jest.fn();
 const mockBroadcasting = { current: false };
 
 jest.mock('@tanstack/react-query', () => ({
+  useIsFetching: () => 0,
   useQuery: ({ queryKey }: any) => ({
     data: ['assetsList', 'kAssetsList'].includes(queryKey[0])
       ? mockAssets
@@ -279,7 +280,7 @@ const Capture: React.FC = () => {
 const settle = async () => {
   for (let i = 0; i < 6; i++) {
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 0));
+      jest.advanceTimersByTime(0);
     });
   }
 };
@@ -386,6 +387,7 @@ const triggerInTheMiddle = async () => {
 };
 
 beforeEach(() => {
+  jest.useFakeTimers();
   mockStore.listeners.clear();
   mockHandleSubmit.mockClear();
   // A queue of several is only sent as a whole: this lets one form through.
@@ -398,6 +400,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  jest.useRealTimers();
 });
 
 describe('an Asset Trigger of a link, two Transfers added, the trigger removed', () => {

@@ -66,6 +66,7 @@ const mockEmpty: unknown[] = [];
 const mockHandleSubmit = jest.fn();
 
 jest.mock('@tanstack/react-query', () => ({
+  useIsFetching: () => 0,
   useQuery: ({ queryKey }: any) => ({
     data: ['assetsList', 'kAssetsList'].includes(queryKey[0])
       ? mockData.loaded
@@ -263,7 +264,7 @@ const render = async () => {
   });
   for (let i = 0; i < 6; i++) {
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 0));
+      jest.advanceTimersByTime(0);
     });
   }
 };
@@ -292,12 +293,13 @@ const submitted = async () => {
       ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   });
   await act(async () => {
-    await new Promise(resolve => setTimeout(resolve, 0));
+    jest.advanceTimersByTime(0);
   });
   return mockHandleSubmit.mock.calls[0]?.[0];
 };
 
 beforeEach(() => {
+  jest.useFakeTimers();
   mockStore.listeners.clear();
   mockData.loaded = false;
   mockHandleSubmit.mockClear();
@@ -309,6 +311,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  jest.useRealTimers();
 });
 
 const NFT_ID = { collection: 'NFT-AB12', collectionAssetId: '7' };

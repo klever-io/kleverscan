@@ -45,7 +45,9 @@ const assetTriggerKeys: Record<number, readonly string[]> = {
   11: ['uris'],
   12: ['receiver'],
   13: ['staking'],
-  14: ['royalties', 'transferPercentage'],
+  // Update Royalties replaces every royalty and starts from those of its
+  // asset: a link, or the form as it was typed in for another asset, fills none.
+  14: [],
   15: ['kdaPool'],
   16: [],
   17: [],

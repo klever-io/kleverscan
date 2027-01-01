@@ -29,6 +29,8 @@ export interface ISectionProps {
   isFungible?: boolean;
   isSFT?: boolean;
   precision?: number;
+  // The royalties are those of an asset (Update Royalties), not new ones.
+  fromAsset?: boolean;
 }
 
 export const parseCreateAsset = (data: ICreateAsset) => {

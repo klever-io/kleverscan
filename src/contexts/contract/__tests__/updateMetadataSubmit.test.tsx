@@ -82,6 +82,7 @@ const mockModal = { setWarningOpen: jest.fn(), setShowPayloadOpen: jest.fn() };
 const mockDropdown = { asText: false };
 
 jest.mock('@tanstack/react-query', () => ({
+  useIsFetching: () => 0,
   useQuery: ({ queryKey }: any) => ({
     data: ['assetsList', 'kAssetsList'].includes(queryKey[0])
       ? mockData.loaded
@@ -320,7 +321,7 @@ const Page: React.FC = () => {
 const settle = async () => {
   for (let i = 0; i < 8; i++) {
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 0));
+      jest.advanceTimersByTime(0);
     });
   }
 };
@@ -434,6 +435,7 @@ const linkOf = (details: Record<string, unknown>) => ({
 const shownText = (index: number) => field(index, 'metadata')?.value;
 
 beforeEach(() => {
+  jest.useFakeTimers();
   window.scrollTo = jest.fn();
   mockStore.listeners.clear();
   mockSent.length = 0;
@@ -450,6 +452,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  jest.useRealTimers();
 });
 
 describe.each([

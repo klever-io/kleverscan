@@ -6,6 +6,7 @@ import {
 } from '@/components/Contract/utils';
 import api from '@/services/api';
 import getTransaction from '@/services/requests/transaction';
+import { submitMultisignTx } from '@/utils/multisign/submit';
 import React, { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { toast } from 'react-toastify';
@@ -17,6 +18,7 @@ import { toast } from 'react-toastify';
 // The list on screen, as react-query holds it.
 let mockAssets: any[] = [];
 let mockPathname = '/create-transaction';
+let mockQueue: { elementId: number }[] = [{ elementId: 0 }];
 const mockSetWarningOpen = jest.fn();
 const mockSetShowPayloadOpen = jest.fn();
 const mockSetKdaFeeAsset = jest.fn();
@@ -76,7 +78,7 @@ jest.mock('@/contexts/contract/modals', () => ({
 }));
 jest.mock('@/contexts/contract/multicontract', () => ({
   useMulticontract: () => ({
-    queue: [{ elementId: 0 }],
+    queue: mockQueue,
     totalFees: 0,
     selectedContractType: 'TransferContract',
     getEstimatedFees: () => ({ totalFees: 0, kda: 'KLV', precision: 6 }),
@@ -95,6 +97,7 @@ const mockedGetType = getType as jest.Mock;
 const mockedPrecisionParse = precisionParse as jest.Mock;
 const mockedGet = api.get as jest.Mock;
 const mockedLookup = getTransaction as unknown as jest.Mock;
+const mockedMultisign = submitMultisignTx as jest.Mock;
 const toastError = toast.error as jest.Mock;
 const toastSuccess = toast.success as jest.Mock;
 
@@ -130,7 +133,9 @@ const navigate = (pathname: string) => {
   mountProvider();
 };
 
-const later = () => new Promise(resolve => setTimeout(resolve, 0));
+const later = async () => {
+  jest.advanceTimersByTime(0);
+};
 
 const hold = () => {
   let resolve: (value: unknown) => void = () => undefined;
@@ -190,8 +195,10 @@ const sentContracts = () =>
   mockedBuild.mock.calls.flatMap(([contracts]) => contracts);
 
 beforeEach(() => {
+  jest.useFakeTimers();
   mockAssets = [];
   mockPathname = '/create-transaction';
+  mockQueue = [{ elementId: 0 }];
   served = () => FAILED;
   mockSetWarningOpen.mockReset();
   mockSetShowPayloadOpen.mockReset();
@@ -207,6 +214,9 @@ beforeEach(() => {
   });
   mockedGetType.mockReset().mockReturnValue(TRANSFER);
   mockedPrecisionParse.mockReset();
+  mockedMultisign
+    .mockReset()
+    .mockResolvedValue({ ok: true, message: 'handed over' });
   mockedLookup.mockReset().mockResolvedValue({
     data: null,
     error: 'cannot find transaction in database',
@@ -235,6 +245,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   jest.restoreAllMocks();
+  jest.useRealTimers();
 });
 
 describe('a submit while a send is in flight', () => {
@@ -318,6 +329,212 @@ describe('a submit while a send is in flight', () => {
     expect(context.txLoading).toBe(false);
     expect(warned()).toBe(false);
     expect(mockedBuild).not.toHaveBeenCalled();
+  });
+});
+
+describe('a form that closes while its transaction is prepared', () => {
+  const FIRST = { amount: 1, receiver: 'klv1first' };
+
+  const holdBuild = () => {
+    const building = hold();
+    mockedBuild.mockReturnValueOnce(building.promise);
+    return () => building.resolve({ txHash: 'h', result: {} });
+  };
+
+  const holdNonce = () => {
+    act(() => context.setSenderAccount('klv1other'));
+    const nonce = hold();
+    const answer = mockedGet.getMockImplementation() as (
+      request: unknown,
+    ) => Promise<unknown>;
+    mockedGet.mockImplementation(async (request: { service?: unknown }) =>
+      request.service === undefined ? answer(request) : nonce.promise,
+    );
+    return () => nonce.resolve({ data: { account: { Nonce: 4 } }, error: '' });
+  };
+
+  const STEPS: [string, () => () => void][] = [
+    ['the transaction was built', holdBuild],
+    ['the nonce of another sender was read', holdNonce],
+  ];
+
+  // Its popup closed; the overlay is up again when the held step answers.
+  const close = () => {
+    act(() => context.resetFormsData());
+    act(() => context.setTxLoading(true));
+  };
+
+  it.each(STEPS)(
+    'asks the wallet for nothing when it closed while %s',
+    async (_label, holdStep) => {
+      holding(10 ** 9);
+      const release = holdStep();
+      const first = await startSubmit(FIRST);
+      close();
+
+      await finish(first, release);
+
+      expect(mockWallet.signTransaction).not.toHaveBeenCalled();
+      expect(mockWallet.broadcastTransactions).not.toHaveBeenCalled();
+      expect(context.txLoading).toBe(false);
+    },
+  );
+
+  it.each(STEPS)(
+    'signs and broadcasts once when it is still open after %s',
+    async (_label, holdStep) => {
+      holding(10 ** 9);
+      const release = holdStep();
+      const first = await startSubmit(FIRST);
+      expect(mockWallet.signTransaction).not.toHaveBeenCalled();
+
+      await finish(first, release);
+
+      expect(mockWallet.signTransaction).toHaveBeenCalledTimes(1);
+      expect(mockWallet.broadcastTransactions).toHaveBeenCalledTimes(1);
+      expect(context.txLoading).toBe(false);
+    },
+  );
+
+  it('hands nothing to the multisig submit when it closed while the transaction was built', async () => {
+    holding(10 ** 9);
+    context.isMultisig.current = true;
+    const release = holdBuild();
+    const first = await startSubmit(FIRST);
+    close();
+
+    await finish(first, release);
+
+    expect(mockedMultisign).not.toHaveBeenCalled();
+    expect(context.txLoading).toBe(false);
+  });
+
+  it('hands it to the multisig submit when it is still open once the transaction is built', async () => {
+    holding(10 ** 9);
+    context.isMultisig.current = true;
+    const release = holdBuild();
+    const first = await startSubmit(FIRST);
+    expect(mockedMultisign).not.toHaveBeenCalled();
+
+    await finish(first, release);
+
+    expect(mockedMultisign).toHaveBeenCalledTimes(1);
+    expect(mockWallet.signTransaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('a submit whose values are still parsed', () => {
+  const FIRST = { amount: 1, receiver: 'klv1first' };
+  const SECOND = { amount: 2, receiver: 'klv1second' };
+
+  // The pending submit is wrapped: returned bare, the caller would wait for it.
+  const submitWithHeldParse = async (values: any, elementId = 0) => {
+    const parsing = hold();
+    mockedPrecisionParse.mockReturnValueOnce(parsing.promise);
+    const submit = { pending: Promise.resolve() };
+    await act(async () => {
+      submit.pending = context.handleSubmit(
+        values,
+        '',
+        'TransferContract',
+        elementId,
+      );
+      await later();
+    });
+    return { submit, parsed: () => parsing.resolve(undefined) };
+  };
+
+  it('builds nothing when its form closed before the values were parsed', async () => {
+    holding(10 ** 9);
+    const { submit, parsed } = await submitWithHeldParse(FIRST);
+    expect(mockedPrecisionParse).toHaveBeenCalledTimes(1);
+    act(() => context.resetFormsData());
+
+    await finish(submit.pending, parsed);
+
+    expect(mockedBuild).not.toHaveBeenCalled();
+    expect(mockWallet.signTransaction).not.toHaveBeenCalled();
+    expect(context.txLoading).toBe(false);
+  });
+
+  it('sends a form that is still open once its values are parsed', async () => {
+    holding(10 ** 9);
+    const { submit, parsed } = await submitWithHeldParse(FIRST);
+    expect(mockedBuild).not.toHaveBeenCalled();
+
+    await finish(submit.pending, parsed);
+
+    expect(sentContracts()).toEqual([{ type: TRANSFER, payload: FIRST }]);
+    expect(mockWallet.signTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens no payload dialog when its form closed before the values were parsed', async () => {
+    holding(10 ** 9);
+    context.showPayload.current = true;
+    const { submit, parsed } = await submitWithHeldParse(FIRST);
+    act(() => context.resetFormsData());
+
+    await finish(submit.pending, parsed);
+
+    expect(mockSetShowPayloadOpen).not.toHaveBeenCalled();
+    expect(context.payload).toEqual({});
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
+
+  it('opens the payload dialog for a form that is still open once its values are parsed', async () => {
+    holding(10 ** 9);
+    context.showPayload.current = true;
+    const { submit, parsed } = await submitWithHeldParse(FIRST);
+    expect(mockSetShowPayloadOpen).not.toHaveBeenCalled();
+
+    await finish(submit.pending, parsed);
+
+    expect(mockSetShowPayloadOpen).toHaveBeenCalledWith(true);
+    expect(context.payload).toEqual([
+      { type: TRANSFER, payload: FIRST, metadata: '' },
+    ]);
+  });
+
+  it('is not sent a second time when the send of an earlier submit of the same form ended first', async () => {
+    holding(10 ** 9);
+    const slow = hold();
+    mockedPrecisionParse
+      .mockResolvedValueOnce(undefined)
+      .mockReturnValueOnce(slow.promise);
+    const second = { pending: Promise.resolve() };
+    await act(async () => {
+      void context.handleSubmit(FIRST, '', 'TransferContract', 0);
+      second.pending = context.handleSubmit(FIRST, '', 'TransferContract', 0);
+      await later();
+    });
+    await act(later);
+    expect(mockWallet.broadcastTransactions).toHaveBeenCalledTimes(1);
+
+    await finish(second.pending, () => slow.resolve(undefined));
+
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+    expect(mockWallet.signTransaction).toHaveBeenCalledTimes(1);
+    expect(mockWallet.broadcastTransactions).toHaveBeenCalledTimes(1);
+    expect(context.txLoading).toBe(false);
+  });
+
+  it('builds one transaction for a queue of two whose values were parsed at the same time', async () => {
+    mockQueue = [{ elementId: 0 }, { elementId: 1 }];
+    holding(10 ** 9);
+    const first = await submitWithHeldParse(FIRST, 0);
+    const second = await submitWithHeldParse(SECOND, 1);
+    expect(mockedPrecisionParse).toHaveBeenCalledTimes(2);
+
+    await finish(second.submit.pending, second.parsed);
+    expect(mockedBuild).not.toHaveBeenCalled();
+    await finish(first.submit.pending, first.parsed);
+
+    expect(sentContracts()).toEqual([
+      { type: TRANSFER, payload: FIRST },
+      { type: TRANSFER, payload: SECOND },
+    ]);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+    expect(mockWallet.signTransaction).toHaveBeenCalledTimes(1);
   });
 });
 

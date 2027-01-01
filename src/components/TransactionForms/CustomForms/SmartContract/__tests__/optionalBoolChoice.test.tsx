@@ -114,10 +114,19 @@ afterEach(() => {
   host.remove();
 });
 
+beforeEach(() => {
+  jest.useFakeTimers();
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
 const settle = async () => {
   for (let i = 0; i < 4; i++) {
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 0));
+      jest.advanceTimersByTime(0);
+      await Promise.resolve();
     });
   }
 };

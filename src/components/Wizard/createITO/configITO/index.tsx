@@ -15,6 +15,7 @@ import {
   broadcastOnce,
   MAY_HAVE_BEEN_SENT,
 } from '@/contexts/contract/broadcastError';
+import { useMulticontract } from '@/contexts/contract/multicontract';
 import { useExtension } from '@/contexts/extension';
 import { mapTransactionError } from '@/utils/transactionError';
 import { toastIfMultisigPending } from '@/utils/multisign/toast';
@@ -22,7 +23,7 @@ import { gtagEvent } from '@/utils/gtag';
 import { parseAddress } from '@/utils/parseValues';
 import { Transaction } from '@klever/connect';
 import { useTranslation } from 'next-i18next';
-import { PropsWithChildren, useEffect, useState } from 'react';
+import { PropsWithChildren, useEffect, useRef, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { toast } from 'react-toastify';
 import { propertiesCommonDefaultValuesITO } from '..';
@@ -51,6 +52,9 @@ type ConfigITOFormData = Omit<
   endTime: string;
 };
 
+export const ITO_ASSET_KIND_UNKNOWN =
+  'The type of this asset is not known. Select the asset again.';
+
 export const WizCreateITO: React.FC<PropsWithChildren<any>> = ({
   setAddAdvanced,
   addAdvancedSteps,
@@ -69,6 +73,16 @@ export const WizCreateITO: React.FC<PropsWithChildren<any>> = ({
   };
 
   const { walletAddress, wallet } = useExtension();
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  // The picker of the asset step writes its pick to the selected queue item.
+  const { queue, parsedIndex } = useMulticontract();
+  const picked = queue[parsedIndex]?.collection;
 
   const confirmProps = {
     ...stepsProps,
@@ -234,12 +248,25 @@ export const WizCreateITO: React.FC<PropsWithChildren<any>> = ({
       }
     }
 
+    // Several packs are read by the kind of the asset: an asset the item
+    // does not hold is not read as a token.
+    const isPicked =
+      !!picked &&
+      (picked.value === data.collection || picked.assetId === data.collection);
+    const packBlocks: { packs?: unknown[] }[] = Array.isArray(data.packInfo)
+      ? data.packInfo
+      : [];
+    if (!isPicked && packBlocks.some(block => (block.packs?.length ?? 0) > 1)) {
+      toast.error(ITO_ASSET_KIND_UNKNOWN);
+      return;
+    }
+
     const contractType = 'ConfigITOContract';
     try {
       parseDates(data);
       parseUndefinedValues(data);
       parseWhitelistInfo(data);
-      parsePackInfo(data);
+      parsePackInfo(data, isPicked && picked.isNFT);
       const payload = JSON.parse(JSON.stringify(parseKda(data, contractType)));
       await precisionParse(payload, contractType);
       const parseTransaction = {
@@ -256,6 +283,8 @@ export const WizCreateITO: React.FC<PropsWithChildren<any>> = ({
           payload: parseTransaction,
         },
       ]);
+      // Closed while this was prepared: the wallet is asked for nothing.
+      if (!mounted.current) return;
       const signedTx = await wallet.signTransaction(
         Transaction.fromTransaction(unsignedTx as any),
       );

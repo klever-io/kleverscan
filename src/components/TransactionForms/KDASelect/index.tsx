@@ -30,6 +30,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { FieldError, useFormContext } from 'react-hook-form';
@@ -52,6 +53,9 @@ interface IKDASelect {
   validateFields?: string[];
   required?: boolean;
 }
+
+export const OWNED_ASSETS_NOT_LOADED =
+  'The assets of this account could not be loaded again. Reload the list, then send.';
 
 export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
   const { required } = props;
@@ -122,6 +126,8 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
   const validateFields = props?.validateFields || [];
 
   const selectedCollection = ownItem?.collection;
+  const forRoyalties =
+    contractType === 'AssetTriggerContract' && assetTriggerType === 14;
 
   const {
     data: accountAssetsList,
@@ -138,6 +144,7 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
     data: kAssetsList,
     refetch: refetchKAssetsList,
     isFetching: kAssetsFetching,
+    isError: kAssetsFailed,
   } = useQuery({
     queryKey: ['kAssetsList'],
     queryFn: getKAssets,
@@ -222,8 +229,21 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
         (asset: ICollectionList) =>
           asset.value === watchCollection || asset.assetId === watchCollection,
       );
-      if (matchedAsset && matchedAsset.value !== selectedCollection?.value) {
+      if (!matchedAsset) return;
+      if (matchedAsset.value !== selectedCollection?.value) {
         setCollection(matchedAsset, formElementId);
+        return;
+      }
+      // A reload with other royalties: the held asset takes those, and
+      // nothing else of it changes under the form.
+      if (
+        JSON.stringify(matchedAsset.royalties) !==
+        JSON.stringify(selectedCollection.royalties)
+      ) {
+        setCollection(
+          { ...selectedCollection, royalties: matchedAsset.royalties },
+          formElementId,
+        );
       }
     }
   }, [assetsList, watchCollection, selectedCollection?.value]);
@@ -232,6 +252,16 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
     refetchAssetsList();
     refetchKAssetsList();
   };
+
+  // Update Royalties fills its form from the owned list and replaces every
+  // royalty of the asset: a pick asks for that list again. Mounting already did.
+  const royaltiesAsset = forRoyalties ? selectedCollection?.value : undefined;
+  const royaltiesAssetBefore = useRef(royaltiesAsset);
+  useEffect(() => {
+    if (royaltiesAssetBefore.current === royaltiesAsset) return;
+    royaltiesAssetBefore.current = royaltiesAsset;
+    if (royaltiesAsset) refetchKAssetsList();
+  }, [royaltiesAsset]);
 
   useEffect(() => {
     collectionAssetId &&
@@ -270,6 +300,9 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
   // Only an asset id no input has shown is refused. The lists miss assets a
   // sender may use (another owner or sender, past 100): those go without one.
   const assetRefusal = (value: unknown, formValues: any) => {
+    // Update Royalties replaces every royalty from what the owned list says:
+    // after a load that failed, the list on screen may be an older one.
+    if (forRoyalties && kAssetsFailed) return OWNED_ASSETS_NOT_LOADED;
     if (neverShowsAssetId || !value) return undefined;
     if (!formValues?.collectionAssetId && !String(value).includes('/'))
       return undefined;
@@ -341,6 +374,7 @@ export const KDASelect: React.FC<PropsWithChildren<IKDASelect>> = props => {
     assetsList,
     selectedCollection?.value,
     usesOwnedAssets ? kAssetsFetching : assetsFetching,
+    kAssetsFailed,
   ]);
 
   const onChangeHandler = async (value: ICollectionList) => {

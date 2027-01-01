@@ -1,9 +1,10 @@
 import theme from '@/styles/theme';
 import { act } from 'react';
 import { createRoot, Root } from 'react-dom/client';
-import { FormProvider, useForm } from 'react-hook-form';
+import { FormProvider, useForm, UseFormReturn } from 'react-hook-form';
 import { ThemeProvider } from 'styled-components';
 import { WhitelistSection } from '../ConfigITO';
+import { RoyaltiesSection } from '../CreateAsset/RoyaltiesSection';
 import { SplitRoyaltiesSection } from '../CreateAsset/SplitRoyaltiesSection';
 import { TransferPercentageSection } from '../CreateAsset/TransferPercentageSection';
 import { URIsSection } from '../CreateAsset/URIsSection';
@@ -19,8 +20,9 @@ const mockParams = [
 jest.mock('@/contexts/contract/multicontract', () => ({
   useMulticontract: () => ({ isMultiContract: false, queue: [] }),
 }));
+const mockWallet = { address: '' };
 jest.mock('@/contexts/extension', () => ({
-  useExtension: () => ({ walletAddress: '' }),
+  useExtension: () => ({ walletAddress: mockWallet.address }),
 }));
 jest.mock('next/router', () => ({
   useRouter: () => ({ query: {}, push: jest.fn(), replace: jest.fn() }),
@@ -52,6 +54,8 @@ const mockSubmit = jest.fn();
 
 type Values = Record<string, unknown>;
 
+const held: { form?: UseFormReturn<Values> } = {};
+
 const Harness = ({
   defaults,
   children,
@@ -60,6 +64,7 @@ const Harness = ({
   children: React.ReactNode;
 }) => {
   const methods = useForm({ mode: 'all', defaultValues: defaults });
+  held.form = methods;
   return (
     <ThemeProvider theme={theme}>
       <FormProvider {...methods}>
@@ -96,6 +101,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  mockWallet.address = '';
 });
 
 // The dropdowns load through next/dynamic, one level inside another.
@@ -201,6 +207,95 @@ describe('Transfer Percentage rows', () => {
     expect(mockSubmit.mock.calls[0][0].royalties.transferPercentage).toEqual(
       left,
     );
+  });
+});
+
+// Switching on several transactions resets the mounted form to the values
+// of its link, which names no row list: the rows stay on screen.
+describe('Transfer Percentage rows after a reset of the form around them', () => {
+  const ROWS = [
+    { amount: 1, percentage: 10 },
+    { amount: 2, percentage: 20 },
+    { amount: 3, percentage: 30 },
+  ];
+  const amount = (row: number) => `royalties.transferPercentage[${row}].amount`;
+  const start = async () => {
+    await render(<TransferPercentageSection precision={2} />, {
+      transferPercentage: [{}, {}, {}],
+      royalties: { transferPercentage: ROWS },
+    });
+    await act(async () => {
+      held.form!.reset({ name: 'from the link' });
+    });
+    await settle();
+    expect(field(amount(2))?.value).toBe('3');
+  };
+  const addButton = () =>
+    Array.from(host.querySelectorAll('button')).find(
+      el => el.textContent?.trim() === 'Add',
+    ) as HTMLButtonElement;
+
+  it('adds a row below the rows it shows', async () => {
+    await start();
+
+    await click(addButton());
+
+    expect(field(amount(0))?.value).toBe('1');
+    expect(field(amount(1))?.value).toBe('2');
+    expect(field(amount(2))?.value).toBe('3');
+    expect(field(amount(3))).not.toBeNull();
+  });
+
+  it('removes the row asked for and keeps the others', async () => {
+    await start();
+
+    await click(button('Remove Transfer percentage 1'));
+
+    expect(field(amount(0))?.value).toBe('2');
+    expect(field(amount(1))?.value).toBe('3');
+    expect(field(amount(2))).toBeNull();
+    await submit();
+    expect(mockSubmit.mock.calls[0][0].royalties.transferPercentage).toEqual([
+      ROWS[1],
+      ROWS[2],
+    ]);
+  });
+
+  it('writes no row list when there are no rows to put it under', async () => {
+    await render(<TransferPercentageSection precision={2} />, {});
+    const written: string[] = [];
+    const watching = held.form!.watch((_values, { name }) => {
+      written.push(String(name));
+    });
+
+    await act(async () => {
+      held.form!.reset({ name: 'from the link' });
+    });
+    await settle();
+    watching.unsubscribe();
+
+    expect(held.form!.getValues('name')).toBe('from the link');
+    expect(written).not.toContain('transferPercentage');
+  });
+});
+
+describe('the receiver of the royalties', () => {
+  it('starts as the connected wallet for a new asset', async () => {
+    mockWallet.address = ADDRESS_A;
+
+    await render(<RoyaltiesSection isFungible />, {});
+
+    expect(field('royalties.address')?.value).toBe(ADDRESS_A);
+  });
+
+  it('is left as it is for royalties that are those of an asset', async () => {
+    mockWallet.address = ADDRESS_A;
+
+    await render(<RoyaltiesSection isFungible fromAsset />, {
+      royalties: { address: ADDRESS_B },
+    });
+
+    expect(field('royalties.address')?.value).toBe(ADDRESS_B);
   });
 });
 

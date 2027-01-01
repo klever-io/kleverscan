@@ -98,6 +98,10 @@ jest.mock('@/utils/contracts', () => {
 });
 jest.mock('@/utils/kvm', () => ({ isKVMAvailable: () => false }));
 jest.mock('@/utils/networkFunctions', () => ({ getNetwork: () => 'Testnet' }));
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useIsFetching: () => 0,
+}));
 jest.mock('@/components/TransactionForms/KDASelect', () => ({
   KDASelect: () => null,
 }));
@@ -122,6 +126,7 @@ let root: Root;
 let host: HTMLDivElement;
 
 beforeEach(() => {
+  jest.useFakeTimers();
   mockHandleSubmit.mockClear();
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -131,12 +136,13 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  jest.useRealTimers();
 });
 
 const settle = async () => {
   for (let i = 0; i < 4; i++) {
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 0));
+      jest.advanceTimersByTime(0);
     });
   }
 };

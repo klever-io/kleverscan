@@ -1460,6 +1460,8 @@ describe('ContractWriteTab review repairs', () => {
     'Leave this empty: a value for an optional argument cannot be sent from this form yet';
   const TOKEN_TYPE_ERROR =
     'A KdaTokenType inside a struct, a list or an Option cannot be sent from this form yet';
+  const TOKEN_TYPE_ENUM_ERROR =
+    'A KdaTokenType can only be sent with an ABI that describes it as an enum';
   const WITH_FIELDS = (subject: string) =>
     `${subject} is a variant of Action with fields, which cannot be sent from this form yet`;
 
@@ -1486,10 +1488,55 @@ describe('ContractWriteTab review repairs', () => {
       expect((await sent()).data).toBe('setData');
     });
 
+    // As a generated ABI declares it. The numbers are those of this fixture.
+    const ENUM_TYPES = {
+      ...TYPES,
+      KdaTokenType: {
+        type: 'enum',
+        variants: [
+          { name: 'Fungible', discriminant: 0 },
+          { name: 'NonFungible', discriminant: 1 },
+          { name: 'SemiFungible', discriminant: 2 },
+        ],
+      },
+    };
+
+    it.each([
+      ['KdaTokenType', 'NonFungible', 'setData@01'],
+      ['KdaTokenType', '2', 'setData@02'],
+      ['Option<KdaTokenType>', 'NonFungible', 'setData@' + '01' + '01'],
+      ['Option<KdaTokenType>', '2', 'setData@' + '01' + '02'],
+      ['Option<KdaTokenType>', '0', 'setData@' + '01' + '00'],
+    ])(
+      'sends %s holding %s as %s when the ABI has its enum',
+      async (type, value, data) => {
+        open([{ name: 'data', type }], ENUM_TYPES);
+        enter(0, value);
+        write();
+
+        expect((await sent()).data).toBe(data);
+      },
+    );
+
+    it.each([
+      ['Token', '{"n":1,"kind":"NonFungible"}'],
+      ['List<KdaTokenType>', '["NonFungible"]'],
+    ])(
+      'still refuses %s holding %s when the ABI has its enum',
+      async (type, value) => {
+        open([{ name: 'data', type }], ENUM_TYPES);
+        enter(0, value);
+
+        await refused(`${TOKEN_TYPE_ERROR} (data)`);
+      },
+    );
+
     it.each([
       ['Token', '{"n":1,"kind":"Fungible"}', TOKEN_TYPE_ERROR],
       ['List<KdaTokenType>', '["Fungible"]', TOKEN_TYPE_ERROR],
       ['Option<KdaTokenType>', 'Fungible', TOKEN_TYPE_ERROR],
+      ['KdaTokenType', 'Fungible', TOKEN_TYPE_ENUM_ERROR],
+      ['KdaTokenType', '1', TOKEN_TYPE_ENUM_ERROR],
       ['Action', '1', WITH_FIELDS('This value')],
       ['Action', 'Pay', WITH_FIELDS('This value')],
       ['Holder', '{"a":1}', WITH_FIELDS('Field "a" in Holder')],

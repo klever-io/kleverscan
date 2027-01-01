@@ -25,6 +25,8 @@ export const OPTIONAL_ERROR =
   'Leave this empty: a value for an optional argument cannot be sent from this form yet';
 export const TOKEN_TYPE_ERROR =
   'A KdaTokenType inside a struct, a list or an Option cannot be sent from this form yet';
+export const TOKEN_TYPE_ENUM_ERROR =
+  'A KdaTokenType can only be sent with an ABI that describes it as an enum';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -186,14 +188,18 @@ export const hasNestedTokenType = (
 ): boolean =>
   rawType !== 'KdaTokenType' && carriesTokenType(parsed(value), rawType, types);
 
+// At top level, also under one Option<, the form sends an enum of the ABI as
+// its number, one byte. Anywhere else the encoder writes the name as text.
 export const validateTokenTypeArgument = (
   value: unknown,
   rawType?: unknown,
   types?: Types,
-): true | string =>
-  isBlank(value) ||
-  !hasNestedTokenType(rawType, types, value) ||
-  TOKEN_TYPE_ERROR;
+): true | string => {
+  if (isBlank(value)) return true;
+  if (enumArgumentName(rawType, types) === 'KdaTokenType') return true;
+  if (rawType === 'KdaTokenType') return TOKEN_TYPE_ENUM_ERROR;
+  return !hasNestedTokenType(rawType, types, value) || TOKEN_TYPE_ERROR;
+};
 
 // The item type of a list as its ABI writes it, also under one Option<.
 export const listItemType = (rawType?: string): string | undefined => {

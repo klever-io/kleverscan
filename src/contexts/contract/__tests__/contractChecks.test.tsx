@@ -172,6 +172,7 @@ const fetchAccount = async (account: any, response?: any) => {
 };
 
 beforeEach(() => {
+  jest.useFakeTimers();
   mockAssets = [];
   mockTotalFees = 0;
   mockRoyalties = {};
@@ -194,6 +195,7 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount());
+  jest.useRealTimers();
 });
 
 const parsedPayload = () => mockedPrecisionParse.mock.calls[0][0];
@@ -740,7 +742,7 @@ describe('a second look before the balance warning', () => {
 
     await act(async () => {
       answer();
-      await new Promise(resolve => setTimeout(resolve, 0));
+      jest.advanceTimersByTime(0);
     });
     expect(warned()).toBe(true);
     expect(context.txLoading).toBe(false);

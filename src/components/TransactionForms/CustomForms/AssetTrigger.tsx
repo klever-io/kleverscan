@@ -319,12 +319,13 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
   // is kept, so a row added or removed by hand is seen and noted as typed.
   const filledRows = useRef(0);
   const transferRows = watch('transferPercentage')?.length ?? 0;
-  const rowsNow = () => getValues('transferPercentage')?.length ?? 0;
   useEffect(() => {
-    filledRows.current = rowsNow();
+    filledRows.current = getValues('transferPercentage')?.length ?? 0;
   }, [triggerType, collection?.value, royaltiesKey]);
   useEffect(() => {
-    if (rowsNow() !== filledRows.current) {
+    // A reset by the host form leaves no list at all: that is not the user.
+    const rows = getValues('transferPercentage');
+    if (Array.isArray(rows) && rows.length !== filledRows.current) {
       typed.current.add(rowsChanged('transferPercentage'));
     }
   }, [transferRows]);

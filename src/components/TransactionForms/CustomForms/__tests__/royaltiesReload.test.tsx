@@ -386,6 +386,60 @@ describe('Update Royalties: the row lists under a reload', () => {
     ]);
   });
 
+  // Switching "Multiple transactions in one" resets the mounted form to the
+  // values of its link, which holds no rows for a list nobody typed in.
+  const hostReset = async () => {
+    await act(async () => {
+      methods.reset({ triggerType: 14, collection: 'TST-AAAA' });
+    });
+  };
+  const TWO_ROWS = {
+    ...CACHED,
+    transferPercentage: [
+      { amount: 100000, percentage: 500 },
+      { amount: 200000, percentage: 500 },
+    ],
+  };
+
+  it('still lets untouched transfer rows follow a reload after the form was reset by its host', async () => {
+    await open(TWO_ROWS);
+    await hostReset();
+    expect(field('royalties.transferPercentage[1].amount')).toBe('200');
+
+    await reload({
+      ...TWO_ROWS,
+      itoPercentage: 2000,
+      transferPercentage: [
+        { amount: 100000, percentage: 800 },
+        { amount: 200000, percentage: 500 },
+      ],
+    });
+
+    expect(field('royalties.itoPercentage')).toBe('20');
+    expect(field('royalties.transferPercentage[0].percentage')).toBe('8');
+    const royalties = await sentToNode();
+    expect(royalties.transferPercentage).toEqual([
+      { amount: 100000, percentage: 800 },
+      { amount: 200000, percentage: 500 },
+    ]);
+  });
+
+  it('follows a second reload after a first one changed the number of rows', async () => {
+    await open(TWO_ROWS);
+    await reload({
+      ...TWO_ROWS,
+      transferPercentage: [{ amount: 100000, percentage: 500 }],
+    });
+    expect(input('royalties.transferPercentage[1].amount')).toBeNull();
+
+    await reload({
+      ...TWO_ROWS,
+      transferPercentage: [{ amount: 100000, percentage: 800 }],
+    });
+
+    expect(field('royalties.transferPercentage[0].percentage')).toBe('8');
+  });
+
   it('takes a list with other rows when none of its rows was touched', async () => {
     await open();
     await type('royalties.transferFixed', '3');

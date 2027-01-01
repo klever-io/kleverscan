@@ -137,7 +137,7 @@ afterEach(() => {
 const sendPacks = async (
   picked: unknown,
   typed: string,
-  packs: { amount: number; price: number }[],
+  packs?: { amount: number; price: number }[],
 ) => {
   mockQueue[0] = { elementId: 0, collection: picked };
   await act(async () => {
@@ -201,6 +201,15 @@ describe('ITO wizard: the packs it sends', () => {
       expect(mockedBuild).not.toHaveBeenCalled();
     },
   );
+
+  it('does not take a block without packs for several packs', async () => {
+    await sendPacks(undefined, 'NFT-AB12', undefined);
+
+    // It fails further on, on its own missing list.
+    expect(mockedToastError).toHaveBeenCalledTimes(1);
+    expect(mockedToastError).not.toHaveBeenCalledWith(ITO_ASSET_KIND_UNKNOWN);
+    expect(mockedBuild).not.toHaveBeenCalled();
+  });
 
   it('sends a single pack as typed without knowing the kind of the asset', async () => {
     await sendPacks(undefined, 'NFT-AB12', [{ amount: 10, price: 40 }]);

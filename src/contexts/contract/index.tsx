@@ -122,6 +122,8 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
   // replaces its own.
   const collected = useRef(new Map<number, IFormPayload>());
   const sending = useRef(false);
+  // Raised by every resetFormsData: a submit parsed across one stores nothing.
+  const resets = useRef(0);
   // Contract type of a send outside the queue (a wizard); null for the queue.
   const outsideQueue = useRef<string | null>(null);
   // True only while submitForms submits every form of the queue.
@@ -529,6 +531,10 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
         },
       );
 
+      // The form that asked is gone (closed while this was prepared): the
+      // wallet is asked for nothing.
+      if (formsData.current !== formPayloads) return;
+
       if (isMultisig.current) {
         const senderAddress =
           senderAccount !== walletAddress ? senderAccount : walletAddress;
@@ -590,6 +596,7 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
   };
 
   const resetFormsData = () => {
+    resets.current += 1;
     ignoreCheckAmount.current = false;
     formsData.current = [];
     collected.current.clear();
@@ -650,6 +657,7 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
     elementId?: number,
   ) => {
     if (refusedWhileSending()) return;
+    const resetsAtStart = resets.current;
     setTxLoading(true);
 
     let payload;
@@ -682,6 +690,8 @@ export const ContractProvider: React.FC<PropsWithChildren> = ({ children }) => {
 
     // A send that started while this one was parsed keeps the overlay.
     if (refusedWhileSending()) return;
+    // Its form closed, or another send of it ended, while this one was parsed.
+    if (resets.current !== resetsAtStart) return;
 
     if (elementId === undefined) {
       // A wizard sends its one contract outside the queue.

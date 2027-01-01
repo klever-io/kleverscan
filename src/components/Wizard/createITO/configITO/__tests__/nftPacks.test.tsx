@@ -15,6 +15,8 @@ const mockQueue: { elementId: number; collection?: unknown }[] = [
   { elementId: 0 },
 ];
 const mockForm: { current?: UseFormReturn<Record<string, unknown>> } = {};
+const mockSign = jest.fn();
+const mockBroadcast = jest.fn();
 
 jest.mock('@/components/Contract/utils', () => ({
   buildTransaction: jest.fn(),
@@ -33,8 +35,8 @@ jest.mock('@/contexts/extension', () => ({
   useExtension: () => ({
     walletAddress: 'klv1wallet',
     wallet: {
-      signTransaction: jest.fn(async () => ({})),
-      broadcastTransactions: jest.fn(async () => ['hash']),
+      signTransaction: (...args: unknown[]) => mockSign(...args),
+      broadcastTransactions: (...args: unknown[]) => mockBroadcast(...args),
     },
   }),
 }));
@@ -119,6 +121,8 @@ beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
   mockedBuild.mockReset().mockResolvedValue({ result: {}, txHash: 'h' });
   mockedToastError.mockReset();
+  mockSign.mockReset().mockResolvedValue({});
+  mockBroadcast.mockReset().mockResolvedValue(['hash']);
   mockQueue[0] = { elementId: 0 };
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -216,5 +220,42 @@ describe('ITO wizard: the packs it sends', () => {
 
     expect(builtPacks()).toEqual([{ amount: 10, price: 40 }]);
     expect(mockedToastError).not.toHaveBeenCalled();
+  });
+});
+
+describe('ITO wizard: closed while its transaction is built', () => {
+  // The wizard waits for the build when sendPacks returns.
+  const sendWithHeldBuild = async () => {
+    let finishBuild: (value: unknown) => void = () => undefined;
+    mockedBuild.mockImplementationOnce(
+      () => new Promise(resolve => (finishBuild = resolve)),
+    );
+    await sendPacks(NFT, 'NFT-AB12', TWO_PACKS);
+    expect(mockedBuild).toHaveBeenCalledTimes(1);
+    expect(mockSign).not.toHaveBeenCalled();
+    return () =>
+      act(async () => {
+        finishBuild({ result: {}, txHash: 'h' });
+        jest.advanceTimersByTime(0);
+      });
+  };
+
+  it('asks the wallet for nothing once the wizard is gone', async () => {
+    const finishBuild = await sendWithHeldBuild();
+    act(() => root.unmount());
+
+    await finishBuild();
+
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(mockBroadcast).not.toHaveBeenCalled();
+  });
+
+  it('signs and broadcasts once while the wizard is still open', async () => {
+    const finishBuild = await sendWithHeldBuild();
+
+    await finishBuild();
+
+    expect(mockSign).toHaveBeenCalledTimes(1);
+    expect(mockBroadcast).toHaveBeenCalledTimes(1);
   });
 });

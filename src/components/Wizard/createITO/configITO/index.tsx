@@ -23,7 +23,7 @@ import { gtagEvent } from '@/utils/gtag';
 import { parseAddress } from '@/utils/parseValues';
 import { Transaction } from '@klever/connect';
 import { useTranslation } from 'next-i18next';
-import { PropsWithChildren, useEffect, useState } from 'react';
+import { PropsWithChildren, useEffect, useRef, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { toast } from 'react-toastify';
 import { propertiesCommonDefaultValuesITO } from '..';
@@ -73,6 +73,13 @@ export const WizCreateITO: React.FC<PropsWithChildren<any>> = ({
   };
 
   const { walletAddress, wallet } = useExtension();
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   // The picker of the asset step writes its pick to the selected queue item.
   const { queue, parsedIndex } = useMulticontract();
   const picked = queue[parsedIndex]?.collection;
@@ -276,6 +283,8 @@ export const WizCreateITO: React.FC<PropsWithChildren<any>> = ({
           payload: parseTransaction,
         },
       ]);
+      // Closed while this was prepared: the wallet is asked for nothing.
+      if (!mounted.current) return;
       const signedTx = await wallet.signTransaction(
         Transaction.fromTransaction(unsignedTx as any),
       );

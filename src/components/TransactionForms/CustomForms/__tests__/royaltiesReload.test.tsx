@@ -4,7 +4,8 @@ import { act, useState } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { FormProvider, useForm, UseFormReturn } from 'react-hook-form';
 import { ThemeProvider } from 'styled-components';
-import AssetTrigger from '../AssetTrigger';
+import { toast } from 'react-toastify';
+import AssetTrigger, { ROYALTIES_ROWS_CHANGED } from '../AssetTrigger';
 
 // The real picker and the real form: the asset list reloads under an open
 // Update Royalties, and what the node gets is compared with the newest list.
@@ -167,6 +168,7 @@ let host: HTMLDivElement;
 beforeEach(() => {
   mockSubmit.mockClear();
   mockSetAssetId.mockClear();
+  (toast.error as jest.Mock).mockClear();
   mockQueue[0] = { elementId: 0, contractType: 'AssetTriggerContract' };
   host = document.createElement('div');
   document.body.appendChild(host);
@@ -228,12 +230,24 @@ const addRowButton = (rowInput: string) => {
   return undefined;
 };
 
-const sentToNode = async () => {
+const submitForm = async () => {
   await act(async () => {
     host
       .querySelector('form')!
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   });
+};
+
+// A list kept as typed against other rows of the asset is not sent: the
+// owner is told, and the rows of the asset are on screen again.
+const refusedForItsRows = async () => {
+  await submitForm();
+  expect(mockSubmit).not.toHaveBeenCalled();
+  expect(toast.error).toHaveBeenCalledWith(ROYALTIES_ROWS_CHANGED);
+};
+
+const sentToNode = async () => {
+  await submitForm();
   expect(mockSubmit).toHaveBeenCalledTimes(1);
   const payload = await precisionParse(
     { ...mockSubmit.mock.calls[0][0], assetId: 'TST-AAAA' },
@@ -326,7 +340,7 @@ describe('Update Royalties: the row lists under a reload', () => {
 
     await reload({
       ...CACHED,
-      transferPercentage: [{ amount: 100000, percentage: 900 }],
+      transferPercentage: [{ amount: 250000, percentage: 900 }],
       splitRoyalties: [
         {
           address: 'klv1split',
@@ -341,6 +355,7 @@ describe('Update Royalties: the row lists under a reload', () => {
     expect(field('royalties.transferPercentage[0].amount')).toBe('300');
     expect(field('royalties.transferPercentage[0].percentage')).toBe('9');
     const royalties = await sentToNode();
+    expect(toast.error).not.toHaveBeenCalled();
     expect(royalties.transferPercentage).toEqual([
       { amount: 300000, percentage: 900 },
     ]);
@@ -379,10 +394,12 @@ describe('Update Royalties: the row lists under a reload', () => {
     });
 
     expect(field('royalties.transferPercentage[0].percentage')).toBe('5');
+
+    await refusedForItsRows();
     const royalties = await sentToNode();
     expect(royalties.transferPercentage).toEqual([
+      { amount: 100000, percentage: 800 },
       { amount: 200000, percentage: 500 },
-      { amount: 300000, percentage: 700 },
     ]);
   });
 
@@ -467,7 +484,7 @@ describe('Update Royalties: the row lists under a reload', () => {
     expect(field('royalties.transferPercentage[0].percentage')).toBe('8');
   });
 
-  it('keeps a typed percentage with its receiver when the reload has another receiver in its place', async () => {
+  it('does not move a typed percentage to another receiver the reload has in its place', async () => {
     await open();
     await type(`${SPLIT}.percentITOPercentage`, '40');
 
@@ -484,9 +501,13 @@ describe('Update Royalties: the row lists under a reload', () => {
 
     expect(field(`${SPLIT}.address`)).toBe('klv1split');
     expect(field(`${SPLIT}.percentITOPercentage`)).toBe('40');
+
+    await refusedForItsRows();
+    expect(field(`${SPLIT}.address`)).toBe('klv1other');
+    expect(field(`${SPLIT}.percentITOPercentage`)).toBe('100');
     const royalties = await sentToNode();
-    expect(Object.keys(royalties.splitRoyalties)).toEqual(['klv1split']);
-    expect(royalties.splitRoyalties.klv1split.percentITOPercentage).toBe(4000);
+    expect(Object.keys(royalties.splitRoyalties)).toEqual(['klv1other']);
+    expect(royalties.splitRoyalties.klv1other.percentITOPercentage).toBe(10000);
   });
 
   it('keeps the cells of a row whose address was typed over', async () => {
@@ -518,6 +539,178 @@ describe('Update Royalties: the row lists under a reload', () => {
     expect(field('royalties.itoPercentage')).toBe('20');
     expect(input('royalties.splitRoyalties[1].address')).toBeTruthy();
     expect(field(`${SPLIT}.address`)).toBe('klv1split');
+  });
+
+  it('refuses once and shows the rows of the asset when a typed list no longer matches them', async () => {
+    await open();
+    await type(`${SPLIT}.percentITOPercentage`, '40');
+    const both = [
+      ...CACHED.splitRoyalties,
+      {
+        address: 'klv1other',
+        percentTransferPercentage: 5000,
+        percentITOPercentage: 0,
+      },
+    ];
+
+    await reload({ ...CACHED, splitRoyalties: both });
+    expect(field(`${SPLIT}.percentITOPercentage`)).toBe('40');
+    expect(input('royalties.splitRoyalties[1].address')).toBeNull();
+
+    await refusedForItsRows();
+    expect(field(`${SPLIT}.percentITOPercentage`)).toBe('100');
+    expect(field('royalties.splitRoyalties[1].address')).toBe('klv1other');
+    const royalties = await sentToNode();
+    expect(Object.keys(royalties.splitRoyalties)).toEqual([
+      'klv1split',
+      'klv1other',
+    ]);
+  });
+
+  it('sends a typed list as it is when the asset still has the rows it had', async () => {
+    await open();
+    await type(`${SPLIT}.percentITOPercentage`, '40');
+
+    await reload({ ...CACHED, itoPercentage: 2000 });
+
+    const royalties = await sentToNode();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(royalties.itoPercentage).toBe(2000);
+    expect(royalties.splitRoyalties.klv1split.percentITOPercentage).toBe(4000);
+  });
+
+  describe('after the rows were loaded again', () => {
+    const OTHER = {
+      address: 'klv1other',
+      percentTransferPercentage: 5000,
+      percentITOPercentage: 0,
+    };
+
+    it('lets a cell that was typed before follow the next reload', async () => {
+      await open();
+      await type(`${SPLIT}.percentITOPercentage`, '40');
+      await reload({
+        ...CACHED,
+        splitRoyalties: [...CACHED.splitRoyalties, OTHER],
+      });
+      await refusedForItsRows();
+
+      await reload({
+        ...CACHED,
+        splitRoyalties: [
+          { ...CACHED.splitRoyalties[0], percentITOPercentage: 2500 },
+          OTHER,
+        ],
+      });
+
+      expect(field(`${SPLIT}.percentITOPercentage`)).toBe('25');
+      await sentToNode();
+    });
+
+    it('takes another number of transfer rows as its own, not as rows changed by hand', async () => {
+      const three = [
+        ...TWO_ROWS.transferPercentage,
+        { amount: 300000, percentage: 500 },
+      ];
+      await open(TWO_ROWS);
+      await press(
+        host.querySelector('[aria-label="Remove Transfer percentage 1"]'),
+      );
+      await reload({ ...TWO_ROWS, transferPercentage: three });
+      await refusedForItsRows();
+      expect(field('royalties.transferPercentage[2].amount')).toBe('300');
+
+      await reload({
+        ...TWO_ROWS,
+        transferPercentage: [
+          three[0],
+          three[1],
+          { amount: 300000, percentage: 900 },
+        ],
+      });
+
+      expect(field('royalties.transferPercentage[2].percentage')).toBe('9');
+      (toast.error as jest.Mock).mockClear();
+      await sentToNode();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it('holds nothing against another asset that is picked after', async () => {
+      await open();
+      await type(`${SPLIT}.percentITOPercentage`, '40');
+      await reload({
+        ...CACHED,
+        splitRoyalties: [...CACHED.splitRoyalties, OTHER],
+      });
+
+      const second = {
+        ...listed({ ...CACHED, splitRoyalties: [OTHER] }),
+        label: 'TST-BBBB',
+        value: 'TST-BBBB',
+        assetId: 'TST-BBBB',
+      };
+      mockLists.owned = [...mockLists.owned, second];
+      await act(async () => {
+        methods.setValue('collection', 'TST-BBBB');
+        mockQueue[0] = { ...mockQueue[0], collection: second };
+        mockRender.force();
+      });
+      expect(field(`${SPLIT}.address`)).toBe('klv1other');
+
+      await sentToNode();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it('holds nothing against a form that was filled anew for another trigger type and back', async () => {
+      await open();
+      await type(`${SPLIT}.percentITOPercentage`, '40');
+      await reload({
+        ...CACHED,
+        splitRoyalties: [...CACHED.splitRoyalties, OTHER],
+      });
+
+      await act(async () => {
+        methods.setValue('triggerType', 6);
+      });
+      await act(async () => {
+        methods.setValue('triggerType', 14);
+      });
+
+      expect(field('royalties.splitRoyalties[1].address')).toBe('klv1other');
+      await sentToNode();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+  });
+
+  // Transfer rows are told apart by their amount alone.
+  it('asks the owner to look again when a transfer row got another amount under a typed cell', async () => {
+    const rows = (...amounts: number[]) =>
+      amounts.map(amount => ({ amount: amount * 1000, percentage: 500 }));
+    await open({ ...CACHED, transferPercentage: rows(100, 200) });
+    await type('royalties.transferPercentage[1].percentage', '6');
+
+    await reload({ ...CACHED, transferPercentage: rows(200, 300) });
+    expect(field('royalties.transferPercentage[1].amount')).toBe('200');
+    expect(field('royalties.transferPercentage[1].percentage')).toBe('6');
+
+    await refusedForItsRows();
+    const royalties = await sentToNode();
+    expect(royalties.transferPercentage).toEqual(rows(200, 300));
+  });
+
+  it('sends rows the user removed one of when the asset still has the rows it had', async () => {
+    await open(TWO_ROWS);
+    await press(
+      host.querySelector('[aria-label="Remove Transfer percentage 1"]'),
+    );
+
+    await reload({ ...TWO_ROWS, itoPercentage: 2000 });
+
+    const royalties = await sentToNode();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(royalties.transferPercentage).toEqual([
+      { amount: 200000, percentage: 500 },
+    ]);
   });
 
   it('takes a list with other rows when none of its rows was touched', async () => {

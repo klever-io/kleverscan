@@ -39,6 +39,7 @@ import {
   royaltiesFill,
   royaltiesFormValues,
   royaltiesRefill,
+  RoyaltyList,
   rowsChanged,
 } from './utils';
 import { getKDAFeePoolHelperText } from './utils/kdaFeePool';
@@ -103,6 +104,9 @@ export const ROYALTIES_NOT_LOADED =
 
 export const ROYALTIES_LOADING =
   'The royalties of this asset are still loading. Try again in a moment.';
+
+export const ROYALTIES_ROWS_CHANGED =
+  'The royalty rows of this asset changed while you edited them. They were loaded again: check them before you send.';
 
 // Update Royalties replaces every royalty of the asset: the form starts from
 // what the asset has, and is not sent without knowing it.
@@ -224,6 +228,15 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
   // The list KDASelect takes the royalties of the picked asset from.
   const ownedAssetsLoading = useIsFetching({ queryKey: ['kAssetsList'] }) > 0;
 
+  // The royalties the inputs were last filled with, and the asset they are of.
+  const filled = useRef<{ asset?: string; royalties?: IRoyaltiesForm }>({});
+  // The royalties inputs the user changed by hand since they were filled.
+  const typed = useRef(new Set<string>());
+  // Row lists kept as typed while the asset got other rows: not sent as is.
+  const staleRows = useRef(new Set<RoyaltyList>());
+  // The number of transfer rows after a fill: see the effects further down.
+  const filledRows = useRef(0);
+
   const metadataProps = {
     metadata,
     setMetadata,
@@ -251,6 +264,26 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
       toast.error(ROYALTIES_LOADING);
       return;
     }
+    // Rows kept as typed while the asset got other ones are not sent: the
+    // rows of the asset are shown again, for the owner to look at first.
+    if (dataDeepCopy.triggerType === 14 && current && staleRows.current.size) {
+      staleRows.current.forEach(list => {
+        Array.from(typed.current)
+          .filter(name => name.startsWith(`royalties.${list}[`))
+          .forEach(name => typed.current.delete(name));
+        setValue(`royalties.${list}`, current[list]);
+      });
+      if (staleRows.current.has('transferPercentage')) {
+        filledRows.current = current.transferPercentage.length;
+        setValue(
+          'transferPercentage',
+          royaltiesFill(current).transferPercentage,
+        );
+      }
+      staleRows.current.clear();
+      toast.error(ROYALTIES_ROWS_CHANGED);
+      return;
+    }
     parseURIs(data);
     // A mode switch empties the item under a form that still shows its text.
     if (dataDeepCopy.triggerType === 8) {
@@ -264,10 +297,6 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
   };
 
   const resetFor = useRef<unknown>(NOT_RESET);
-  // The royalties the inputs were last filled with, and the asset they are of.
-  const filled = useRef<{ asset?: string; royalties?: IRoyaltiesForm }>({});
-  // The royalties inputs the user changed by hand since they were filled.
-  const typed = useRef(new Set<string>());
   const noteTyped = (event: React.FormEvent<HTMLFormElement>) => {
     const { name } = event.target as HTMLInputElement;
     if (name?.startsWith('royalties.')) typed.current.add(name);
@@ -280,6 +309,7 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
     if (resetFor.current !== triggerType) {
       resetFor.current = triggerType;
       typed.current.clear();
+      staleRows.current.clear();
       reset({
         triggerType,
         ...heldAsset(getValues()),
@@ -295,17 +325,20 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
     if (!current) return;
     // The same asset, reloaded with other royalties: what was typed stays.
     if (before.royalties && before.asset === collection?.value) {
-      royaltiesRefill(
+      const { writes, kept } = royaltiesRefill(
         before.royalties,
         getValues('royalties'),
         current,
         typed.current,
-      ).forEach(([name, value]) => setValue(name, value));
+      );
+      writes.forEach(([name, value]) => setValue(name, value));
+      kept.forEach(list => staleRows.current.add(list));
       return;
     }
 
     // Another asset under an open Update Royalties, or one that just loaded.
     typed.current.clear();
+    staleRows.current.clear();
     const { transferPercentage, splitRoyalties, ...fields } = current;
     Object.entries(fields).forEach(([name, value]) =>
       setValue(`royalties.${name}`, value),
@@ -317,7 +350,6 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
 
   // Transfer rows have no address to know them by. Their number after a fill
   // is kept, so a row added or removed by hand is seen and noted as typed.
-  const filledRows = useRef(0);
   const transferRows = watch('transferPercentage')?.length ?? 0;
   useEffect(() => {
     filledRows.current = getValues('transferPercentage')?.length ?? 0;

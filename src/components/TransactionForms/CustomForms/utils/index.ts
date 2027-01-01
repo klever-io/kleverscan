@@ -375,9 +375,16 @@ const sameInput = (a: unknown, b: unknown): boolean => {
 };
 
 type RoyaltyRow = Record<string, unknown>;
+export type RoyaltyList = 'transferPercentage' | 'splitRoyalties';
 
 // What `typed` holds for a list the user added a row to or removed one from.
 export const rowsChanged = (list: string) => `royalties.${list}[]`;
+
+export interface IRoyaltiesRefill {
+  writes: [string, unknown][];
+  // Lists left as the user has them while the asset now has other rows.
+  kept: RoyaltyList[];
+}
 
 // The royalties of the asset changed under an open form: an input the user
 // left alone takes the new value. `typed` names the inputs changed by hand.
@@ -386,8 +393,9 @@ export const royaltiesRefill = (
   form: Partial<Record<keyof IRoyaltiesForm, unknown>> | undefined,
   next: IRoyaltiesForm,
   typed: ReadonlySet<string>,
-): [string, unknown][] => {
+): IRoyaltiesRefill => {
   const writes: [string, unknown][] = [];
+  const kept: RoyaltyList[] = [];
   // A value typed back to what was filled in is still the user's.
   const touched = (name: string, was: unknown, shown: unknown) =>
     typed.has(name) || !sameInput(was, shown);
@@ -403,23 +411,40 @@ export const royaltiesRefill = (
   );
 
   const lists = { transferPercentage, splitRoyalties };
-  (Object.keys(lists) as (keyof typeof lists)[]).forEach(list => {
+  (Object.keys(lists) as RoyaltyList[]).forEach(list => {
     const was: RoyaltyRow[] = filled[list];
     const now: RoyaltyRow[] = lists[list];
+    // The user's rows stay as they are; noted when the asset has other ones.
+    const keep = () => {
+      if (JSON.stringify(now) !== JSON.stringify(was)) kept.push(list);
+    };
     // Rows were added or removed by hand: which row is which is not known.
-    if (typed.has(rowsChanged(list))) return;
+    if (typed.has(rowsChanged(list))) return keep();
     const rows = form?.[list];
     const shown: RoyaltyRow[] = Array.isArray(rows) ? rows : [];
     const rowsMatch = (other: RoyaltyRow[]) =>
       other.length === was.length &&
       other.every((row, index) => row?.address === was[index].address);
+    const name = (index: number, key: string) =>
+      `royalties.${list}[${index}].${key}`;
 
     // The same rows before, after and on screen: cell by cell.
     if (rowsMatch(shown) && rowsMatch(now)) {
+      // Transfer rows are told apart by their amount alone: with another
+      // amount at a place, a cell typed there may belong to another row.
+      const otherAmounts =
+        list === 'transferPercentage' &&
+        now.some((row, index) => !sameInput(row.amount, was[index].amount));
+      const edited = was.some((row, index) =>
+        Object.keys(row).some(key =>
+          touched(name(index, key), row[key], shown[index]?.[key]),
+        ),
+      );
+      if (otherAmounts && edited) return keep();
       now.forEach((row, index) =>
         Object.keys(row).forEach(key =>
           cell(
-            `royalties.${list}[${index}].${key}`,
+            name(index, key),
             was[index][key],
             shown[index]?.[key],
             row[key],
@@ -432,18 +457,20 @@ export const royaltiesRefill = (
     // Other rows: taken whole, unless a row was edited, added or removed.
     const untouched =
       rowsMatch(shown) &&
-      !Array.from(typed).some(name => name.startsWith(`royalties.${list}[`)) &&
+      !Array.from(typed).some(typedName =>
+        typedName.startsWith(`royalties.${list}[`),
+      ) &&
       was.every((row, index) =>
         Object.keys(row).every(key => sameInput(row[key], shown[index]?.[key])),
       );
-    if (!untouched) return;
+    if (!untouched) return keep();
     writes.push([`royalties.${list}`, now]);
     if (list === 'transferPercentage') {
       writes.push(['transferPercentage', now.map(() => ({}))]);
     }
   });
 
-  return writes;
+  return { writes, kept };
 };
 
 // A trigger type change empties the form, while the picker goes on showing

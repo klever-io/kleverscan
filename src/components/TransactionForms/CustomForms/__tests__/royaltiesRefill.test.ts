@@ -15,13 +15,18 @@ const FILLED: IRoyaltiesForm = {
 };
 const NOTHING_TYPED = new Set<string>();
 
+const writes = (...args: Parameters<typeof royaltiesRefill>) =>
+  royaltiesRefill(...args).writes;
+const kept = (...args: Parameters<typeof royaltiesRefill>) =>
+  royaltiesRefill(...args).kept;
+
 describe('royaltiesRefill', () => {
   it('gives an input the user left alone the reloaded value', () => {
     const next = { ...FILLED, itoPercentage: 20 };
 
-    expect(royaltiesRefill(FILLED, { ...FILLED }, next, NOTHING_TYPED)).toEqual(
-      [['royalties.itoPercentage', 20]],
-    );
+    expect(writes(FILLED, { ...FILLED }, next, NOTHING_TYPED)).toEqual([
+      ['royalties.itoPercentage', 20],
+    ]);
   });
 
   it('keeps an input that was emptied from 0, also when no typing was noted', () => {
@@ -29,7 +34,7 @@ describe('royaltiesRefill', () => {
     const form = { ...filled, itoPercentage: '' };
     const next = { ...filled, itoPercentage: 20 };
 
-    expect(royaltiesRefill(filled, form, next, NOTHING_TYPED)).toEqual([]);
+    expect(writes(filled, form, next, NOTHING_TYPED)).toEqual([]);
   });
 
   it.each([undefined, null])(
@@ -38,7 +43,7 @@ describe('royaltiesRefill', () => {
       const form = { ...FILLED, address: held };
       const next = { ...FILLED, address: 'klv1synthetic' };
 
-      expect(royaltiesRefill(FILLED, form, next, NOTHING_TYPED)).toEqual([
+      expect(writes(FILLED, form, next, NOTHING_TYPED)).toEqual([
         ['royalties.address', 'klv1synthetic'],
       ]);
     },
@@ -47,9 +52,9 @@ describe('royaltiesRefill', () => {
   it('fills an empty address when the reload brings one', () => {
     const next = { ...FILLED, address: 'klv1synthetic' };
 
-    expect(royaltiesRefill(FILLED, { ...FILLED }, next, NOTHING_TYPED)).toEqual(
-      [['royalties.address', 'klv1synthetic']],
-    );
+    expect(writes(FILLED, { ...FILLED }, next, NOTHING_TYPED)).toEqual([
+      ['royalties.address', 'klv1synthetic'],
+    ]);
   });
 
   it('gives an untouched transfer row the reloaded percentage', () => {
@@ -62,9 +67,9 @@ describe('royaltiesRefill', () => {
       transferPercentage: [{ amount: 100, percentage: 8 }],
     };
 
-    expect(royaltiesRefill(filled, { ...filled }, next, NOTHING_TYPED)).toEqual(
-      [['royalties.transferPercentage[0].percentage', 8]],
-    );
+    expect(writes(filled, { ...filled }, next, NOTHING_TYPED)).toEqual([
+      ['royalties.transferPercentage[0].percentage', 8],
+    ]);
   });
 
   // The first row was removed and a new one typed below: the row now at the
@@ -97,7 +102,7 @@ describe('royaltiesRefill', () => {
       'royalties.transferPercentage[1].percentage',
     ]);
 
-    expect(royaltiesRefill(filled, form, next, typed)).toEqual([]);
+    expect(writes(filled, form, next, typed)).toEqual([]);
   });
 
   it('still gives a split row the reloaded cells next to a typed one', () => {
@@ -123,7 +128,7 @@ describe('royaltiesRefill', () => {
       'royalties.splitRoyalties[0].percentTransferPercentage',
     ]);
 
-    expect(royaltiesRefill(filled, form, next, typed)).toEqual([
+    expect(writes(filled, form, next, typed)).toEqual([
       ['royalties.splitRoyalties[0].percentMarketPercentage', 25],
     ]);
   });
@@ -139,7 +144,7 @@ describe('royaltiesRefill', () => {
       transferPercentage: [{ amount: 1, percentage: 9 }],
     };
 
-    expect(royaltiesRefill(filled, form, next, NOTHING_TYPED)).toEqual([]);
+    expect(writes(filled, form, next, NOTHING_TYPED)).toEqual([]);
   });
 
   it('takes the reloaded rows when there were none and the form holds no list', () => {
@@ -147,9 +152,78 @@ describe('royaltiesRefill', () => {
     const rows = [{ amount: 1, percentage: 9 }];
     const next = { ...FILLED, transferPercentage: rows };
 
-    expect(royaltiesRefill(FILLED, form, next, NOTHING_TYPED)).toEqual([
+    expect(writes(FILLED, form, next, NOTHING_TYPED)).toEqual([
       ['royalties.transferPercentage', rows],
       ['transferPercentage', [{}]],
+    ]);
+  });
+});
+
+describe('royaltiesRefill: the lists it leaves to the user', () => {
+  const TWO = [
+    { amount: 100, percentage: 5 },
+    { amount: 200, percentage: 5 },
+  ];
+  const filled = { ...FILLED, transferPercentage: TWO };
+  const HAND = new Set([rowsChanged('transferPercentage')]);
+
+  it('names a list with rows changed by hand once the asset has other rows', () => {
+    const next = {
+      ...FILLED,
+      transferPercentage: [TWO[0], { amount: 200, percentage: 9 }],
+    };
+
+    expect(kept(filled, { ...filled }, next, HAND)).toEqual([
+      'transferPercentage',
+    ]);
+  });
+
+  it('names no list while the asset still has the rows it had', () => {
+    const next = { ...filled, itoPercentage: 20 };
+
+    expect(kept(filled, { ...filled }, next, HAND)).toEqual([]);
+    expect(writes(filled, { ...filled }, next, HAND)).toEqual([
+      ['royalties.itoPercentage', 20],
+    ]);
+  });
+
+  it('names a typed list the asset has another number of rows for', () => {
+    const typed = new Set(['royalties.transferPercentage[0].percentage']);
+    const form = {
+      ...filled,
+      transferPercentage: [{ amount: 100, percentage: 6 }, TWO[1]],
+    };
+    const next = { ...FILLED, transferPercentage: [TWO[0]] };
+
+    expect(kept(filled, form, next, typed)).toEqual(['transferPercentage']);
+    expect(writes(filled, form, next, typed)).toEqual([]);
+  });
+
+  it('names typed transfer rows once the asset has another amount in one of them', () => {
+    const typed = new Set(['royalties.transferPercentage[1].percentage']);
+    const form = {
+      ...filled,
+      transferPercentage: [TWO[0], { amount: 200, percentage: 6 }],
+    };
+    const next = {
+      ...FILLED,
+      transferPercentage: [TWO[1], { amount: 300, percentage: 5 }],
+    };
+
+    expect(kept(filled, form, next, typed)).toEqual(['transferPercentage']);
+    expect(writes(filled, form, next, typed)).toEqual([]);
+  });
+
+  it('lets untouched transfer rows take other amounts without naming them', () => {
+    const next = {
+      ...FILLED,
+      transferPercentage: [TWO[1], { amount: 300, percentage: 5 }],
+    };
+
+    expect(kept(filled, { ...filled }, next, NOTHING_TYPED)).toEqual([]);
+    expect(writes(filled, { ...filled }, next, NOTHING_TYPED)).toEqual([
+      ['royalties.transferPercentage[0].amount', 200],
+      ['royalties.transferPercentage[1].amount', 300],
     ]);
   });
 });

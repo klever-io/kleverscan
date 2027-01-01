@@ -1,7 +1,7 @@
 import React, { act, useState } from 'react';
 import { createRoot, Root } from 'react-dom/client';
-import { FormProvider, useForm } from 'react-hook-form';
-import { KDASelect } from '..';
+import { FormProvider, useForm, UseFormReturn } from 'react-hook-form';
+import { KDASelect, OWNED_ASSETS_NOT_LOADED } from '..';
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -29,6 +29,8 @@ const mockRender = { force: () => undefined as void };
 const mockRefetchOwned = jest.fn();
 // One list object for every render: a new one each time would loop.
 const mockNone: unknown[] = [];
+const mockOwned = { failed: false };
+let form: UseFormReturn<Record<string, unknown>>;
 
 jest.mock('@/components/Contract/Select', () => ({
   __esModule: true,
@@ -96,6 +98,7 @@ jest.mock('@tanstack/react-query', () => ({
     data: mockNone,
     refetch: queryKey[0] === 'kAssetsList' ? mockRefetchOwned : jest.fn(),
     isFetching: false,
+    isError: queryKey[0] === 'kAssetsList' && mockOwned.failed,
   }),
 }));
 
@@ -105,7 +108,7 @@ let host: HTMLDivElement;
 const Form: React.FC<{ triggerType: number }> = ({ triggerType }) => {
   const [, force] = useState(0);
   mockRender.force = () => force(count => count + 1);
-  const form = useForm({ mode: 'all', defaultValues: {} });
+  form = useForm({ mode: 'all', defaultValues: {} });
   return (
     <FormProvider {...form}>
       <KDASelect required assetTriggerType={triggerType} />
@@ -141,6 +144,7 @@ const open = async (
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  mockOwned.failed = false;
 });
 
 describe('KDASelect: picking an asset under Update Royalties', () => {
@@ -185,4 +189,45 @@ describe('KDASelect: picking an asset under Update Royalties', () => {
       expect(mockRefetchOwned).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('KDASelect: the owned assets could not be loaded again', () => {
+  // The form holds the asset, as after a pick, and is checked as at a send.
+  const refusal = async (triggerType: number, contract?: string) => {
+    await open(triggerType, contract, owned('TST-AAAA'));
+    await act(async () => {
+      form.setValue('collection', 'TST-AAAA');
+    });
+    mockOwned.failed = true;
+    await act(async () => mockRender.force());
+    let valid = true;
+    await act(async () => {
+      valid = await form.trigger('collection');
+    });
+    return valid ? undefined : form.getFieldState('collection').error?.message;
+  };
+
+  it('refuses Update Royalties, which would send what an older list said', async () => {
+    expect(await refusal(14)).toBe(OWNED_ASSETS_NOT_LOADED);
+  });
+
+  it('accepts it again once a load has succeeded', async () => {
+    expect(await refusal(14)).toBe(OWNED_ASSETS_NOT_LOADED);
+
+    mockOwned.failed = false;
+    await act(async () => mockRender.force());
+
+    let valid = false;
+    await act(async () => {
+      valid = await form.trigger('collection');
+    });
+    expect(valid).toBe(true);
+  });
+
+  it.each([
+    ['another trigger type', 0, 'AssetTriggerContract'],
+    ['another contract', 14, 'TransferContract'],
+  ])('refuses nothing for %s', async (_what, triggerType, contract) => {
+    expect(await refusal(triggerType, contract)).toBeUndefined();
+  });
 });

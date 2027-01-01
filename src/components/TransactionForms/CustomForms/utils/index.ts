@@ -396,9 +396,10 @@ export const royaltiesRefill = (
 ): IRoyaltiesRefill => {
   const writes: [string, unknown][] = [];
   const kept: RoyaltyList[] = [];
-  // A value typed back to what was filled in is still the user's.
+  // A value typed back to what was filled in is still the user's. A cell the
+  // form holds nothing for has no input on screen: nobody typed it away.
   const touched = (name: string, was: unknown, shown: unknown) =>
-    typed.has(name) || !sameInput(was, shown);
+    typed.has(name) || (shown !== undefined && !sameInput(was, shown));
   const cell = (name: string, was: unknown, shown: unknown, now: unknown) => {
     if (!touched(name, was, shown) && !sameInput(shown, now)) {
       writes.push([name, now]);
@@ -414,14 +415,28 @@ export const royaltiesRefill = (
   (Object.keys(lists) as RoyaltyList[]).forEach(list => {
     const was: RoyaltyRow[] = filled[list];
     const now: RoyaltyRow[] = lists[list];
+    const rows = form?.[list];
+    const shown: RoyaltyRow[] = Array.isArray(rows) ? rows : [];
+    // What is on screen is what the asset has now, cell by cell. An empty
+    // number input goes out as nothing, which the asset holds as 0.
+    const asSent = (value: unknown) => (value === '' ? 0 : value);
+    const inStep =
+      shown.length === now.length &&
+      now.every((row, index) =>
+        Object.keys(row).every(
+          key =>
+            shown[index]?.[key] === undefined ||
+            sameInput(asSent(shown[index]?.[key]), row[key]),
+        ),
+      );
     // The user's rows stay as they are; noted when the asset has other ones.
     const keep = () => {
-      if (JSON.stringify(now) !== JSON.stringify(was)) kept.push(list);
+      if (!inStep && JSON.stringify(now) !== JSON.stringify(was)) {
+        kept.push(list);
+      }
     };
     // Rows were added or removed by hand: which row is which is not known.
     if (typed.has(rowsChanged(list))) return keep();
-    const rows = form?.[list];
-    const shown: RoyaltyRow[] = Array.isArray(rows) ? rows : [];
     const rowsMatch = (other: RoyaltyRow[]) =>
       other.length === was.length &&
       other.every((row, index) => row?.address === was[index].address);
@@ -461,7 +476,9 @@ export const royaltiesRefill = (
         typedName.startsWith(`royalties.${list}[`),
       ) &&
       was.every((row, index) =>
-        Object.keys(row).every(key => sameInput(row[key], shown[index]?.[key])),
+        Object.keys(row).every(
+          key => !touched(name(index, key), row[key], shown[index]?.[key]),
+        ),
       );
     if (!untouched) return keep();
     writes.push([`royalties.${list}`, now]);

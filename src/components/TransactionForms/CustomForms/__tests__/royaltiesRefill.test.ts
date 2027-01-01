@@ -226,4 +226,58 @@ describe('royaltiesRefill: the lists it leaves to the user', () => {
       ['royalties.transferPercentage[1].amount', 300],
     ]);
   });
+
+  const split = (address: string, transfer: number) => ({
+    address,
+    percentTransferPercentage: transfer,
+    percentTransferFixed: 0,
+    percentMarketPercentage: 0,
+    percentMarketFixed: 0,
+    percentITOPercentage: 0,
+    percentITOFixed: 0,
+  });
+
+  it('names no list once the rows on screen are the rows of the asset', () => {
+    const before = { ...FILLED, splitRoyalties: [split('klv1first', 50)] };
+    const rows = [split('klv1first', 50), split('klv1second', 50)];
+    // The second row as it was typed: its other inputs stand empty.
+    const form = {
+      ...before,
+      splitRoyalties: [
+        rows[0],
+        {
+          address: 'klv1second',
+          percentTransferPercentage: 50,
+          percentITOPercentage: '',
+          percentITOFixed: '',
+        },
+      ],
+    };
+    const typed = new Set([
+      'royalties.splitRoyalties[1].address',
+      'royalties.splitRoyalties[1].percentTransferPercentage',
+    ]);
+    const next = { ...FILLED, splitRoyalties: rows };
+
+    expect(kept(before, form, next, typed)).toEqual([]);
+    expect(writes(before, form, next, typed)).toEqual([]);
+  });
+
+  it('does not take a cell without an input for one that was typed over', () => {
+    const before = { ...FILLED, splitRoyalties: [split('klv1first', 50)] };
+    // After a reset of the form only the cells with an input are left.
+    const form = {
+      ...before,
+      marketPercentage: undefined,
+      splitRoyalties: [{ address: 'klv1first', percentTransferPercentage: 50 }],
+    };
+    const rows = [split('klv1second', 70)];
+    const next = { ...FILLED, marketPercentage: 9, splitRoyalties: rows };
+
+    expect(kept(before, form, next, NOTHING_TYPED)).toEqual([]);
+    expect(writes(before, form, next, NOTHING_TYPED)).toEqual([
+      ['royalties.marketPercentage', 9],
+      ['royalties.splitRoyalties', rows],
+    ]);
+  });
 });

@@ -579,6 +579,49 @@ describe('Update Royalties: the row lists under a reload', () => {
     expect(royalties.splitRoyalties.klv1split.percentITOPercentage).toBe(4000);
   });
 
+  it('sends rows the asset has taken over from the form without asking again', async () => {
+    const second =
+      'klv1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqfyhkm';
+    await open();
+    await press(addRowButton(`${SPLIT}.address`));
+    await type('royalties.splitRoyalties[1].address', second);
+    await type('royalties.splitRoyalties[1].percentTransferPercentage', '50');
+
+    await reload({
+      ...CACHED,
+      splitRoyalties: [
+        ...CACHED.splitRoyalties,
+        { address: second, percentTransferPercentage: 5000 },
+      ],
+    });
+
+    const royalties = await sentToNode();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(Object.keys(royalties.splitRoyalties)).toEqual([
+      'klv1split',
+      second,
+    ]);
+  });
+
+  it('keeps a typed cell when the asset got other rows and then its own again', async () => {
+    await open();
+    await type(`${SPLIT}.percentITOPercentage`, '40');
+    await reload({
+      ...CACHED,
+      splitRoyalties: [
+        ...CACHED.splitRoyalties,
+        { address: 'klv1other', percentTransferPercentage: 5000 },
+      ],
+    });
+
+    await reload(CACHED);
+
+    expect(field(`${SPLIT}.percentITOPercentage`)).toBe('40');
+    const royalties = await sentToNode();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(royalties.splitRoyalties.klv1split.percentITOPercentage).toBe(4000);
+  });
+
   describe('after the rows were loaded again', () => {
     const OTHER = {
       address: 'klv1other',

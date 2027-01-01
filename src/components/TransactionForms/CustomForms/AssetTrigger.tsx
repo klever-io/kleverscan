@@ -281,6 +281,7 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
         );
       }
       staleRows.current.clear();
+      filled.current = { asset: collection?.value, royalties: current };
       toast.error(ROYALTIES_ROWS_CHANGED);
       return;
     }
@@ -332,7 +333,17 @@ const AssetTrigger: React.FC<PropsWithChildren<IContractProps>> = ({
         typed.current,
       );
       writes.forEach(([name, value]) => setValue(name, value));
-      kept.forEach(list => staleRows.current.add(list));
+      // A list left to the user stays on the rows it was filled with, so the
+      // next reload is read against what is on screen.
+      const basis = { ...current };
+      if (kept.includes('transferPercentage')) {
+        basis.transferPercentage = before.royalties.transferPercentage;
+      }
+      if (kept.includes('splitRoyalties')) {
+        basis.splitRoyalties = before.royalties.splitRoyalties;
+      }
+      filled.current = { asset: collection?.value, royalties: basis };
+      staleRows.current = new Set(kept);
       return;
     }
 
